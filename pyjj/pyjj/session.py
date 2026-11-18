@@ -104,6 +104,23 @@ class PyjjError(Exception):
     """
 
 
+class ConflictError(PyjjError):
+    """A block introduced conflicts and was discarded.
+
+    `change_ids` names the conflicted commits (reverse-hex, 12
+    characters), so a caller can report them without parsing the
+    message. They are the block's versions, which were never written,
+    but a rewrite keeps the change id.
+    """
+
+    def __init__(self, change_ids: list[str]) -> None:
+        self.change_ids = change_ids
+        shown = ", ".join(change_ids[:4])
+        super().__init__(
+            f"the block left {shown} in conflict. Pass "
+            "allow_conflicts=True to keep a result that has one.")
+
+
 def open(path: str | None = None) -> Repo:
     """The repository at `path`, or the one containing the working
     directory.
@@ -677,13 +694,10 @@ class Atomic:
         introduced = sorted(now - self._conflicted_before)
         if not introduced:
             return
-        names = ", ".join(
+        raise ConflictError([
             self._repo._repo.get_commit(_bindings.CommitId(hexed))
             .change_id.reverse_hex()[:12]
-            for hexed in introduced[:4])
-        raise PyjjError(
-            f"the block left {names} in conflict. Pass "
-            "allow_conflicts=True to keep a result that has one.")
+            for hexed in introduced])
 
 
 @dataclass

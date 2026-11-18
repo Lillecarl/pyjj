@@ -309,10 +309,12 @@ def test_a_conflict_discards_the_block(colliding):
     default refuses one the block introduced."""
     session, _root, _home = colliding
     before = _state(session)
-    with pytest.raises(pyjj.PyjjError, match="in conflict"):
+    with pytest.raises(pyjj.ConflictError, match="in conflict") as caught:
         with session.atomic("stack b on a") as tx:
             tx.rebase("b", destination="a")
     assert _state(session) == before
+    topic_b = session.resolve("b").change_id.reverse_hex()[:12]
+    assert topic_b in caught.value.change_ids
 
 
 def test_allow_conflicts_keeps_the_result(colliding):

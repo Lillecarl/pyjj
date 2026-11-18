@@ -18,6 +18,7 @@ from .extensions import identity as identity
 from .fast_forward import NonFastForwardError as NonFastForwardError
 from .session import AsyncAtomic as AsyncAtomic
 from .session import Atomic as Atomic
+from .session import ConflictError as ConflictError
 from .session import PyjjError as PyjjError
 from .session import Repo as Repo
 from .session import open as open
@@ -25,6 +26,6 @@ from .session import open_async as open_async
 
 # Type checkers take the public names; a computed `__all__` would hide them.
 if not TYPE_CHECKING:
-    __all__ = [*_bindings.__all__, "AsyncAtomic", "Atomic", "Identity", "IdentityContext",
+    __all__ = [*_bindings.__all__, "AsyncAtomic", "Atomic", "ConflictError", "Identity", "IdentityContext",
                 "NonFastForwardError", "PyjjError", "Repo", "Workflow", "extensions",
                 "fast_forward", "hunk", "identity", "open", "open_async"]
