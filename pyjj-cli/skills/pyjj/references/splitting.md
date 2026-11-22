@@ -73,7 +73,7 @@ pyjj squash --revision @- --use-destination-message    # fold into its parent
 pyjj squash --from @ --into <rev> path/to/file
 ```
 
-- Hunks into the parent of the source revision, one step: `pyjj hunk squash` ([hunk.md](hunk.md)). It has no destination flag; for a farther destination peel with split, then squash.
+- Hunks or single lines, one step, any destination: `pyjj hunk squash SPEC --into <rev>` ([hunk.md](hunk.md)).
 
 ## `--parallel`
 

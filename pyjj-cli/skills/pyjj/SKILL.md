@@ -49,7 +49,8 @@ Git habits mapped one by one: [git-mapping.md](references/git-mapping.md).
    - one logical change: `pyjj commit -m ...` (the usual case);
    - several concerns in different files: `pyjj split FILES -m ...`, repeated
      ([splitting.md](references/splitting.md));
-   - two concerns in one file: `pyjj hunk` ([hunk.md](references/hunk.md));
+   - two concerns in one file, even on adjacent lines: `pyjj hunk commit`,
+     selecting by line number ([hunk.md](references/hunk.md));
    - a fixup for the parent: `pyjj squash --use-destination-message`.
 3. End with `@` empty and every finished piece committed with a real message.
 
@@ -86,7 +87,7 @@ pyjj squash -r @- --use-destination-message  # ...then fold into its parent
   it fails. A partial move (the first line) never hits this.
 - Repeated `pyjj new -m` leaves empty commits between real ones; `-r @-` then
   folds into an empty. Name the target: a change id, `description(...)`.
-- Hunk-level into the parent: `pyjj hunk squash SPEC`.
+- Some lines into an earlier commit: `pyjj hunk squash SPEC [--into REV]`.
 
 ## Which command
 
@@ -94,7 +95,7 @@ pyjj squash -r @- --use-destination-message  # ...then fold into its parent
 |---|---|
 | Edits in `@` are one change | `pyjj commit -m ...` |
 | Several files, several changes | `pyjj split FILES -m ...` — [splitting.md](references/splitting.md) |
-| One file, two concerns | `pyjj hunk split` — [hunk.md](references/hunk.md) |
+| One file, two concerns | `pyjj hunk commit SPEC -m ...` (by line number) — [hunk.md](references/hunk.md) |
 | Fixup for the parent | `pyjj squash --use-destination-message` |
 | Whole files belong in an earlier commit | `pyjj squash FILES --into REV` |
 | Fixups to lines earlier commits own | `pyjj absorb` — [advanced-operations.md](references/advanced-operations.md) |

@@ -1,85 +1,61 @@
-# `pyjj hunk`: hunk-level (sub-file) splitting
+# `pyjj hunk`: select changes inside a file
 
-Use only when one file mixes concerns and file-level `pyjj split` ([splitting.md](splitting.md)) is not enough.
+For one file holding two concerns, down to adjacent lines. Whole files: `pyjj split` ([splitting.md](splitting.md)).
 
-Subcommands: `list`, `split`, `commit`, `squash`, `schema` (JSON Schema of the spec, also `pyjj hunk --json-schema`).
+## Workflow
 
-## Listing
+1. `pyjj hunk list --format text [PATHS]` — every changed line with its number:
 
-```bash
-pyjj hunk list --format text       # compact: file, hunk count, index, type, id
-pyjj hunk list                     # JSON (default); --format yaml also
-pyjj hunk list -r <rev>            # hunks of another revision (default @)
-```
+   ```
+   M src/foo.py (2 hunks)
+     hunk 0 replace hunk-9f03d89aeea6
+       -12 old_name = 1
+       +12 new_name = 1
+     hunk 1 insert hunk-41c07a2b9e10
+       +30 def helper():
+       +31     return 2
+   ```
 
-- JSON carries full `removed`/`added` text, `before`/`after` line ranges and `context` per hunk: large. There is no `--include`/`--files`. Start with `--format text`, then read the JSON only for the file at hand:
-
-```bash
-pyjj hunk list | jq -c '.files[] | select(.path=="src/foo.py")'
-```
-
-- Hunk `type`: `insert`, `delete`, `replace`. Status letter in text: `M`/`A`.
-- `index` is 0-based per file. `id` is `hunk-<sha256>`, stable unless the hunk content changes.
+   `-N`: removed line, numbered as in the parent. `+N`: added line, numbered as in the revision (the working-copy file for `@`, same as `Read`/`grep -n`).
+2. Write a spec naming what goes in the new commit.
+3. `pyjj hunk commit SPEC -m MSG` (add `--dry-run` first if unsure). Repeat; the rest stays in `@`.
 
 ## Spec
 
-JSON or YAML:
+JSON or YAML. Paths repo-relative.
 
 ```json
-{
-  "files": {
-    "src/foo.py": {"hunks": [0, 2]},
-    "src/bar.py": {"action": "keep"},
-    "src/baz.py": {"action": "reset"}
-  },
-  "default": "reset"
-}
+{"files": {"src/foo.py": {"new": [12, [30, 31]], "old": [12]},
+           "src/bar.py": {"action": "keep"}},
+ "default": "reset"}
 ```
 
-| Entry | Effect |
+| Key | Selects |
 |---|---|
-| `{"hunks": [0, 2]}` | those hunk indices |
-| `{"ids": ["hunk-..."]}` | those hunks by id |
-| `{"lines": [[5, 6]]}` | hunks overlapping these 1-based line ranges of the new file |
-| `{"action": "keep"}` / `"reset"` | whole file included / excluded |
-| top-level `"default"` | `reset` (default): unlisted files excluded. `keep`: included |
+| `"new": [LINE, ...]` | added lines, by `+N` number |
+| `"old": [LINE, ...]` | removed lines, by `-N` number |
+| `"hunks": [0, "hunk-9f03d89aeea6"]` | whole hunks: index, or id / unique id prefix |
+| `"action": "keep"` / `"reset"` | whole file in / out; alone in its entry |
+| top-level `"default"` | changed files the spec does not name: `reset` (default) out, `keep` in |
 
-- Unknown keys are rejected (`additionalProperties: false`).
-- Line-level choice inside a hunk: an entry of `hunks` may be an object `{"index": N}` (or `{"id": ...}`) with
-  - `"lines": [i, ...]`: select those 0-based **added** lines only; the hunk's removed lines stay unremoved.
-  - `"added": [...]`, `"removed": [...]`: select added and removed lines explicitly (e.g. `{"index": 0, "removed": [0], "added": [0]}` swaps one line).
-- `default: keep` also sweeps in untracked-looking working-copy files (e.g. a spec file you just wrote in the repo).
+- LINE: `12` or `[12, 14]`, 1-based, both ends included. The list holds LINEs: `"new": [7, 13]` is lines 7 and 13; `"new": [[7, 13]]` is lines 7 to 13. Unchanged lines inside a range are ignored; a range with no changed line fails and lists the changed ones.
+- `new`, `old` and `hunks` add up.
+- **A modified line is `-N` plus `+N`.** Take both (`"new": [12], "old": [12]`) to move the change. `new` alone adds the new line and keeps the old one beside it; the command prints a `Note:` when it sees that.
+- A spec path the revision does not change fails and lists the paths it does change.
+- Binary files: `action` only.
+- `default: keep` also takes files you did not mean to touch (e.g. a spec file written into the repo). Prefer naming files.
 
-## Executing
+## Commands
 
 | Command | Result |
 |---|---|
-| `pyjj hunk split <spec> <msg>` | Two commits: matched hunks first (with `msg`), rest second (the new `@`, keeps the original description). |
-| `pyjj hunk commit <spec> <msg>` | One commit with the matched hunks inserted before `@`; the rest stays in the working copy. |
-| `pyjj hunk squash <spec>` | Matched hunks into the **parent** of the source revision (`-r`, default `@`). No destination flag, no message. |
+| `pyjj hunk commit SPEC -m MSG` | Selection becomes a commit before `@` (description MSG, keeps `@`'s change id); the rest stays in a new `@`. |
+| `pyjj hunk split [-r REV] SPEC -m MSG` | Same for any revision: selection first (with MSG, keeps the change id), rest second (keeps the description). |
+| `pyjj hunk squash [-r REV] SPEC` | Selection moves from REV (default `@`) into its parent. |
+| `pyjj hunk squash [--from REV] --into REV SPEC` | Selection moves into any revision; `-r` and `--from`/`--into` exclude each other, as in `pyjj squash`. |
+| `pyjj hunk schema` | JSON Schema of the spec. |
 
-- `split` and `commit` require a message; omitting it exits 2. `-` or `--stdin` reads it from stdin.
-- `split` and `squash` take `-r <rev>`.
-- Spec source: positional, `--spec`, `--spec-file <path>`, or `-` for stdin. With `--spec-file`, the one positional argument is the message. Prefer a spec file past two or three files.
-- `--dry-run` writes nothing and reports (`Would write 2 commits.`). `--abort-on-conflict` writes nothing and exits 1 if the rewrite would add conflicts.
-- Identity matches plain split: the first commit keeps the original change id; a bookmark on the original moves to the second.
-
-```bash
-pyjj hunk split '{"files": {"src/utils.py": {"hunks": [0]}}, "default": "reset"}' 'refactor: extract helper'
-pyjj hunk commit '{"files": {"src/bug.py": {"action": "keep"}}}' 'fix: handle null case'
-pyjj hunk squash '{"files": {"src/tests.py": {"action": "keep"}}}'
-pyjj hunk split --spec-file spec.yaml 'feat: x'
-cat spec.json | pyjj hunk commit - 'msg'
-```
-
-For a destination farther than the parent: peel with `pyjj hunk split`/`pyjj split`, then `pyjj squash --revision @-` ([splitting.md](splitting.md)).
-
-## Hunk granularity
-
-- Changes separated by at least one unchanged line are separate hunks, even if a unified diff would merge them in one `@@` block. A fix and a new function below it, separated by the usual two blank lines, are two hunks.
-- Changed lines that are truly contiguous form one hunk (two adjacent edited lines: one `replace`). Options:
-  1. Select by line inside the hunk (`lines`, or `added`/`removed`, above).
-  2. Take the whole file with `{"action": "keep"}`.
-  3. Commit the unambiguous parts first, keep editing, re-list.
-
-Verified against pyjj-cli v0.1.0-b02afea63cf86f2fad18f4b73a5f507e0eeb84a1 and jj 0.47.
+- SPEC: inline, `-` for stdin, or `--spec-file PATH` instead. Message: `-m MSG` or `--stdin`.
+- `--dry-run` writes nothing and reports; `--abort-on-conflict` writes nothing and exits 1 on a new conflict.
+- Line numbers in `new` stay valid between successive `hunk commit`s on `@` (the file does not change); `old` numbers and hunk indices shift. Re-list after each step when using them.
+- `hunk list` JSON (default format) carries `removed`/`added` text and `old`/`new` `{start, lines}` per hunk.
