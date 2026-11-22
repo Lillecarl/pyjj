@@ -2,7 +2,14 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from .flags import Flag, add_flags, add_revision_flag
+from .flags import (
+    Flag,
+    add_flags,
+    add_into_flag,
+    add_message_flag,
+    add_revision_flag,
+    add_stdin_flag,
+)
 
 if TYPE_CHECKING:
     import argparse
@@ -23,46 +30,54 @@ def _hunk_root(args: argparse.Namespace):
     return _hunk_help(args)
 
 
+def _add_spec(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("spec", nargs="?", metavar="SPEC",
+                        help="Selection spec, JSON or YAML; '-' reads it from stdin")
+    parser.add_argument("--spec-file", dest="spec_file", default=None, metavar="PATH",
+                        help="Read the spec from a file instead")
+
+
+def _add_message(parser: argparse.ArgumentParser) -> None:
+    add_message_flag(parser, help="Description of the commit holding the selection")
+    add_stdin_flag(parser)
+
+
 def add_parsers(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
-    p_hunk = sub.add_parser("hunk", help="Hunk-level selection for AI agents (like jj-hunk)")
+    p_hunk = sub.add_parser("hunk", help="Select changes by hunk or line number, for agents")
     add_flags(p_hunk, [Flag.JSON_SCHEMA])
     p_hunk.set_defaults(_handler="pyjj_cli.cli.hunk:_hunk_root")
     hunk_sub = p_hunk.add_subparsers(dest="hunk_command")
 
-    p_hunk_list = hunk_sub.add_parser("list", help="List hunks for a revision")
+    p_hunk_list = hunk_sub.add_parser("list", help="List a revision's hunks")
     add_revision_flag(p_hunk_list, dest="revision", default="@", help="Revision to list hunks for (default: @)")
     p_hunk_list.add_argument("--format", choices=["json", "yaml", "text"], default="json",
-                             help="Output format (default: json)")
+                             help="Output format (default: json). text numbers every changed line")
+    p_hunk_list.add_argument("paths", nargs="*", metavar="PATHS",
+                             help="Only files at or under these paths")
     p_hunk_list.set_defaults(_handler="pyjj_cli.commands.hunk.list:hunk_list")
 
-    p_hunk_split = hunk_sub.add_parser("split", help="Split a revision with hunk/line spec")
+    p_hunk_split = hunk_sub.add_parser("split", help="Split the selection out of a revision, before the rest")
     add_revision_flag(p_hunk_split, dest="revision", default="@", help="Revision to split (default: @)")
-    p_hunk_split.add_argument("--spec", dest="spec_flag", default=None, metavar="SPEC",
-                              help="Spec string (JSON/YAML), alternative to positional <spec>")
-    p_hunk_split.add_argument("--spec-file", dest="spec_file", default=None, metavar="PATH",
-                              help="Read spec from file (JSON/YAML)")
-    add_flags(p_hunk_split, [Flag.STDIN, Flag.TRIAL])
-    p_hunk_split.add_argument("spec", nargs="?", help="Spec JSON/YAML string or '-' for stdin")
-    p_hunk_split.add_argument("message", nargs="?", help="Commit message for first half (or '-' for stdin)")
+    _add_spec(p_hunk_split)
+    _add_message(p_hunk_split)
+    add_flags(p_hunk_split, [Flag.TRIAL])
     p_hunk_split.set_defaults(_handler="pyjj_cli.commands.hunk.split:hunk_split")
 
-    p_hunk_commit = hunk_sub.add_parser("commit", help="Commit selected hunks from working copy")
-    p_hunk_commit.add_argument("--spec", dest="spec_flag", default=None, metavar="SPEC",
-                               help="Spec string (JSON/YAML), alternative to positional <spec>")
-    p_hunk_commit.add_argument("--spec-file", dest="spec_file", default=None, metavar="PATH",
-                               help="Read spec from file (JSON/YAML)")
-    add_flags(p_hunk_commit, [Flag.STDIN, Flag.TRIAL])
-    p_hunk_commit.add_argument("spec", nargs="?", help="Spec JSON/YAML string or '-' for stdin")
-    p_hunk_commit.add_argument("message", nargs="?", help="Commit message (or '-' for stdin)")
+    p_hunk_commit = hunk_sub.add_parser("commit", help="Commit the selection from the working copy")
+    _add_spec(p_hunk_commit)
+    _add_message(p_hunk_commit)
+    add_flags(p_hunk_commit, [Flag.TRIAL])
     p_hunk_commit.set_defaults(_handler="pyjj_cli.commands.hunk.commit:hunk_commit")
 
-    p_hunk_squash = hunk_sub.add_parser("squash", help="Squash selected hunks into parent")
-    add_revision_flag(p_hunk_squash, dest="revision", default="@", help="Revision to squash (default: @)")
-    p_hunk_squash.add_argument("--spec", dest="spec_flag", default=None, metavar="SPEC",
-                               help="Spec string (JSON/YAML), alternative to positional <spec>")
-    p_hunk_squash.add_argument("--spec-file", dest="spec_file", default=None, metavar="PATH",
-                               help="Read spec from file (JSON/YAML)")
-    p_hunk_squash.add_argument("spec", nargs="?", help="Spec JSON/YAML string or '-' for stdin")
+    p_hunk_squash = hunk_sub.add_parser("squash", help="Move the selection into another revision")
+    # jj squash's shape: `-r REV` moves into REV's parent; `--from`/`--into`
+    # name both ends and exclude `-r`.
+    add_revision_flag(p_hunk_squash, dest="revision", default=None,
+                      help="Move changes from this revision into its parent")
+    p_hunk_squash.add_argument("-f", "--from", dest="from_rev", default=None, metavar="REVSET",
+                               help="Revision to take changes from (default: @)")
+    add_into_flag(p_hunk_squash)
+    _add_spec(p_hunk_squash)
     add_flags(p_hunk_squash, [Flag.TRIAL])
     p_hunk_squash.set_defaults(_handler="pyjj_cli.commands.hunk.squash:hunk_squash")
 

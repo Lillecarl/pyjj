@@ -144,7 +144,7 @@ def add_list_filter_flags(parser: argparse.ArgumentParser, kind: str) -> None:
                         help="Sort by this key; suffix it with `-` to reverse")
 
 
-def add_revision_flag(parser: argparse.ArgumentParser, dest: str = "revision", default: str = "@", required: bool = False, help: str = "Revision to operate on (default: @)", to_alias: bool = False) -> None:
+def add_revision_flag(parser: argparse.ArgumentParser, dest: str = "revision", default: str | None = "@", required: bool = False, help: str = "Revision to operate on (default: @)", to_alias: bool = False) -> None:
     # `bookmark create`, `bookmark set` and `tag set` also answer to
     # `--to`, so that moving between the three needs no retyping.
     names = ["-r", "--revision"] + (["--to"] if to_alias else [])

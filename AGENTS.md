@@ -1477,16 +1477,20 @@ Current state:
    primitives the whole-file path uses.
 
    `pyjj.hunk` provides an AI-agent-friendly layer on top: `Spec`
-   (`{"files": {path: {"hunks": [0,"hunk-..."],"ids":[...],"lines":[[1,5]]}}, "default": "reset"}`)
-   mirrors `jj-hunk`'s DSL, validated via **pydantic** (`SpecModel`,
-   `FileSpecModel`, `HunkObjectModel`). `lines: [[start,end]]` selects
-   hunks overlapping 1-indexed `after` ranges; per-hunk
-   `{"index":0,"lines":[0,2]}` selects lines within a hunk's `added`
-   block (most common for splitting multi-line inserts). `get_hunks_detailed()`,
-   `parse_spec()`, `apply_spec()`, `spec_to_overrides()` expose the
-   data-in/data-out split; `pyjj hunk list/split/commit/squash` are the
-   CLI wrappers (supporting `--spec`/`--spec-file`/`-` stdin and
-   `yaml`).
+   (`{"files": {path: {"hunks": [0, "hunk-<prefix>"], "new": [12, [30, 31]], "old": [12]}}, "default": "reset"}`),
+   validated via **pydantic** (`Spec`, `FileSpec`). `new`/`old` select
+   single added/removed lines by the 1-based, inclusive line numbers an
+   agent already sees (`Read`, `grep -n`): added lines as numbered in the
+   revision, removed lines as in its parent. That is the whole line-level
+   model on purpose -- hunk-relative offsets and hunk-overlap ranges were
+   three numbering schemes, and agents picked the wrong one. A modified
+   line is a removed plus an added line, so taking only its `new` side
+   keeps the old line too; `select_changes()` returns a note for that
+   case, which the CLI prints. `get_hunks()`, `parse_spec()`,
+   `select_content()`, `select_changes()` expose the data-in/data-out
+   split; `pyjj hunk list/split/commit/squash` are the CLI wrappers
+   (spec inline, `-` stdin or `--spec-file`, JSON or YAML; message `-m`
+   or `--stdin`; `squash --into`).
 
    This whole feature — including hunk-level selection — is built entirely
    on public, CLI-independent `jj_lib` primitives (`jj_lib::rewrite::{

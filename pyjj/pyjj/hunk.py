@@ -4,27 +4,23 @@ A spec is JSON or YAML:
 
     {"files": {PATH: FILE, ...}, "default": "keep" | "reset"}
 
-`default` (`"reset"` when absent) decides every changed file the spec
-does not name. A FILE is one of:
+PATH is repo-relative. `default` (`"reset"` when absent) decides every
+changed file the spec does not name. A FILE is one of:
 
-    {"action": "keep" | "reset"}    the whole file
-    {"hunks": [SEL, ...], "ids": [ID, ...], "lines": [[start, end], ...]}
+    {"action": "keep" | "reset"}            the whole file
+    {"hunks": [HUNK, ...], "new": [LINE, ...], "old": [LINE, ...]}
 
-A SEL names a hunk, or lines of one hunk:
+A HUNK is an index (`0`) or an id (`"hunk-<hex>"`, any unique prefix).
 
-    0, "0"                          the hunk at that index
-    "hunk-<hex>"                    the hunk with that id
-    {"index": 0, "added": [0, 2], "removed": [1]}
-    {"id": "hunk-<hex>", "lines": [0]}
+A LINE is a line number (`12`) or an inclusive range (`[12, 14]`), 1-based,
+as an editor or `grep -n` shows it. `new` selects added lines, numbered as
+in the revision's file. `old` selects removed lines, numbered as in its
+parent's file. Unchanged lines inside a range are ignored; a range with no
+changed line on its side is an error.
 
-`added` and `removed` are 0-based lines within the hunk's added and
-removed blocks. `lines` means `added` for a hunk that adds lines and
-`removed` for one that only deletes. A partly selected hunk keeps the
-removed lines not selected, then adds the added lines selected.
-
-The file-level `lines` are 1-based, end-exclusive ranges. They select
-every hunk whose lines in the new file overlap one, or whose lines in
-the old file do, for a hunk that only deletes.
+A partly selected hunk drops the removed lines selected and adds the added
+lines selected. A changed line is a removed line plus an added line, so
+taking only its `new` side leaves the old line beside the new one.
 
 Indices follow jj's own line diff, the numbering `Transaction.squash`
 and `Transaction.split_selected` take. An id hashes the hunk's type,
@@ -37,7 +33,7 @@ from __future__ import annotations
 import hashlib
 import json
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any, Final, Literal, Self
 
@@ -45,13 +41,12 @@ import pyjj_bindings
 import yaml
 from pydantic import (
     AfterValidator,
-    AliasChoices,
     BaseModel,
     BeforeValidator,
     ConfigDict,
     Field,
     StrictInt,
-    field_validator,
+    ValidationError,
     model_validator,
 )
 
@@ -60,9 +55,11 @@ if TYPE_CHECKING:
 
 Action = Literal["keep", "reset"]
 HunkType = Literal["insert", "delete", "replace"]
+Side = Literal["new", "old"]
 
 HUNK_ID_PREFIX: Final = "hunk-"
 CONTEXT_LINES: Final = 3
+SHORT_ID_HEX: Final = 12
 
 
 def normalize_hunk_id(value: str) -> str | None:
@@ -77,6 +74,10 @@ def normalize_hunk_id(value: str) -> str | None:
     return f"{HUNK_ID_PREFIX}{text.lower()}"
 
 
+def short_hunk_id(hunk_id: str) -> str:
+    return hunk_id[:len(HUNK_ID_PREFIX) + SHORT_ID_HEX]
+
+
 def _hunk_id(value: str) -> str:
     normalized = normalize_hunk_id(value)
     if normalized is None:
@@ -86,79 +87,85 @@ def _hunk_id(value: str) -> str:
 
 def _selector(value: object) -> object:
     """A numeric string is an index; any other string is an id."""
+    if isinstance(value, dict):
+        raise ValueError("a 'hunks' entry is an index or an id; "
+                         "select single lines with 'new' and 'old'")
     if isinstance(value, str) and value.strip().isdigit():
         return int(value)
     return value
 
 
+def _line_range(value: int | tuple[int, int]) -> tuple[int, int]:
+    start, end = (value, value) if isinstance(value, int) else value
+    if not 1 <= start <= end:
+        raise ValueError(f"line range [{start}, {end}] is empty or not 1-based; "
+                         "both ends are included")
+    return start, end
+
+
 HunkId = Annotated[str, AfterValidator(_hunk_id)]
 Index = Annotated[StrictInt, Field(ge=0)]
+LineSpec = Annotated[StrictInt | tuple[StrictInt, StrictInt], AfterValidator(_line_range)]
 
-
-class HunkLines(BaseModel):
-    """One hunk, by index or id, with an optional choice of its lines."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    index: Index | None = None
-    id: HunkId | None = None
-    lines: list[Index] | None = None
-    added: list[Index] | None = Field(
-        default=None, validation_alias=AliasChoices("added", "added_lines"))
-    removed: list[Index] | None = Field(
-        default=None, validation_alias=AliasChoices("removed", "removed_lines"))
-
-    @model_validator(mode="after")
-    def _one_hunk(self) -> Self:
-        if (self.index is None) == (self.id is None):
-            raise ValueError("a hunk object names exactly one of 'index' or 'id'")
-        return self
-
-    @property
-    def key(self) -> int | str:
-        return self.index if self.index is not None else str(self.id)
-
-    @property
-    def whole(self) -> bool:
-        return self.lines is None and self.added is None and self.removed is None
+_RETIRED: Final = {
+    "ids": "'ids' is gone: put hunk ids in 'hunks'",
+    "lines": ("'lines' is gone: select changed lines by number with 'new' (added "
+              "lines, numbered as in the revision) and 'old' (removed lines, "
+              "numbered as in its parent)"),
+}
 
 
 class FileSpec(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    action: Action | None = None
-    hunks: list[Annotated[Index | HunkId | HunkLines, BeforeValidator(_selector)]] = []
-    ids: list[HunkId] = []
-    lines: list[tuple[StrictInt, StrictInt]] = []
+    action: Action | None = Field(
+        default=None, description="'keep' takes the whole file, 'reset' none of it")
+    hunks: list[Annotated[Index | HunkId, BeforeValidator(_selector)]] = Field(
+        default=[], description="Whole hunks: an index, or an id or unique id prefix")
+    new: list[LineSpec] = Field(
+        default=[], description=("Added lines to take, by 1-based line number in the "
+                                 "revision's file: 12 or [12, 14], both ends included"))
+    old: list[LineSpec] = Field(
+        default=[], description=("Removed lines to drop, by 1-based line number in the "
+                                 "parent's file: 12 or [12, 14], both ends included"))
 
-    @field_validator("lines")
+    @model_validator(mode="before")
     @classmethod
-    def _ranges(cls, ranges: list[tuple[int, int]]) -> list[tuple[int, int]]:
-        for start, end in ranges:
-            if not 1 <= start < end:
-                raise ValueError(
-                    f"line range [{start}, {end}] is empty or not 1-based; "
-                    "the end is exclusive")
-        return ranges
+    def _retired_keys(cls, data: object) -> object:
+        if isinstance(data, dict):
+            for key, message in _RETIRED.items():
+                if key in data:
+                    raise ValueError(message)
+        return data
 
     @model_validator(mode="after")
     def _action_alone(self) -> Self:
-        if self.action is not None and (self.hunks or self.ids or self.lines):
-            raise ValueError("'action' decides the whole file; drop hunks, ids and lines")
+        if self.action is not None and self.selects:
+            raise ValueError("'action' decides the whole file; drop hunks, new and old")
         return self
+
+    @property
+    def selects(self) -> bool:
+        return bool(self.hunks or self.new or self.old)
 
 
 class Spec(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    files: dict[str, FileSpec] = {}
-    default: Action = "reset"
+    files: dict[str, FileSpec] = Field(
+        default={}, description="Selection per repo-relative path")
+    default: Action = Field(
+        default="reset", description="What happens to changed files 'files' does not name")
 
 
 @dataclass(frozen=True)
 class LineRange:
     start: int
     lines: int
+
+    @property
+    def numbers(self) -> range:
+        return range(self.start, self.start + self.lines)
 
 
 @dataclass(frozen=True)
@@ -168,12 +175,12 @@ class Hunk:
     type: HunkType
     removed: bytes
     added: bytes
-    before: LineRange
-    after: LineRange
+    old: LineRange
+    new: LineRange
     context: tuple[bytes, bytes] | None
 
     def to_json(self) -> dict[str, Any]:
-        """The record `pyjj hunk list` prints, jj-hunk's shape."""
+        """The record `pyjj hunk list` prints."""
         def text(data: bytes) -> str:
             return data.decode()
         return {
@@ -182,8 +189,8 @@ class Hunk:
             "type": self.type,
             "removed": text(self.removed),
             "added": text(self.added),
-            "before": {"start": self.before.start, "lines": self.before.lines},
-            "after": {"start": self.after.start, "lines": self.after.lines},
+            "old": {"start": self.old.start, "lines": self.old.lines},
+            "new": {"start": self.new.start, "lines": self.new.lines},
             "context": (None if self.context is None else
                         {"pre": text(self.context[0]), "post": text(self.context[1])}),
         }
@@ -201,7 +208,7 @@ def compute_hunk_id(hunk_type: str, removed: bytes, added: bytes,
     return f"{HUNK_ID_PREFIX}{digest.hexdigest()}"
 
 
-def _lines(data: bytes) -> list[bytes]:
+def split_lines(data: bytes) -> list[bytes]:
     """Lines with their endings. Only `\\n` ends a line, as in jj."""
     *lines, tail = data.split(b"\n")
     return [line + b"\n" for line in lines] + ([tail] if tail else [])
@@ -221,11 +228,11 @@ def is_binary(data: bytes) -> bool:
 
 def get_hunks(before: bytes, after: bytes) -> list[Hunk]:
     """The changed regions between two versions of a file, in jj's order."""
-    before_lines = _lines(before)
+    before_lines = split_lines(before)
     hunks: list[Hunk] = []
     before_line = after_line = 1
     for kind, removed, added in _segments(before, after):
-        removed_count, added_count = len(_lines(removed)), len(_lines(added))
+        removed_count, added_count = len(split_lines(removed)), len(split_lines(added))
         if kind != "matching":
             hunk_type: HunkType = ("insert" if not removed else
                                    "delete" if not added else "replace")
@@ -240,8 +247,8 @@ def get_hunks(before: bytes, after: bytes) -> list[Hunk]:
                 type=hunk_type,
                 removed=removed,
                 added=added,
-                before=LineRange(before_line, removed_count),
-                after=LineRange(after_line, added_count),
+                old=LineRange(before_line, removed_count),
+                new=LineRange(after_line, added_count),
                 context=context,
             ))
         before_line += removed_count
@@ -251,80 +258,125 @@ def get_hunks(before: bytes, after: bytes) -> list[Hunk]:
 
 @dataclass(frozen=True)
 class _Pick:
-    """The lines of one hunk to take: added lines to add, removed lines to drop."""
+    """The lines of one hunk to take, as 0-based offsets into its added and
+    removed blocks: added lines to add, removed lines to drop."""
 
     added: frozenset[int]
     removed: frozenset[int]
 
     @classmethod
     def whole(cls, hunk: Hunk) -> _Pick:
-        return cls(frozenset(range(hunk.after.lines)),
-                   frozenset(range(hunk.before.lines)))
+        return cls(frozenset(range(hunk.new.lines)), frozenset(range(hunk.old.lines)))
 
     def __or__(self, other: _Pick) -> _Pick:
         return _Pick(self.added | other.added, self.removed | other.removed)
 
 
-def _overlaps(hunk: Hunk, ranges: Iterable[tuple[int, int]]) -> bool:
-    span = hunk.after if hunk.type != "delete" else hunk.before
-    return any(start < span.start + span.lines and end > span.start
-               for start, end in ranges)
+def _spans(numbers: Iterable[int]) -> str:
+    """`2-3, 9` for [2, 3, 9]."""
+    out: list[str] = []
+    run: list[int] = []
+    for n in sorted(numbers):
+        if run and n != run[-1] + 1:
+            out.append(f"{run[0]}" if len(run) == 1 else f"{run[0]}-{run[-1]}")
+            run = []
+        run.append(n)
+    if run:
+        out.append(f"{run[0]}" if len(run) == 1 else f"{run[0]}-{run[-1]}")
+    return ", ".join(out)
 
 
-def _picks(path: str, spec: FileSpec, hunks: list[Hunk]) -> dict[int, _Pick]:
-    by_key: dict[int | str, Hunk] = {h.index: h for h in hunks} | {h.id: h for h in hunks}
+def _find_hunk(path: str, key: int | str, hunks: list[Hunk]) -> Hunk:
+    if isinstance(key, int):
+        if key < len(hunks):
+            return hunks[key]
+        raise ValueError(f"{path}: no hunk {key}; the file has {len(hunks)}")
+    matches = [h for h in hunks if h.id.startswith(key)]
+    if len(matches) == 1:
+        return matches[0]
+    if matches:
+        raise ValueError(f"{path}: hunk id {key!r} matches {len(matches)} hunks; give more of it")
+    raise ValueError(f"{path}: no hunk {key!r}; `pyjj hunk list` shows the ids")
 
-    def find(key: int | str) -> Hunk:
-        if key not in by_key:
-            raise ValueError(f"{path}: no hunk {key!r}; the file has {len(hunks)}")
-        return by_key[key]
 
-    def checked(hunk: Hunk, side: str, count: int, chosen: list[int]) -> frozenset[int]:
-        wrong = [n for n in chosen if n >= count]
-        if wrong:
-            raise ValueError(f"{path}: hunk {hunk.index} has {count} {side} "
-                             f"lines, so {wrong} are out of range")
-        return frozenset(chosen)
-
-    picks: dict[int, _Pick] = {}
-
-    def add(hunk: Hunk, pick: _Pick) -> None:
-        picks[hunk.index] = picks[hunk.index] | pick if hunk.index in picks else pick
-
-    for entry in [*spec.hunks, *spec.ids]:
-        if not isinstance(entry, HunkLines):
-            hunk = find(entry)
-            add(hunk, _Pick.whole(hunk))
-            continue
-        hunk = find(entry.key)
-        if entry.whole:
-            add(hunk, _Pick.whole(hunk))
-            continue
-        added = list(entry.added or [])
-        removed = list(entry.removed or [])
-        (added if hunk.added else removed).extend(entry.lines or [])
-        add(hunk, _Pick(checked(hunk, "added", hunk.after.lines, added),
-                        checked(hunk, "removed", hunk.before.lines, removed)))
+def _line_picks(path: str, side: Side, lines: Iterable[int | tuple[int, int]],
+                hunks: list[Hunk]) -> dict[int, _Pick]:
+    """Picks for the lines `ranges` name on one side of the diff."""
+    owner: dict[int, tuple[Hunk, int]] = {}
     for hunk in hunks:
-        if _overlaps(hunk, spec.lines):
-            add(hunk, _Pick.whole(hunk))
+        span = hunk.new if side == "new" else hunk.old
+        for offset, number in enumerate(span.numbers):
+            owner[number] = (hunk, offset)
+    kind = "added" if side == "new" else "removed"
+    picks: dict[int, _Pick] = {}
+    for start, end in map(_line_range, lines):
+        chosen = [owner[n] for n in range(start, end + 1) if n in owner]
+        if not chosen:
+            shown = f"{start}" if start == end else f"[{start}, {end}]"
+            if owner:
+                where = f"its {kind} lines are {_spans(owner)}"
+            else:
+                other = "old" if side == "new" else "new"
+                where = f"it has no {kind} lines; select with '{other}'"
+            raise ValueError(f"{path}: {side} {shown} holds no {kind} line; {where}")
+        for hunk, offset in chosen:
+            one = frozenset({offset})
+            pick = _Pick(one, frozenset()) if side == "new" else _Pick(frozenset(), one)
+            picks[hunk.index] = picks[hunk.index] | pick if hunk.index in picks else pick
     return picks
 
 
+def _merge(into: dict[int, _Pick], picks: dict[int, _Pick]) -> None:
+    for index, pick in picks.items():
+        into[index] = into[index] | pick if index in into else pick
+
+
+def _half_replace_notes(path: str, hunks: list[Hunk], picks: dict[int, _Pick]) -> list[str]:
+    """A note for each replace hunk the selection takes one side of."""
+    notes: list[str] = []
+    for index, pick in sorted(picks.items()):
+        hunk = hunks[index]
+        if hunk.type != "replace":
+            continue
+        old_lines = f"old {_spans(hunk.old.numbers)}"
+        new_lines = f"new {_spans(hunk.new.numbers)}"
+        if pick.added and not pick.removed:
+            notes.append(f"{path}: hunk {index} replaces {old_lines} with {new_lines}; "
+                         f"the selection adds new lines but keeps every old one. "
+                         f"Add 'old' lines to replace them.")
+        elif pick.removed and not pick.added:
+            notes.append(f"{path}: hunk {index} replaces {old_lines} with {new_lines}; "
+                         f"the selection removes old lines but adds no new one.")
+    return notes
+
+
+@dataclass(frozen=True)
+class FileSelection:
+    """What a spec selects for one file. `None` content is an absent file."""
+
+    content: bytes | None
+    notes: list[str] = field(default_factory=list)
+
+
 def select_content(path: str, before: bytes | None, after: bytes | None,
-                   spec: FileSpec | None, default: Action) -> bytes | None:
-    """The content `spec` selects for one file: `before` with the chosen
-    changes applied. `None` is an absent file, on either side."""
+                   spec: FileSpec | None, default: Action) -> FileSelection:
+    """`before` with the changes `spec` chooses applied."""
     action = default if spec is None else spec.action
     if action is not None:
-        return after if action == "keep" else before
-    if spec is None or not (spec.hunks or spec.ids or spec.lines):
-        return before
+        return FileSelection(after if action == "keep" else before)
+    if spec is None or not spec.selects:
+        return FileSelection(before)
     old, new = before or b"", after or b""
     if is_binary(old) or is_binary(new):
         raise ValueError(f"{path}: binary file; select it with action keep or reset")
     hunks = get_hunks(old, new)
-    picks = _picks(path, spec, hunks)
+    picks: dict[int, _Pick] = {}
+    for key in spec.hunks:
+        hunk = _find_hunk(path, key, hunks)
+        _merge(picks, {hunk.index: _Pick.whole(hunk)})
+    _merge(picks, _line_picks(path, "new", spec.new, hunks))
+    _merge(picks, _line_picks(path, "old", spec.old, hunks))
+    notes = _half_replace_notes(path, hunks, picks)
     out: list[bytes] = []
     index = 0
     for kind, removed, added in _segments(old, new):
@@ -333,14 +385,14 @@ def select_content(path: str, before: bytes | None, after: bytes | None,
             continue
         pick = picks.get(index, _Pick(frozenset(), frozenset()))
         index += 1
-        out.extend(line for n, line in enumerate(_lines(removed)) if n not in pick.removed)
-        out.extend(line for n, line in enumerate(_lines(added)) if n in pick.added)
+        out.extend(line for n, line in enumerate(split_lines(removed)) if n not in pick.removed)
+        out.extend(line for n, line in enumerate(split_lines(added)) if n in pick.added)
     result = b"".join(out)
     if result == new:
-        return after
+        return FileSelection(after, notes)
     if result == old:
-        return before
-    return result
+        return FileSelection(before, notes)
+    return FileSelection(result, notes)
 
 
 def collect_file_contents_for_commit(
@@ -359,16 +411,32 @@ def collect_file_contents_for_commit(
     return contents
 
 
-def spec_to_overrides(repo: pyjj_bindings.ReadonlyRepo, commit: pyjj_bindings.Commit,
-                      spec: Spec) -> dict[str, bytes | None]:
-    """The selected content of each file whose selection differs from the
-    parent, in the shape `split_selected_edited` and `squash_edited` take."""
+@dataclass(frozen=True)
+class Selection:
+    """`overrides`: the selected content of each file whose selection
+    differs from the parent, in the shape `split_selected_edited` and
+    `squash_edited` take. `notes`: likely mistakes worth telling the caller."""
+
+    overrides: dict[str, bytes | None]
+    notes: list[str]
+
+
+def select_changes(repo: pyjj_bindings.ReadonlyRepo, commit: pyjj_bindings.Commit,
+                   spec: Spec) -> Selection:
+    contents = collect_file_contents_for_commit(repo, commit)
+    unknown = sorted(set(spec.files) - set(contents))
+    if unknown:
+        changed = ", ".join(sorted(contents)) or "nothing"
+        raise ValueError(f"{', '.join(unknown)}: not changed in this revision "
+                         f"(paths are repo-relative); it changes {changed}")
     overrides: dict[str, bytes | None] = {}
-    for path, (before, after) in collect_file_contents_for_commit(repo, commit).items():
+    notes: list[str] = []
+    for path, (before, after) in contents.items():
         selected = select_content(path, before, after, spec.files.get(path), spec.default)
-        if selected != before:
-            overrides[path] = selected
-    return overrides
+        notes.extend(selected.notes)
+        if selected.content != before:
+            overrides[path] = selected.content
+    return Selection(overrides, notes)
 
 
 def parse_spec(text: str) -> Spec:
@@ -386,8 +454,13 @@ def parse_spec(text: str) -> Spec:
             ) from yaml_error
     if not isinstance(data, dict):
         raise ValueError("Spec must be a JSON object")
-    # pydantic's ValidationError is a ValueError.
-    return Spec.model_validate(data)
+    try:
+        return Spec.model_validate(data)
+    except ValidationError as error:
+        raise ValueError("bad spec:\n" + "\n".join(
+            f"  {'.'.join(str(part) for part in issue['loc']) or 'spec'}: "
+            f"{issue['msg'].removeprefix('Value error, ')}"
+            for issue in error.errors())) from None
 
 
 def load_spec_from_input(spec_str: str | None, spec_file: str | None) -> Spec:
