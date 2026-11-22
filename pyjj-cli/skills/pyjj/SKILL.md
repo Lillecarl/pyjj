@@ -137,7 +137,8 @@ Revsets beat counting offsets: `pyjj log -r 'trunk()..@'` (local work),
 - A workspace commits on its own `@` and moves only bookmarks it created for
   its own task, plus `main` through `pyjj wf land`.
 - Every workspace lands its own finished work: `pyjj commit`, then
-  `pyjj wf land` (rebase onto `main`, move `main` forward, one transaction).
+  `pyjj wf land` (rebase onto `main`, regenerate configured generated commits,
+  move `main` forward).
   Never `bookmark set main` by hand. With nothing to land it moves `@` onto
   `main`: how a workspace, `default` included, catches up. Details and
   refusals: [workspaces.md](references/workspaces.md).

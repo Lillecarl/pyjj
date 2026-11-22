@@ -113,9 +113,19 @@ pyjj commit -m '<message>'   # @ must be empty
 pyjj wf land                 # --onto <bookmark> for a trunk other than main
 ```
 
-One transaction (`croshome/home/pyjj/land.py`): rebase every root of `main..@`
-onto `main` (`pyjj rebase -b @ -d main`), then move `main` to `@-`. The move is
-forward, so pyjj's fast-forward guard passes it. Only the local bookmark moves.
+`croshome/home/pyjj/land.py`: rebase every root of `main..@` onto `main`
+(`pyjj rebase -b @ -d main`), then move `main` to `@-`. The move is forward, so
+pyjj's fast-forward guard passes it. Only the local bookmark moves. Landings in
+one repository take turns (a lock in the shared repo directory): a second one
+prints `Waiting for another land...` and goes on after.
+
+Generated commits (a lock naming its parent's hash): repo config
+`pyjj.land.generated` (revset) and `pyjj.land.generate` (command). `land` then
+drops those commits from `main..@-`, rebases, runs the command in the workspace
+root, and moves `main` on top of what it committed. Never run the generator
+before `land` by hand, and never resolve a conflict between two generated
+commits: land regenerates them. `pyjj config get pyjj.land.generate` shows
+whether a repository has one.
 
 Refusals, each writing nothing:
 
@@ -123,8 +133,11 @@ Refusals, each writing nothing:
 - a commit in `main..@-` has no description.
 - the rebase would rewrite a commit under another workspace's `@` (it would go
   stale). Land the shared base from the workspace that owns it, or ask User.
-- the rebase introduces a conflict: resolve in this workspace's own commits, then
-  land again.
+- the rebase introduces a conflict (`Your work conflicts with main: <ids>`): the
+  conflict is real. `pyjj rebase -b @ -d main`, resolve in this workspace's own
+  commits until `pyjj log -r 'conflicts()'` is empty, land again.
+- the generate command fails: the work stays rebased, `main` stays; fix, land
+  again.
 
 Nothing to land: it moves `@` onto `main` and stops. That is how a workspace,
 `default` included, catches up after another one landed. Run it in the workspace
