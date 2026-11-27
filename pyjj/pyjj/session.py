@@ -307,6 +307,10 @@ class Repo:
             transaction.rebase_descendants()
             if not allow_nonff:
                 fast_forward.check(transaction, self._repo, self._settings)
+            if extensions.has_hooks(extensions.HookPoint.BEFORE_WRITE, self._settings):
+                extensions.run_hooks(extensions.HookPoint.BEFORE_WRITE, extensions.WriteContext(
+                    self._settings, self._workspace, None, description=description,
+                    base=self._repo, after=transaction, refusable=True))
             self._export_git_refs(transaction)
         except BaseException as e:
             # Deliberately broad: an unpredicted error is exactly when a
@@ -315,6 +319,7 @@ class Repo:
             e.add_note(f"{description}: nothing was written; the block's "
                        "transaction was discarded.")
             raise
+        base = self._repo
         transaction.commit(description)
         self.reload()
         try:
@@ -324,6 +329,14 @@ class Repo:
                        "working copy on disk was not updated. Run "
                        "`pyjj workspace update-stale`.")
             raise
+        if extensions.has_hooks(extensions.HookPoint.AFTER_WRITE, self._settings):
+            try:
+                extensions.run_hooks(extensions.HookPoint.AFTER_WRITE, extensions.WriteContext(
+                    self._settings, self._workspace, None, description=description,
+                    base=base, after=self._repo, refusable=False))
+            except BaseException as e:
+                e.add_note(f"{description}: the operation was written; the hook ran after it.")
+                raise
 
     def _checkout_if_moved(self, old_wc_hex: str) -> None:
         """What the CLI does after every transaction: when the block

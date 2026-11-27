@@ -57,7 +57,7 @@ topological, parents first; cycles are refused.
 wrong edge almost identically to the right one:
 `pyjj log -r 'all()' --dot -T '{{ subject }}'`.
 
-## Extensions: identity hooks and workflows
+## Extensions: identity hooks, workflows and command hooks
 
 `pyjj.extensions` (config, list of `.py` paths, `~` expanded) names files
 imported once per run. `--config 'pyjj.extensions=["x.py"]'` loads one for a
@@ -74,3 +74,28 @@ single run.
   `run(repo, args) -> int | None`; `self.pyjj(repo, *argv)` runs a pyjj
   command in-process. `pyjj wf` lists them, `pyjj wf NAME ...` runs one.
   Metavars `REVSET`/`BOOKMARK`/`REMOTE` complete like pyjj's own.
+
+### Hooks
+
+Decorators (or plain calls on a lambda). Each `fn(ctx)`; every `ctx` has
+`settings`, `workspace`, `workspace_root`, `workspace_name`, `repo_path`,
+`remotes`, `command` (argv list; `None` inside `repo.atomic()`).
+
+| hook | runs | may refuse | ctx extras |
+| --- | --- | --- | --- |
+| `pyjj.before_write` | before every CLI write and `repo.atomic()` commit | yes | `description`, `base`, `after` (transaction), `bookmark_changes`, `written`, `hidden`, `refusable` |
+| `pyjj.after_write` | after the operation is written | no | same; `after` is the new repo |
+| `pyjj.pre_push` | `git push`, before sending (also under `--dry-run`) | yes | `repo`, `remote`, `updates` (`PushUpdate(name, old, new)` hex or `None`), `dry_run` |
+| `pyjj.post_push` | after the push | no | same, plus `pushed`, `rejected` (ref names) |
+| `pyjj.workspace_added` | after `workspace add` checked out | no | new workspace's fields, `source_root` |
+
+- Refuse: return a string. The command fails with `Refused by extension
+  hook NAME: ...`, nothing written; `repo.atomic()` raises
+  `pyjj.HookRefusal`. `None` passes.
+- A raising hook fails the command. After a post hook, the operation
+  stays written.
+- `refusable` false (fetch, import, pull, track, push's own record): a
+  refusal only warns, since the remote already moved.
+- Hooks do not fire for pyjj commands a hook itself runs.
+- Not hooked: the working-copy snapshot, `workspace forget/rename`,
+  `op abandon`, `sparse`, `git init`/`clone`.

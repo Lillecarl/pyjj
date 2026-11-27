@@ -1,4 +1,5 @@
-"""User extensions: Python files that pick an identity or add workflows.
+"""User extensions: Python files that pick an identity, add workflows
+or hook into commands.
 
 The config key `pyjj.extensions` lists the files, `~` expanded:
 
@@ -6,7 +7,8 @@ The config key `pyjj.extensions` lists the files, `~` expanded:
     extensions = ["~/.config/pyjj/identity.py"]
 
 Each file is imported once per process. It registers what it offers
-with `@identity` or by subclassing `Workflow`.
+with `@identity`, a hook decorator (`HookPoint`) or by subclassing
+`Workflow`.
 
 **Identity is decided when a repository loads.** jj_lib takes the
 author, committer and signing key from the settings a repository was
@@ -27,16 +29,20 @@ import importlib.util
 import json
 import os
 import sys
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from enum import StrEnum
 from functools import cached_property
 from pathlib import Path
-from typing import TYPE_CHECKING, ClassVar
+from typing import TYPE_CHECKING, ClassVar, Final
+
+from . import view_diff
 
 if TYPE_CHECKING:
-    from pyjj_bindings import UserSettings, Workspace
+    from pyjj_bindings import Commit, ReadonlyRepo, Transaction, UserSettings, Workspace
 
     from .session import Repo
+    from .view_diff import BookmarkChange
 
 
 class ExtensionError(Exception):
@@ -64,29 +70,42 @@ class Identity:
         return {key: value for key, value in keys.items() if value is not None}
 
 
-class IdentityContext:
-    """What an identity hook gets to decide from."""
+class _RepoContext:
+    """Fields every hook context shares."""
 
-    def __init__(self, settings: UserSettings, workspace: Workspace) -> None:
+    def __init__(self, settings: UserSettings, workspace: Workspace, command: Sequence[str] | None) -> None:
         self.settings = settings
-        self._workspace = workspace
+        self.workspace = workspace
+        #: The pyjj command line, or `None` inside `repo.atomic()`.
+        self.command = list(command) if command is not None else None
 
     @property
     def workspace_root(self) -> Path:
-        return Path(self._workspace.workspace_root)
+        return Path(self.workspace.workspace_root)
+
+    @property
+    def workspace_name(self) -> str:
+        return self.workspace.workspace_name
 
     @property
     def repo_path(self) -> Path:
-        return Path(self._workspace.repo_path)
+        return Path(self.workspace.repo_path)
 
     @cached_property
     def remotes(self) -> dict[str, str]:
         """Git remote name to fetch URL. Empty for a non-git backend."""
         try:
-            urls = self._workspace.load_at_head().git_remote_urls()
+            urls = self.workspace.load_at_head().git_remote_urls()
         except Exception:  # noqa: BLE001 -- no git backend
             return {}
         return {name: fetch for name, fetch, _push in urls}
+
+
+class IdentityContext(_RepoContext):
+    """What an identity hook gets to decide from."""
+
+    def __init__(self, settings: UserSettings, workspace: Workspace) -> None:
+        super().__init__(settings, workspace, None)
 
 
 IdentityHook = Callable[[IdentityContext], "Identity | Mapping[str, object] | None"]
@@ -94,6 +113,193 @@ IdentityHook = Callable[[IdentityContext], "Identity | Mapping[str, object] | No
 _IDENTITY_HOOKS: list[IdentityHook] = []
 _WORKFLOWS: dict[str, type[Workflow]] = {}
 _LOADED: set[Path] = set()
+
+
+class HookRefusal(ExtensionError):
+    """A hook refused the command. Nothing was written."""
+
+    def __init__(self, hook: str, reason: str) -> None:
+        self.hook = hook
+        self.reason = reason
+        self.message = f"Refused by extension hook {hook}: {reason}"
+        super().__init__(self.message)
+
+
+class HookPoint(StrEnum):
+    BEFORE_WRITE = "before_write"
+    AFTER_WRITE = "after_write"
+    PRE_PUSH = "pre_push"
+    POST_PUSH = "post_push"
+    WORKSPACE_ADDED = "workspace_added"
+
+
+#: Hooks that may refuse by returning a string. The rest only observe.
+REFUSING: Final = frozenset({HookPoint.BEFORE_WRITE, HookPoint.PRE_PUSH})
+
+_HOOKS: dict[HookPoint, list[Callable[..., object]]] = {point: [] for point in HookPoint}
+_RUNNING = False
+
+
+class WriteContext(_RepoContext):
+    """A transaction about to be written (`before_write`), or just
+    written (`after_write`).
+
+    `base` is the repository the transaction started from. `after` is
+    the transaction itself before the write, and the repository at the
+    new operation after it. `refusable` is false where the write records
+    what a remote already did (fetch, import, pull, track, push): a
+    refusal there only warns.
+    """
+
+    def __init__(
+        self,
+        settings: UserSettings,
+        workspace: Workspace,
+        command: Sequence[str] | None,
+        *,
+        description: str,
+        base: ReadonlyRepo,
+        after: Transaction | ReadonlyRepo,
+        refusable: bool,
+    ) -> None:
+        super().__init__(settings, workspace, command)
+        self.description = description
+        self.base = base
+        self.after = after
+        self.refusable = refusable
+
+    @cached_property
+    def bookmark_changes(self) -> list[BookmarkChange]:
+        return view_diff.bookmark_changes(self.base, self.after)
+
+    @cached_property
+    def _written_hidden(self) -> tuple[list[Commit], list[Commit]]:
+        return view_diff.written_and_hidden(self.after, self.base, self.settings)
+
+    @property
+    def written(self) -> list[Commit]:
+        """Commits that became visible: new ones and rewritten ones."""
+        return self._written_hidden[0]
+
+    @property
+    def hidden(self) -> list[Commit]:
+        """Commits that stopped being visible: rewritten or abandoned."""
+        return self._written_hidden[1]
+
+
+@dataclass(frozen=True, slots=True)
+class PushUpdate:
+    """One bookmark a push sends. `None`: absent on that side."""
+
+    name: str
+    old: str | None
+    new: str | None
+
+
+class PushContext(_RepoContext):
+    """A push about to be sent (`pre_push`) or just sent (`post_push`).
+
+    `updates` is what goes to `remote`. A bookmark that `--change` or
+    `--named` creates is in `updates` but not yet in `repo`. After the
+    push, `pushed` and `rejected` hold the ref names git reported.
+    """
+
+    def __init__(
+        self,
+        settings: UserSettings,
+        workspace: Workspace,
+        command: Sequence[str] | None,
+        *,
+        repo: ReadonlyRepo,
+        remote: str,
+        updates: Sequence[PushUpdate],
+        dry_run: bool = False,
+        pushed: Sequence[str] = (),
+        rejected: Sequence[str] = (),
+    ) -> None:
+        super().__init__(settings, workspace, command)
+        self.repo = repo
+        self.remote = remote
+        self.updates = list(updates)
+        self.dry_run = dry_run
+        self.pushed = list(pushed)
+        self.rejected = list(rejected)
+
+
+class WorkspaceAddedContext(_RepoContext):
+    """A workspace `workspace add` just created and checked out.
+
+    The shared fields describe the new workspace; `source_root` is the
+    workspace the command ran in.
+    """
+
+    def __init__(
+        self,
+        settings: UserSettings,
+        workspace: Workspace,
+        command: Sequence[str] | None,
+        *,
+        source_root: Path,
+    ) -> None:
+        super().__init__(settings, workspace, command)
+        self.source_root = source_root
+
+
+def _register(point: HookPoint) -> Callable[[Callable[..., object]], Callable[..., object]]:
+    def register(hook: Callable[..., object]) -> Callable[..., object]:
+        _HOOKS[point].append(hook)
+        return hook
+
+    register.__doc__ = f"Register a `{point}` hook. Usable as a decorator or on a lambda."
+    return register
+
+
+before_write = _register(HookPoint.BEFORE_WRITE)
+after_write = _register(HookPoint.AFTER_WRITE)
+pre_push = _register(HookPoint.PRE_PUSH)
+post_push = _register(HookPoint.POST_PUSH)
+workspace_added = _register(HookPoint.WORKSPACE_ADDED)
+
+
+def has_hooks(point: HookPoint, settings: UserSettings) -> bool:
+    """Whether `point` has a hook, loading extensions first. Lets a
+    caller skip building a context nobody reads."""
+    load(settings)
+    return bool(_HOOKS[point]) and not _RUNNING
+
+
+def run_hooks(point: HookPoint, context: _RepoContext) -> list[str]:
+    """Call every `point` hook with `context`, in registration order.
+
+    At a refusing point, the first string a hook returns raises
+    `HookRefusal`, unless `context.refusable` is false; then the reasons
+    come back for the caller to warn with. A raising hook is
+    `ExtensionError`. Hooks do not run inside a hook: a hook that runs
+    a pyjj command would otherwise run itself again.
+    """
+    global _RUNNING
+    if _RUNNING:
+        return []
+    refusable = point in REFUSING and getattr(context, "refusable", True)
+    ignored: list[str] = []
+    _RUNNING = True
+    try:
+        for hook in _HOOKS[point]:
+            name = getattr(hook, "__qualname__", repr(hook))
+            try:
+                answer = hook(context)
+            except Exception as e:
+                raise ExtensionError(f"{point} hook {name} failed: {e!r}") from e
+            if point not in REFUSING or answer is None:
+                continue
+            if not isinstance(answer, str):
+                raise ExtensionError(f"{point} hook {name} returned {answer!r}, not a string or None")
+            if refusable:
+                raise HookRefusal(name, answer)
+            ignored.append(f"{name}: {answer}")
+    finally:
+        _RUNNING = False
+    return ignored
 
 
 def identity(hook: IdentityHook) -> IdentityHook:

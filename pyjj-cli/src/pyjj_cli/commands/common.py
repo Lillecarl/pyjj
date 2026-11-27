@@ -1455,7 +1455,7 @@ def _advance_if_immutable(tx: pyjj.Transaction, settings: pyjj.UserSettings, ws:
 def _finish(tx: pyjj.Transaction, description: str, settings: pyjj.UserSettings, ws: pyjj.Workspace, base_repo: pyjj.ReadonlyRepo, *,
             delete_abandoned_bookmarks: bool = False, restore_descendants: bool = False,
             rebase: bool = True, trial: argparse.Namespace | None = None,
-            fast_forward_only: bool = True) -> None:
+            fast_forward_only: bool = True, refusable: bool | None = None) -> None:
     """Commit the transaction, then mirror the real CLI's
     transaction-finish behavior: when a rewrite moved the working-copy
     commit (e.g. an abandon or rebase rebased it), update the on-disk
@@ -1476,8 +1476,15 @@ def _finish(tx: pyjj.Transaction, description: str, settings: pyjj.UserSettings,
     A published trunk moves only forward (`pyjj.fast_forward`) unless
     `--allow-nonff` was passed. `fast_forward_only=False` is for the
     commands where the remote moved it (fetch, import, pull, track).
+
+    Extension `before_write` hooks may refuse, and `after_write` hooks
+    observe the written operation. `refusable` (default:
+    `fast_forward_only`) is false where the write records what a remote
+    already did; `git push` passes it, since `pre_push` gated the send.
     """
     old_wc_hex = base_repo.view()[ws.workspace_name]
+    if refusable is None:
+        refusable = fast_forward_only
     if rebase:
         if restore_descendants:
             tx.reparent_descendants()
@@ -1489,6 +1496,11 @@ def _finish(tx: pyjj.Transaction, description: str, settings: pyjj.UserSettings,
             pyjj.fast_forward.check(tx, base_repo, settings)
         except pyjj.NonFastForwardError as e:
             raise CommandError(f"{e.message}\nHint: Use --allow-nonff to allow it.") from e
+    hooks = _hook_args()
+    if pyjj.extensions.has_hooks(pyjj.HookPoint.BEFORE_WRITE, settings):
+        context = pyjj.WriteContext(settings, ws, hooks, description=description,
+                                    base=base_repo, after=tx, refusable=refusable)
+        _run_hooks(pyjj.HookPoint.BEFORE_WRITE, context)
     if trial is not None:
         # Before the advance: its fresh working-copy commit is not part
         # of the rewrite being judged.
@@ -1497,8 +1509,35 @@ def _finish(tx: pyjj.Transaction, description: str, settings: pyjj.UserSettings,
                abort_on_conflict=getattr(trial, "abort_on_conflict", False))
     _advance_if_immutable(tx, settings, ws, base_repo)
     _export_git_refs(tx, ws)
-    tx.commit(description)
+    new_repo = tx.commit(description)
     _checkout_if_moved(settings, ws, old_wc_hex)
+    if pyjj.extensions.has_hooks(pyjj.HookPoint.AFTER_WRITE, settings):
+        context = pyjj.WriteContext(settings, ws, hooks, description=description,
+                                    base=base_repo, after=new_repo, refusable=False)
+        _run_hooks(pyjj.HookPoint.AFTER_WRITE, context, written=True)
+
+
+def _hook_args() -> list[str]:
+    return ["pyjj", *(_OPERATION_ARGV or sys.argv[1:])]
+
+
+def _run_hooks(point: pyjj.HookPoint, context: object, *, written: bool = False) -> None:
+    """Run extension hooks at `point`, as a command's error contract.
+
+    A refusal or a failing hook becomes `CommandError`; `written` says
+    the operation already exists, so the message must not claim
+    otherwise. A refusal a non-refusable write ignores is a warning.
+    """
+    try:
+        ignored = pyjj.extensions.run_hooks(point, context)
+    except pyjj.extensions.ExtensionError as e:
+        message = getattr(e, "message", str(e))
+        if written:
+            message += "\nThe operation was written; the hook ran after it."
+        raise CommandError(message) from e
+    for reason in ignored:
+        print(f"Warning: Extension hook {reason} (ignored: the remote already has this)",
+              file=sys.stderr)
 
 
 def _trial(tx: pyjj.Transaction, settings: pyjj.UserSettings,
@@ -1510,23 +1549,13 @@ def _trial(tx: pyjj.Transaction, settings: pyjj.UserSettings,
     when the rewrite put a commit in conflict that was not before.
     Raising before `tx.commit` drops the transaction unwritten.
 
-    The transaction's index holds the base commits too, so both sides
-    are revsets against the old heads: what became visible, and what
-    stopped being visible. That reaches commits `--ignore-immutable`
-    rewrote, which a `mutable()` scan would miss, and never walks
-    history both sides share. Matching is by change id, since a rewrite
-    replaces the commit id. `base_repo.get_commit` loads the
-    transaction's commits: they are in the store already, only the base
-    index lacks them.
+    What became visible and what stopped being visible come from
+    `pyjj.view_diff`. Matching is by change id, since a rewrite
+    replaces the commit id.
     """
     if not (dry_run or abort_on_conflict):
         return
-    old_heads = " | ".join(
-        c.id.hex() for c in base_repo.revset(settings, "visible_heads()"))
-    written = [base_repo.get_commit(i) for i in tx.revset(
-        settings, f"::visible_heads() ~ ::({old_heads})")]
-    hidden = [base_repo.get_commit(i) for i in tx.revset(
-        settings, f"::({old_heads}) ~ ::visible_heads()")]
+    written, hidden = pyjj.view_diff.written_and_hidden(tx, base_repo, settings)
     written_changes = {c.change_id.reverse_hex() for c in written}
     abandoned = {c.change_id.reverse_hex() for c in hidden} - written_changes
     was_conflicted = {c.change_id.reverse_hex() for c in hidden

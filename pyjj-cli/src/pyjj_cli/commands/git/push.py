@@ -11,6 +11,8 @@ import pyjj
 from ..common import (
     CommandError,
     _finish,
+    _hook_args,
+    _run_hooks,
     command,
     write_tx,
 )
@@ -58,7 +60,16 @@ def git_push(args: argparse.Namespace) -> int:
         print(f"Changes to push to {remote}:", file=sys.stderr)
         for name, before, after in updates:
             print(f"  {_update_term(before, after)} bookmark {name}", file=sys.stderr)
-        if getattr(args, "dry_run", False):
+        dry_run = getattr(args, "dry_run", False)
+        hook_updates = [pyjj.PushUpdate(name, before.hex() if before else None,
+                                        after.hex() if after else None)
+                        for name, before, after in updates]
+        if pyjj.extensions.has_hooks(pyjj.HookPoint.PRE_PUSH, settings):
+            # Before `--dry-run` returns, so a dry run reports the refusal.
+            _run_hooks(pyjj.HookPoint.PRE_PUSH, pyjj.PushContext(
+                settings, ws, _hook_args(), repo=repo, remote=remote,
+                updates=hook_updates, dry_run=dry_run))
+        if dry_run:
             # jj stops before it writes anything, so a bookmark that
             # `--change` or `--named` would have created stays uncreated.
             print("Dry-run requested, not pushing.", file=sys.stderr)
@@ -85,7 +96,13 @@ def git_push(args: argparse.Namespace) -> int:
         all_ok = not stats.rejected and not stats.remote_rejected
         if all_ok or stats.pushed:
             _finish(tx, _push_description(args, updates, remote),
-                    settings, ws, repo)
+                    settings, ws, repo, refusable=False)
+        if pyjj.extensions.has_hooks(pyjj.HookPoint.POST_PUSH, settings):
+            _run_hooks(pyjj.HookPoint.POST_PUSH, pyjj.PushContext(
+                settings, ws, _hook_args(), repo=repo, remote=remote,
+                updates=hook_updates, pushed=list(stats.pushed),
+                rejected=[name for name, _ in [*stats.rejected, *stats.remote_rejected]]),
+                written=True)
         if not all_ok:
             print("Error: Failed to push some bookmarks", file=sys.stderr)
             return 1

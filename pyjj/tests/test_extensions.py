@@ -194,3 +194,178 @@ def test_pyjj_python_honours_command_line_config(repo, tmp_path):
                       "print(repo.settings.get_string('user.email'))")
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == "cli@ext.example"
+
+
+def _op_ids(repo):
+    result = repo.run("--config", "pyjj.extensions=[]", "op", "log", "--no-graph", "-T", "{{ id }}\n")
+    assert result.returncode == 0, result.stderr
+    return result.stdout
+
+
+GUARD_MAIN = """
+    import pyjj
+
+    @pyjj.before_write
+    def guard(ctx):
+        moved = [c.name for c in ctx.bookmark_changes]
+        if "main" in moved:
+            return f"main moves only by landing ({len(ctx.written)} written)"
+        return None
+"""
+
+
+def test_before_write_refuses_and_writes_nothing(repo):
+    repo.extension(GUARD_MAIN)
+    assert repo.run("new", "-m", "fine").returncode == 0
+    before = _op_ids(repo)
+    result = repo.run("bookmark", "set", "main", "-r", "@")
+    assert result.returncode == 1
+    assert "Refused by extension hook guard: main moves only by landing (0 written)" in result.stderr
+    assert _op_ids(repo) == before
+
+
+def test_before_write_refusal_shows_under_dry_run(repo):
+    repo.extension("import pyjj\npyjj.before_write(lambda ctx: 'no')\n")
+    before = _op_ids(repo)
+    result = repo.run("abandon", "--dry-run", "@")
+    assert result.returncode == 1
+    assert "Refused by extension hook" in result.stderr
+    assert _op_ids(repo) == before
+
+
+def test_before_write_runs_inside_repo_atomic(repo):
+    repo.extension(GUARD_MAIN)
+    before = _op_ids(repo)
+    result = repo.run("python", "-c", textwrap.dedent("""
+        try:
+            with repo.atomic("move main") as tx:
+                tx.bookmark("main", "@")
+        except pyjj.HookRefusal as e:
+            print(e.hook, e.reason)
+    """))
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "guard main moves only by landing (0 written)"
+    assert _op_ids(repo) == before
+
+
+def test_after_write_sees_the_operation_and_does_not_recurse(repo, tmp_path):
+    record = tmp_path / "after.log"
+    repo.extension(f"""
+        import pyjj
+        from pyjj_cli.__main__ import main
+
+        @pyjj.after_write
+        def note(ctx):
+            with open({str(record)!r}, "a") as f:
+                f.write(f"{{ctx.description}}|{{len(ctx.written)}}|{{'bookmark' in ctx.command}}\\n")
+            if any(c.name == "main" for c in ctx.bookmark_changes):
+                main(["-R", str(ctx.workspace_root), "bookmark", "set", "mirror", "-r", "main"])
+    """)
+    result = repo.run("bookmark", "set", "main", "-r", "@")
+    assert result.returncode == 0, result.stderr
+    lines = record.read_text().splitlines()
+    assert len(lines) == 1, lines
+    assert lines[0].startswith("point bookmark main to commit ")
+    assert lines[0].endswith("|0|True")
+    shown = repo.run("log", "-r", "mirror", "--no-graph", "-T", "{{ commit_id }}")
+    assert shown.returncode == 0, shown.stderr
+
+
+def test_a_failing_after_write_hook_says_the_operation_was_written(repo):
+    repo.extension("import pyjj\n\n@pyjj.after_write\ndef boom(ctx):\n    raise RuntimeError('late')\n")
+    before = _op_ids(repo)
+    result = repo.run("new", "-m", "x")
+    assert result.returncode == 1
+    assert "after_write hook boom failed" in result.stderr
+    assert "The operation was written" in result.stderr
+    assert _op_ids(repo) != before
+
+
+@pytest.fixture
+def pushable(repo, tmp_path):
+    bare = tmp_path / "remote.git"
+    subprocess.run(["git", "init", "--bare", "-q", str(bare)], check=True)
+    result = repo.run("git", "remote", "add", "local", str(bare))
+    assert result.returncode == 0, result.stderr
+    (repo.path / "a.txt").write_text("a\n")
+    result = repo.run("commit", "-m", "one")
+    assert result.returncode == 0, result.stderr
+    result = repo.run("bookmark", "set", "main", "-r", "@-")
+    assert result.returncode == 0, result.stderr
+
+    def remote_main():
+        done = subprocess.run(["git", "--git-dir", str(bare), "rev-parse", "--verify", "-q", "refs/heads/main"],
+                              capture_output=True, text=True)
+        return done.stdout.strip() or None
+
+    repo.remote_main = remote_main
+    return repo
+
+
+PRE_PUSH = """
+    import pyjj
+
+    @pyjj.pre_push
+    def lock_first(ctx):
+        names = [(u.name, u.old, bool(u.new)) for u in ctx.updates]
+        return f"{ctx.remote} {names} dry={ctx.dry_run}"
+"""
+
+
+def test_pre_push_refuses_before_anything_is_sent(pushable):
+    pushable.extension(PRE_PUSH)
+    before = _op_ids(pushable)
+    result = pushable.run("git", "push", "--remote", "local", "--bookmark", "main")
+    assert result.returncode == 1
+    assert "Refused by extension hook lock_first: local [('main', None, True)] dry=False" in result.stderr
+    assert pushable.remote_main() is None
+    assert _op_ids(pushable) == before
+
+
+def test_pre_push_refusal_shows_under_dry_run(pushable):
+    pushable.extension(PRE_PUSH)
+    result = pushable.run("git", "push", "--remote", "local", "--bookmark", "main", "--dry-run")
+    assert result.returncode == 1
+    assert "dry=True" in result.stderr
+
+
+def test_post_push_sees_what_was_pushed_and_push_records_despite_before_write(pushable, tmp_path):
+    record = tmp_path / "push.log"
+    pushable.extension(f"""
+        import pyjj
+
+        @pyjj.post_push
+        def note(ctx):
+            with open({str(record)!r}, "w") as f:
+                f.write(" ".join(ctx.pushed))
+
+        @pyjj.before_write
+        def no_push(ctx):
+            return "no pushing" if "push" in ctx.command else None
+    """)
+    result = pushable.run("git", "push", "--remote", "local", "--bookmark", "main")
+    assert result.returncode == 0, result.stderr
+    assert "Warning: Extension hook no_push: no pushing" in result.stderr
+    assert record.read_text() == "refs/heads/main"
+    assert pushable.remote_main() is not None
+    tracked = pushable.run("log", "-r", "main@local", "--no-graph", "-T", "{{ commit_id }}")
+    assert tracked.stdout.strip() == pushable.remote_main()
+
+
+def test_workspace_added_hook_copies_files(repo, tmp_path):
+    (repo.path / ".envrc").write_text("use nix\n")
+    (repo.path / ".gitignore").write_text(".envrc\n")
+    repo.extension("""
+        import shutil
+        import pyjj
+
+        @pyjj.workspace_added
+        def copy(ctx):
+            shutil.copy(ctx.source_root / ".envrc", ctx.workspace_root / ".envrc")
+            print(f"copied into {ctx.workspace_name}")
+    """)
+    dest = tmp_path / "second"
+    result = repo.run("workspace", "add", str(dest), "--name", "second")
+    assert result.returncode == 0, result.stderr
+    assert "copied into second" in result.stdout
+    assert (dest / ".envrc").read_text() == "use nix\n"

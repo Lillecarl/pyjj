@@ -590,7 +590,7 @@ with None, so the CLI printed usage instead of dispatching.
 ### Extensions
 
 `pyjj/pyjj/extensions.py`: files listed in config `pyjj.extensions`,
-imported once per process. Two registries:
+imported once per process. Three registries:
 
 - **Identity hooks** (`pyjj.identity`). jj_lib reads author, committer
   and signer from the settings a repo was *loaded* with, so the hooks
@@ -605,8 +605,37 @@ imported once per process. Two registries:
   during completion) names the command; every other run and Tab pays
   nothing. Handler builds `pyjj.Repo(ws, settings)` from `_load`.
 
-`git init`/`git clone` build settings with no workspace, so no hook
-runs there.
+- **Hook points** (`HookPoint`; decorators `before_write`,
+  `after_write`, `pre_push`, `post_push`, `workspace_added`).
+  `extensions.run_hooks(point, ctx)` is the one dispatcher; call sites
+  guard with `has_hooks` (loads extensions; false on an empty registry
+  or inside a hook) so hookless runs build no context.
+  - `before_write`: `_finish` after the fast-forward check, before
+    `_trial` (so `--dry-run` reports a refusal), and `Repo.atomic`
+    inside its discard `try`. `WriteContext`: `base`, `after` (the
+    transaction), `description`, `command` (`None` in a session),
+    `bookmark_changes`, `written`/`hidden` (`pyjj.view_diff`, shared
+    with `_trial`). Not refusable (string becomes a warning) where the
+    write records a remote's state: `fast_forward_only=False` sites and
+    push's own `_finish` (`refusable=False`).
+  - `after_write`: after commit and checkout; `after` is the new repo.
+  - `pre_push`: after `_updates`, before `--dry-run` returns and
+    before `--change`/`--named` bookmarks are set. `PushContext.updates`
+    holds `PushUpdate(name, old, new)` hex. `post_push` adds `pushed`/
+    `rejected`. No other push path exists (session/TUI have none).
+  - `workspace_added`: after checkout and `.jj/.gitignore`; context is
+    the new workspace plus `source_root`.
+  Contract: refusing points refuse on a returned string (`HookRefusal`);
+  a raise is `ExtensionError`; CLI turns both into `CommandError`. Post
+  hooks failing exit 1 saying the operation was written. Nested
+  dispatch is skipped (`_RUNNING`): an `after_write` hook that runs a
+  pyjj command does not re-trigger hooks.
+  Not covered (no `_finish`): the load snapshot, `workspace add/forget/
+  rename` transactions in the binding, `op abandon`, `sparse`, `git
+  init`.
+
+`git init`/`git clone` build settings with no workspace, so no
+identity hook runs there.
 
 ### Fast-forward-only trunk
 
