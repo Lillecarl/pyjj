@@ -18,6 +18,12 @@ pyjj --no-pager workspace add --name ws1 ../ws1 --revision main
 - The destination must not exist or must be empty (error otherwise, also for a forgotten workspace's directory).
 - A colocated repo gets a Git worktree for the new workspace (`--colocate` /
   `--no-colocate`).
+- pyjj-only `.wscopy` (root of the current workspace, `.gitignore` syntax): after
+  the checkout, matching paths the new checkout lacks are copied in
+  (`CLAUDE.local.md`, local settings). Copy, not symlink; modes kept; symlinks copied
+  as links; a matched directory copied whole. stderr `Copied from .wscopy: ...`.
+  `--no-wscopy` skips it. Anchor patterns (`/CLAUDE.local.md`): one without a `/`
+  walks the whole tree (25 s in a 1.2M-entry tree).
 
 ## Listing / locating
 

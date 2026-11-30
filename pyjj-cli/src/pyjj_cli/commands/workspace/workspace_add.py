@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 import pyjj
 
+from . import wscopy
 from ..common import (
     _hook_args,
     _resolve_all,
@@ -51,6 +52,10 @@ def workspace_add(args: argparse.Namespace) -> int:
                   f"`jj workspace forget {new_ws.workspace_name}` to "
                   f"remove it.", file=sys.stderr)
         code = maybe_add_gitignore(new_ws)
+        if not getattr(args, "no_wscopy", False):
+            copied = wscopy.copy(Path(ws.workspace_root), Path(new_ws.workspace_root))
+            if copied:
+                print(f"Copied from {wscopy.FILE}: {', '.join(copied)}", file=sys.stderr)
         if pyjj.extensions.has_hooks(pyjj.HookPoint.WORKSPACE_ADDED, settings):
             _run_hooks(pyjj.HookPoint.WORKSPACE_ADDED, pyjj.WorkspaceAddedContext(
                 settings, new_ws, _hook_args(), source_root=Path(ws.workspace_root)),

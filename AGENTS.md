@@ -623,8 +623,10 @@ imported once per process. Three registries:
     before `--change`/`--named` bookmarks are set. `PushContext.updates`
     holds `PushUpdate(name, old, new)` hex. `post_push` adds `pushed`/
     `rejected`. No other push path exists (session/TUI have none).
-  - `workspace_added`: after checkout and `.jj/.gitignore`; context is
-    the new workspace plus `source_root`.
+  - `workspace_added`: after checkout, `.jj/.gitignore` and the
+    `.wscopy` copy (core, `commands/workspace/wscopy.py`: pathspec
+    matching, walk pruned to directories an anchored pattern can
+    reach); context is the new workspace plus `source_root`.
   Contract: refusing points refuse on a returned string (`HookRefusal`);
   a raise is `ExtensionError`; CLI turns both into `CommandError`. Post
   hooks failing exit 1 saying the operation was written. Nested

@@ -47,6 +47,9 @@ def add_parsers(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> Non
                           choices=("copy", "full", "empty"), default="copy",
                           help="What the new workspace's sparse patterns "
                                "start as (default: copy)")
+    p_ws_add.add_argument("--no-wscopy", dest="no_wscopy", action="store_true",
+                          help="Do not copy the paths `.wscopy` names into the "
+                               "new workspace (pyjj-only)")
     p_ws_add.set_defaults(_handler="pyjj_cli.commands.workspace.workspace_add:workspace_add")
     p_ws_forget = ws_sub.add_parser("forget", help="Stop tracking a workspace")
     p_ws_forget.add_argument("names", nargs="+", help="Workspaces to forget")
