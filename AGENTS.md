@@ -630,6 +630,11 @@ imported once per process. Three registries:
   hooks failing exit 1 saying the operation was written. Nested
   dispatch is skipped (`_RUNNING`): an `after_write` hook that runs a
   pyjj command does not re-trigger hooks.
+  Git's own `pre-push` hook: jj_lib pushes with `--no-verify`, so
+  `pyjj.git-push-hooks = true` makes `git push` run it
+  (`_run_git_pre_push`, before the extension `pre_push`): path from
+  `git rev-parse --git-path hooks/pre-push`, git's argv and stdin
+  lines, cwd the workspace root.
   Not covered (no `_finish`): the load snapshot, `workspace add/forget/
   rename` transactions in the binding, `op abandon`, `sparse`, `git
   init`.

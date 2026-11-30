@@ -31,6 +31,10 @@
 - `pyjj git push --bookmark nosuch` and a bare `pyjj git push` with nothing to push print only `Nothing changed.`, exit 0 (jj warns; pyjj differs, bug reported).
 - Trial flags `--dry-run` also exist on push; pyjj `--abort-on-conflict` is for rewrites, not push.
 
+### Git pre-push hook
+
+jj pushes with `--no-verify`, so a repo's git `pre-push` hook never runs. pyjj-only `pyjj config set --repo pyjj.git-push-hooks true` runs it on `pyjj git push`, `--dry-run` included: git's arguments (remote, URL) and stdin lines, cwd the workspace root, `core.hooksPath` honoured. Non-zero exit: `Error: The git pre-push hook refused the push (exit N).`, nothing pushed or written.
+
 ### Fast-forward-only trunk
 
 `main`, `master`, `trunk` (config `pyjj.fast-forward-bookmarks`) with a non-`@git` remote counterpart refuse any sideways or backward move, before anything is written:

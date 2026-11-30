@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import fnmatch
+import os
+import subprocess
 import sys
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pyjj
@@ -20,6 +23,9 @@ from ..common import (
 if TYPE_CHECKING:
     import argparse
     from collections.abc import Callable, Sequence
+
+#: Config: run the repository's git `pre-push` hook (pyjj-only).
+_GIT_PUSH_HOOKS = "pyjj.git-push-hooks"
 
 #: The remote jj falls back to when nothing else names one.
 _DEFAULT_REMOTE = "origin"
@@ -64,8 +70,10 @@ def git_push(args: argparse.Namespace) -> int:
         hook_updates = [pyjj.PushUpdate(name, before.hex() if before else None,
                                         after.hex() if after else None)
                         for name, before, after in updates]
+        # Both before `--dry-run` returns, so a dry run reports a refusal.
+        if settings.get_bool(_GIT_PUSH_HOOKS):
+            _run_git_pre_push(ws, repo, remote, hook_updates)
         if pyjj.extensions.has_hooks(pyjj.HookPoint.PRE_PUSH, settings):
-            # Before `--dry-run` returns, so a dry run reports the refusal.
             _run_hooks(pyjj.HookPoint.PRE_PUSH, pyjj.PushContext(
                 settings, ws, _hook_args(), repo=repo, remote=remote,
                 updates=hook_updates, dry_run=dry_run))
@@ -107,6 +115,39 @@ def git_push(args: argparse.Namespace) -> int:
             print("Error: Failed to push some bookmarks", file=sys.stderr)
             return 1
         return 0
+
+
+def _run_git_pre_push(ws: pyjj.Workspace, repo: pyjj.ReadonlyRepo, remote: str,
+                      updates: Sequence[pyjj.PushUpdate]) -> None:
+    """Run the repository's git `pre-push` hook, as `git push` does.
+
+    jj pushes with `--no-verify`, so a repository's hook never runs
+    under jj; `pyjj.git-push-hooks` opts in. The hook gets git's
+    arguments (remote, URL) and stdin lines, runs in the workspace
+    root, and its non-zero exit refuses the push. `--git-path` honours
+    `core.hooksPath` and finds a worktree's hooks.
+    """
+    root = Path(ws.workspace_root)
+    git = (["git", "-C", str(root)] if (root / ".git").exists()
+           else ["git", "--git-dir", str(Path(ws.repo_path, "store", "git"))])
+    found = subprocess.run([*git, "rev-parse", "--git-path", "hooks/pre-push"],
+                           capture_output=True, text=True)
+    if found.returncode != 0:
+        raise CommandError(f"Cannot find the git pre-push hook: {found.stderr.strip()}")
+    hook = root / found.stdout.strip()
+    if not os.access(hook, os.X_OK):
+        return
+    urls = {name: push or fetch for name, fetch, push in repo.git_remote_urls()}
+    width = next((len(sha) for u in updates for sha in (u.old, u.new) if sha), 40)
+    zero = "0" * width
+    lines = "".join(
+        f"{f'refs/heads/{u.name}' if u.new else '(delete)'} {u.new or zero} "
+        f"refs/heads/{u.name} {u.old or zero}\n"
+        for u in updates)
+    done = subprocess.run([str(hook), remote, urls.get(remote, remote)],
+                          input=lines, text=True, cwd=root)
+    if done.returncode != 0:
+        raise CommandError(f"The git pre-push hook refused the push (exit {done.returncode}).")
 
 
 def _print_push_stats(stats: pyjj.GitPushStats) -> None:
