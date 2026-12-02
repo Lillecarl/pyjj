@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 import subprocess
 import sys
 from pathlib import Path
@@ -16,7 +15,7 @@ from ..common import (
     apply_config_args,
     maybe_add_gitignore,
 )
-from ..config.paths import config_path, read_config, set_key, write_config
+from .presets import write_repo_presets
 
 if TYPE_CHECKING:
     import argparse
@@ -121,23 +120,8 @@ def _set_trunk_alias(git_dir: Path, ws: pyjj.Workspace) -> None:
                                 capture_output=True, text=True).stdout.strip()
         prefix = f"refs/remotes/{remote}/"
         if target.startswith(prefix):
-            symbol = f"{_quote_symbol(target[len(prefix):])}@{_quote_symbol(remote)}"
-            path = config_path(str(ws.workspace_root), "repo", create=True)
-            data = read_config(path)
-            set_key(data, 'revset-aliases."trunk()"', symbol)
-            write_config(path, data)
-            print(f"Setting the revset alias `trunk()` to `{symbol}`.", file=sys.stderr)
+            write_repo_presets(ws, remote, trunk=target[len(prefix):])
         return
-
-
-def _quote_symbol(name: str) -> str:
-    """A name as a revset symbol: bare when jj's grammar allows it."""
-    if _BARE_SYMBOL.fullmatch(name):
-        return name
-    return '"' + name.replace("\\", "\\\\").replace('"', '\\"') + '"'
-
-
-_BARE_SYMBOL = re.compile(r"[\w*/+-]+(?:\.[\w*/+-]+)*")
 
 
 def _check_out_git_head(settings: pyjj.UserSettings, workspace_name: str, destination: Path,

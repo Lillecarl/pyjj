@@ -63,7 +63,7 @@ def bare_remote(tmp_path_factory):
 
 def test_clone_git_fetches_everything_and_tracks_default_branch(bare_remote, settings, tmp_path):
     dest = tmp_path / "clone-dest"
-    ws, repo = pyjj.Workspace.clone_git(settings, str(bare_remote), str(dest))
+    ws, repo, _trunk = pyjj.Workspace.clone_git(settings, str(bare_remote), str(dest))
 
     assert repo.git_remotes() == ["origin"]
     assert {b.name for b in repo.bookmarks()} == {"main"}
@@ -80,7 +80,7 @@ def test_clone_git_fetches_everything_and_tracks_default_branch(bare_remote, set
 
 def test_clone_git_checks_out_default_branch_as_a_child_commit(bare_remote, settings, tmp_path):
     dest = tmp_path / "clone-dest"
-    ws, repo = pyjj.Workspace.clone_git(settings, str(bare_remote), str(dest))
+    ws, repo, _trunk = pyjj.Workspace.clone_git(settings, str(bare_remote), str(dest))
 
     assert (dest / "README.md").exists()
     assert not (dest / "OTHER.md").exists()
@@ -95,14 +95,14 @@ def test_clone_git_checks_out_default_branch_as_a_child_commit(bare_remote, sett
 
 def test_clone_git_no_colocate(bare_remote, settings, tmp_path):
     dest = tmp_path / "clone-dest"
-    ws, repo = pyjj.Workspace.clone_git(settings, str(bare_remote), str(dest), colocate=False)
+    ws, repo, _trunk = pyjj.Workspace.clone_git(settings, str(bare_remote), str(dest), colocate=False)
     assert not (dest / ".git").exists()
     assert (dest / "README.md").exists()
 
 
 def test_clone_git_custom_remote_name(bare_remote, settings, tmp_path):
     dest = tmp_path / "clone-dest"
-    ws, repo = pyjj.Workspace.clone_git(
+    ws, repo, _trunk = pyjj.Workspace.clone_git(
         settings, str(bare_remote), str(dest), remote_name="upstream"
     )
     assert repo.git_remotes() == ["upstream"]
@@ -132,5 +132,5 @@ def test_failed_clone_into_an_existing_directory_leaves_it_empty(settings, tmp_p
 
 
 def test_clone_operations_record_the_workspace(bare_remote, settings, tmp_path):
-    _ws, repo = pyjj.Workspace.clone_git(settings, str(bare_remote), str(tmp_path / "dest"))
+    _ws, repo, _trunk = pyjj.Workspace.clone_git(settings, str(bare_remote), str(tmp_path / "dest"))
     assert repo.operation.workspace_name == "default"

@@ -174,7 +174,7 @@ async def test_workspace_load_at_head_async(workspace):
 
 async def test_workspace_clone_git_async(bare_remote, settings, tmp_path):
     dest_dir = tmp_path / "clone"
-    _ws, cloned_repo = await pyjj.Workspace.clone_git_async(
+    _ws, cloned_repo, _trunk = await pyjj.Workspace.clone_git_async(
         settings, str(bare_remote), str(dest_dir)
     )
     assert cloned_repo.git_remotes() == ["origin"]

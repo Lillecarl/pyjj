@@ -12,6 +12,7 @@ from ..common import (
     apply_config_args,
     maybe_add_gitignore,
 )
+from .presets import write_repo_presets
 
 if TYPE_CHECKING:
     import argparse
@@ -47,12 +48,14 @@ def git_clone(args: argparse.Namespace) -> int:
         return 1
     colocate = getattr(args, "colocate", True)
     remote_name = getattr(args, "remote_name", "origin") or "origin"
+    branches = getattr(args, "branches", None)
+    tags = getattr(args, "tags", None)
     try:
-        ws, repo = pyjj.Workspace.clone_git(
+        ws, repo, trunk = pyjj.Workspace.clone_git(
             settings, source, str(dest), remote_name=remote_name,
             colocate=colocate,
-            branches=list(getattr(args, "branches", None) or []) or None,
-            tags=list(getattr(args, "tags", None) or []) or None,
+            branches=list(branches or []) or None,
+            tags=list(tags or []) or None,
             depth=getattr(args, "depth", None),
             object_hash=getattr(args, "object_hash", None))
     except (pyjj.WorkspaceInitError, pyjj.JjError) as e:
@@ -60,6 +63,12 @@ def git_clone(args: argparse.Namespace) -> int:
         return 1
     if maybe_add_gitignore(ws):
         return 1
+    is_specific = branches is not None or tags is not None
+    write_repo_presets(
+        ws, remote_name, trunk=trunk,
+        fetch_bookmarks=list(branches or []) if is_specific else None,
+        fetch_tags=list(tags or []) if is_specific else None,
+    )
     print(f"Fetched repo from {source} into {ws.workspace_root}")
     for ws_name, commit_id in repo.view().items():
         print(f"Working copy ({ws_name}) now at: {commit_id[:12]}")

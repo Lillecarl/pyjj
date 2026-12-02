@@ -393,7 +393,10 @@ impl PyWorkspace {
     /// `branches` restricts what is fetched and picks the working-copy
     /// parent: the first pattern that names one branch exactly and
     /// exists on the remote wins, and the remote's default branch is
-    /// the fallback. `tags` narrows the fetched tags the same way
+    /// the fallback. Returns `(workspace, repo, trunk)`: `trunk` is that
+    /// working branch when it is the remote's default, which jj's clone
+    /// writes as the repo's `trunk()` alias, else `None`. `tags` narrows
+    /// the fetched tags the same way
     /// (`jj git clone --tag`); naming either narrows the whole clone,
     /// tags included. `depth` makes a shallow clone.
     #[staticmethod]
@@ -410,7 +413,7 @@ impl PyWorkspace {
         tags: Option<Vec<String>>,
         depth: Option<u32>,
         object_hash: Option<String>,
-    ) -> PyResult<(Self, PyReadonlyRepo)> {
+    ) -> PyResult<(Self, PyReadonlyRepo, Option<String>)> {
         py.detach(move || {
             let remote_name = remote_name.unwrap_or_else(|| "origin".to_string());
             let path = std::path::Path::new(&destination_path);
@@ -524,6 +527,7 @@ impl PyWorkspace {
                 if working.is_none() {
                     working = default_name.clone();
                 }
+                let trunk = working.clone().filter(|name| Some(name) == default_name.as_ref());
                 // jj creates the local bookmark only when the working branch
                 // is the remote's own default, the way git clone does.
                 let checkout: Option<(String, Commit)> = match working {
@@ -555,7 +559,7 @@ impl PyWorkspace {
 
                 let Some((branch, commit)) = checkout else {
                     let py_repo = wrap_repo(&new_ws, repo);
-                    return Ok((Self::new(new_ws), py_repo));
+                    return Ok((Self::new(new_ws), py_repo, trunk));
                 };
 
                 let mut tx = open_tx(&repo, &settings.0, new_ws.workspace_name(), None);
@@ -585,7 +589,7 @@ impl PyWorkspace {
                     .map_err(map_checkout_err)?;
 
                 let py_repo = wrap_repo(&new_ws, repo);
-                Ok((Self::new(new_ws), py_repo))
+                Ok((Self::new(new_ws), py_repo, trunk))
             })();
             if result.is_err() {
                 remove_failed_clone(path, created);

@@ -1329,7 +1329,10 @@ Current state:
   (`GitSubprocessCallback` is a silent no-op).
 
   `Workspace.clone_git(settings, url, destination_path, remote_name=
-  "origin", colocate=True) -> (Workspace, ReadonlyRepo)` is `jj git clone`:
+  "origin", colocate=True) -> (Workspace, ReadonlyRepo, trunk)` is `jj git clone`
+  (`trunk`: the working branch when it is the remote's default, else
+  `None`; the CLI writes it and any `--branch`/`--tag` fetch patterns as
+  repo presets via `commands/git/presets.py`, shared with `git init`):
   initializes a workspace, adds the remote, fetches everything via
   `git_fetch_all`, and — if the remote reports a default branch — tracks
   it as a local bookmark and checks it out (via `MutableRepo::check_out`,
