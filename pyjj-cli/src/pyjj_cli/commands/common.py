@@ -559,8 +559,14 @@ def _open(settings: pyjj.UserSettings, args: argparse.Namespace):
         return ws, repo.load_at_operation(_resolve_operation(repo, at_op))
     if _IGNORE_WORKING_COPY:
         return ws, ws.load_at_head()
-    repo, _stats = ws.snapshot(settings, _operation_args())
+    repo, stats = ws.snapshot(settings, _operation_args())
+    report_git_head(stats)
     return ws, repo
+
+
+def report_git_head(stats: pyjj.SnapshotStats) -> None:
+    if stats.git_head_reset:
+        print("Reset the working copy parent to the new Git HEAD.", file=sys.stderr)
 
 
 # The characters jj leaves unquoted when it records a command line on

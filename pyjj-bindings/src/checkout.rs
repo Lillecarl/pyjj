@@ -235,6 +235,9 @@ pub struct SnapshotOutcome {
     wc_immutable: bool,
     /// Descendants of `@` the snapshot rebased.
     rebased: usize,
+    /// Whether git had moved HEAD, so `@` moved onto the new HEAD first:
+    /// jj's "Reset the working copy parent to the new Git HEAD.".
+    git_head_reset: bool,
 }
 
 impl SnapshotOutcome {
@@ -252,6 +255,7 @@ impl SnapshotOutcome {
             changed: false,
             wc_immutable: false,
             rebased: 0,
+            git_head_reset: false,
         }
     }
 }
@@ -272,8 +276,57 @@ pub fn snapshot(
     args: Option<String>,
 ) -> PyResult<(PyReadonlyRepo, SnapshotOutcome)> {
     let repo = load_head(workspace)?;
-    let (repo, outcome) = snapshot_from(workspace, settings, args, repo)?;
+    let colocated = crate::workspace::is_colocated(workspace, repo.store())?;
+    let (repo, git_head_reset) = if colocated {
+        import_git_head(workspace, settings, args.clone(), repo)?
+    } else {
+        (repo, false)
+    };
+    let (repo, mut outcome) = snapshot_from(workspace, settings, args, repo)?;
+    outcome.git_head_reset = git_head_reset;
     Ok((wrap_repo(workspace, repo), outcome))
+}
+
+/// `import_git_head` in jj's cli_util.rs: when git moved HEAD, `@`
+/// becomes a new commit on the new HEAD. The working-copy state is reset
+/// without touching files, because the git command already wrote them.
+/// Without it the snapshot records git's checkout as an edit in `@`, and
+/// the next HEAD update fails because HEAD is not where jj left it.
+/// Returns whether an existing HEAD target moved (jj prints a line then).
+fn import_git_head(
+    workspace: &mut Workspace,
+    settings: &PyUserSettings,
+    args: Option<String>,
+    repo: Arc<ReadonlyRepo>,
+) -> PyResult<(Arc<ReadonlyRepo>, bool)> {
+    let workspace_name = workspace.workspace_name().to_owned();
+    let workspace_root = workspace.workspace_root().to_path_buf();
+    let git_err = |err: &dyn std::fmt::Display| crate::errors::JjError::new_err(err.to_string());
+    let mut tx = crate::repo::open_tx(&repo, &settings.0, &workspace_name, args);
+    pollster::block_on(jj_lib::git::import_head(tx.repo_mut(), &workspace_name, &workspace_root))
+        .map_err(|err| git_err(&err))?;
+    if !tx.repo().has_changes() {
+        return Ok((repo, false));
+    }
+    let old_present = repo.view().git_head(&workspace_name).is_present();
+    let new_head = tx.repo().view().git_head(&workspace_name).clone();
+    let Some(head_id) = new_head.as_normal() else {
+        // HEAD was deleted: record that, and keep `@` where it is.
+        pollster::block_on(tx.repo_mut().rebase_descendants()).map_err(map_transaction_err)?;
+        let new_repo = pollster::block_on(tx.commit("import git head")).map_err(map_transaction_err)?;
+        return Ok((new_repo, false));
+    };
+    let head_commit =
+        pollster::block_on(tx.repo().store().get_commit_async(head_id)).map_err(map_backend_err)?;
+    let wc_commit = pollster::block_on(tx.repo_mut().check_out(workspace_name, &head_commit))
+        .map_err(|err| git_err(&err))?;
+    let mut locked_ws = pollster::block_on(workspace.start_working_copy_mutation())
+        .map_err(map_working_copy_err)?;
+    pollster::block_on(locked_ws.locked_wc().reset(&wc_commit)).map_err(map_working_copy_err)?;
+    pollster::block_on(tx.repo_mut().rebase_descendants()).map_err(map_transaction_err)?;
+    let new_repo = pollster::block_on(tx.commit("import git head")).map_err(map_transaction_err)?;
+    pollster::block_on(locked_ws.finish(new_repo.op_id().clone())).map_err(map_working_copy_err)?;
+    Ok((new_repo, old_present))
 }
 
 /// `snapshot()`, starting from `repo` rather than the head. Recovery

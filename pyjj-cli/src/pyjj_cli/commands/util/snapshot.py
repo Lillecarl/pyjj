@@ -16,6 +16,7 @@ from ...commands.common import (
     CommandError,
     _operation_args,
     _workspace_path,
+    report_git_head,
     report_refused,
     settings_for,
 )
@@ -36,6 +37,7 @@ def util_snapshot(args: argparse.Namespace) -> int:
             CommandError) as e:
         print(f"Error: {getattr(e, 'message', str(e))}", file=sys.stderr)
         return 1
+    report_git_head(stats)
     report_refused(stats)
     print("Snapshot complete." if stats.changed else "No snapshot needed.")
     return 0
