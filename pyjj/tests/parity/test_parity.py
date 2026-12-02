@@ -1127,6 +1127,52 @@ def test_git_init_external_backing_repo(pair: RepoPair) -> None:
         shutil.rmtree(str(base), ignore_errors=True)
 
 
+def _clone_pair(pair: RepoPair, base: Path) -> tuple[Path, Path]:
+    """The same git clone on each side: identical commit ids, an
+    `origin/HEAD`, and `main` checked out."""
+    remote = _make_bare_remote(base)
+    sides = (pair.root / "cli-ws", pair.root / "py-ws")
+    for side in sides:
+        subprocess.run(["git", "clone", "-q", str(remote), str(side)],
+                       check=True, capture_output=True)
+    return sides
+
+
+@pytest.mark.parametrize("flags", [["--colocate"], []], ids=["colocate", "default"])
+def test_git_init_colocates_an_existing_git_repo(pair: RepoPair, flags: list[str]) -> None:
+    """With colocation on, an existing `.git` at the destination backs
+    the new repo: its refs are imported, `@` sits on its HEAD, and
+    `trunk()` follows `origin/HEAD`."""
+    base = Path(tempfile.mkdtemp())
+    try:
+        cli_ws, py_ws = _clone_pair(pair, base)
+        pair.op(jj=["git", "init", *flags, str(cli_ws)],
+                py=["git", "init", *flags, str(py_ws)])
+        cli_state = pair._extract_repo(cli_ws)
+        py_state = pair._extract_repo(py_ws)
+        assert cli_state == py_state
+        assert any("main" in commit["bookmarks"]
+                   for commit in cli_state["commits"].values()), cli_state
+        assert _git_config(py_ws, "--get", "core.bare") == "false"
+        assert (py_ws / "file.txt").read_text() == "hello\n"
+    finally:
+        import shutil
+        shutil.rmtree(str(base), ignore_errors=True)
+
+
+def test_git_init_no_colocate_refuses_an_existing_git_repo(pair: RepoPair) -> None:
+    base = Path(tempfile.mkdtemp())
+    try:
+        cli_ws, py_ws = _clone_pair(pair, base)
+        rc = pair.op(jj=["git", "init", "--no-colocate", str(cli_ws)],
+                     py=["git", "init", "--no-colocate", str(py_ws)], may_fail=True)
+        assert rc == 1
+        assert not (py_ws / ".jj").exists()
+    finally:
+        import shutil
+        shutil.rmtree(str(base), ignore_errors=True)
+
+
 def _git_config(repo: Path, *args: str) -> str:
     """One `git config` value from a colocated repo's own git dir."""
     out = subprocess.run(
