@@ -888,6 +888,15 @@ def test_fix_with_source_filter(pair: RepoPair) -> None:
     pair.assert_parity()
 
 
+@pytest.mark.parametrize("flag", ["-r", "--revision", "--revisions"])
+def test_fix_refuses_a_revision_flag(pair: RepoPair, flag) -> None:
+    """jj 0.48 accepts `-r` only to refuse it and point at `-s`."""
+    _add_fix_tool(pair)
+    chain(pair)
+    pair.assert_output(["fix", flag, "@"], may_fail=True)
+    pair.assert_parity()
+
+
 @pytest.mark.covers("describe", "-m")
 @pytest.mark.covers("new")
 def test_fix_propagates_to_descendant(pair: RepoPair) -> None:

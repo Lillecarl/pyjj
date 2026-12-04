@@ -1,11 +1,8 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+import argparse
 
 from ..flags import Flag, add_flags
-
-if TYPE_CHECKING:
-    import argparse
 
 
 def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
@@ -14,4 +11,7 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     p.add_argument("-a", "--all-lines", dest="all_lines",
                    action="store_true", default=False,
                    help="Format all lines instead of only modified lines")
+    # Hidden, as in jj 0.48: accepted only to be refused with a pointer to `-s`.
+    p.add_argument("-r", "--revision", "--revisions", dest="revisions",
+                   action="append", default=None, help=argparse.SUPPRESS)
     p.set_defaults(_handler="pyjj_cli.commands.rewrite.fix:fix")

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import subprocess
+import sys
 from typing import TYPE_CHECKING
 
 import pyjj
@@ -23,6 +24,13 @@ if TYPE_CHECKING:
 @command
 def fix(args: argparse.Namespace) -> int:
     """`jj fix [-s REVSET] [--include-unchanged-files] [FILESETS]` — run formatters."""
+    if getattr(args, "revisions", None):
+        print("Error: `jj fix` does not have a `--revision`/`-r` option.\n"
+              "Hint: Fixing a revision without also fixing its descendants can "
+              "cause confusing and unnecessary merge conflicts in descendants.\n"
+              "Hint: To fix files in a revision and its descendants, use "
+              "`--source`/`-s` (see `jj help fix`).", file=sys.stderr)
+        return 2
     with write_tx(args) as (settings, ws, repo, tx):
         revset = getattr(args, "source", None)
         include_unchanged = bool(getattr(args, "include_unchanged", False))
