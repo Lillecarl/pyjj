@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import pyjj
@@ -13,8 +14,6 @@ from ..common import (
     _description_diff_bytes,
     _parent_commits,
     _print_diff_files,
-    _resolve_one,
-    _rev,
     _warn_unmatched_paths,
     read_repo,
     use_color,
@@ -22,6 +21,33 @@ from ..common import (
 
 if TYPE_CHECKING:
     import argparse
+    from collections.abc import Sequence
+
+
+@dataclass(frozen=True, slots=True)
+class _Side:
+    commits: list[pyjj.Commit]
+    roots: list[pyjj.Commit]
+    heads: list[pyjj.Commit]
+
+
+def _resolve_side(repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings,
+                  revsets: Sequence[str] | None) -> _Side:
+    """`resolve_revset` in jj's `interdiff.rs`: the union, refused when
+    it has gaps or is empty, plus its roots and heads."""
+    args = list(revsets or ["@"])
+    union = " | ".join(f"({r})" for r in args)
+    gaps = repo.revset(settings, f"roots({union})..heads({union}) ~ ({union})")
+    if gaps:
+        raise CommandError("Cannot diff revsets with gaps in.\n"
+                           f"Hint: Revision {gaps[0].id.hex()[:12]} would need "
+                           "to be in the set.")
+    commits = repo.revset(settings, union)
+    if not commits:
+        raise CommandError(
+            f"Revset `{' | '.join(args)}` didn't resolve to any revisions")
+    return _Side(commits, repo.revset(settings, f"roots({union})"),
+                 repo.revset(settings, f"heads({union})"))
 
 
 def interdiff(args: argparse.Namespace) -> int:
@@ -37,15 +63,19 @@ def interdiff(args: argparse.Namespace) -> int:
         return 2
     try:
         with read_repo(args) as (settings, ws, repo):
-            source = _resolve_one(repo, settings, _rev(args, "from_"))
-            target = _resolve_one(repo, settings, _rev(args, "to"))
+            source = _resolve_side(repo, settings, getattr(args, "from_", None))
+            target = _resolve_side(repo, settings, getattr(args, "to", None))
             paths = _cli_paths(ws, getattr(args, "paths", None)) or None
             if paths:
                 # The parents count, for a file either side deletes.
                 _warn_unmatched_paths(ws, paths, [
-                    *_parent_commits(repo, source), source,
-                    *_parent_commits(repo, target), target])
-            files = repo.interdiff_files([source], target, settings, paths)
+                    *(p for c in source.roots for p in _parent_commits(repo, c)),
+                    *source.heads,
+                    *(p for c in target.roots for p in _parent_commits(repo, c)),
+                    *target.heads])
+            files = repo.interdiff_sets_files(source.roots, source.heads,
+                                              target.roots, target.heads,
+                                              settings, paths)
     except (pyjj.JjError, CommandError) as e:
         print(f"Error: {getattr(e, 'message', str(e))}", file=sys.stderr)
         return 1
@@ -53,8 +83,10 @@ def interdiff(args: argparse.Namespace) -> int:
     # jj compares the descriptions too, and prints that block first.
     sys.stdout.flush()
     sys.stdout.buffer.write(
-        _description_diff_bytes(args, source.description,
-                                target.description, use_color(settings))
+        _description_diff_bytes(args,
+                                "\n".join(c.description for c in source.commits),
+                                "\n".join(c.description for c in target.commits),
+                                use_color(settings))
     )
     sys.stdout.buffer.flush()
     _print_diff_files(args, ws, files, settings)

@@ -4944,6 +4944,24 @@ def test_interdiff_git_format_output_matches(pair: RepoPair) -> None:
     )
 
 
+@pytest.mark.covers("interdiff", "--from", "--to")
+def test_interdiff_of_revision_sets(pair: RepoPair) -> None:
+    """Since jj 0.48 each side may be several revisions, read as if
+    squashed into one: 'one' and 'two' together against 'two' alone."""
+    chain(pair)
+    pair.assert_output(["interdiff", "--git", "--from", rev("one"),
+                        "--from", rev("two"), "--to", rev("two")])
+    pair.assert_output(["interdiff", "--from", f"{rev('base')}::{rev('two')}",
+                        "--to", rev("one")])
+
+
+@pytest.mark.covers("interdiff")
+def test_interdiff_refuses_a_set_with_gaps(pair: RepoPair) -> None:
+    chain(pair)
+    pair.assert_output(["interdiff", "--from", f"{rev('base')} | {rev('two')}",
+                        "--to", rev("one")], may_fail=True)
+
+
 @pytest.mark.covers("interdiff", "--summary")
 def test_interdiff_summary_omits_the_description(pair: RepoPair) -> None:
     """The short formats leave the description out: a summary line is

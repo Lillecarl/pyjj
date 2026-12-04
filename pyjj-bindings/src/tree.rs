@@ -5,6 +5,7 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
 use jj_lib::backend::{FileId, MergedTreeValue, TreeValue};
+use jj_lib::commit::Commit;
 use jj_lib::copies::{CopyOperation, CopyRecords};
 use jj_lib::merged_tree::{MergedTree, TreeDiffEntry};
 use jj_lib::repo_path::{RepoPath, RepoPathBuf};
@@ -594,6 +595,80 @@ pub fn interdiff_files(
         paths,
         None,
     )
+}
+
+/// `jj interdiff` between two revision sets, each given as its roots and
+/// heads: `get_from_to_trees` in jj's `cli/src/commands/interdiff.rs`.
+/// The combined change from `from_roots`' parents to `from_heads` is
+/// rebased onto `to_roots`' parents as one diff, not commit by commit.
+pub fn interdiff_sets_files(
+    repo: &PyReadonlyRepo,
+    (from_roots, from_heads): (&[Commit], &[Commit]),
+    (to_roots, to_heads): (&[Commit], &[Commit]),
+    settings: &crate::settings::PyUserSettings,
+    paths: Option<Vec<String>>,
+) -> PyResult<Vec<PyGitDiffFile>> {
+    use jj_lib::commit::conflict_label_for_commits;
+    use jj_lib::merge::{Diff, Merge};
+    use jj_lib::rewrite::merge_commit_trees;
+
+    let index = repo.inner.as_ref();
+    let (from_tree, to_tree) = pollster::block_on(async {
+        let from_parents = unique_parents(from_roots).await?;
+        let to_parents = unique_parents(to_roots).await?;
+        let from_parent_tree = merge_commit_trees(index, &from_parents).await?;
+        let to_parent_tree = merge_commit_trees(index, &to_parents).await?;
+        let from_tree = merge_commit_trees(index, from_heads).await?;
+        let to_tree = merge_commit_trees(index, to_heads).await?;
+        let from_tree = MergedTree::merge(Merge::from_diffs(
+            (
+                to_parent_tree,
+                format!("{} (new parents)", conflict_label_for_commits(&to_parents)),
+            ),
+            [Diff::new(
+                (
+                    from_parent_tree,
+                    format!(
+                        "{} (original parents)",
+                        conflict_label_for_commits(&from_parents)
+                    ),
+                ),
+                (
+                    from_tree,
+                    format!(
+                        "{} (original revision)",
+                        conflict_label_for_commits(from_heads)
+                    ),
+                ),
+            )],
+        ))
+        .await?;
+        Ok::<_, jj_lib::backend::BackendError>((from_tree, to_tree))
+    })
+    .map_err(map_backend_err)?;
+    git_diff_trees(
+        &from_tree,
+        &to_tree,
+        repo.inner.store(),
+        settings,
+        paths,
+        None,
+    )
+}
+
+/// Parents of `commits`, first occurrence first, so conflict sides keep
+/// jj's order.
+async fn unique_parents(commits: &[Commit]) -> jj_lib::backend::BackendResult<Vec<Commit>> {
+    let mut seen = std::collections::HashSet::new();
+    let mut out = vec![];
+    for commit in commits {
+        for parent in commit.parents().await? {
+            if seen.insert(parent.id().clone()) {
+                out.push(parent);
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// The shared half: two trees in, per-file git-diff parts out.

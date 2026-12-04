@@ -252,6 +252,33 @@ impl PyReadonlyRepo {
         py.detach(|| crate::tree::interdiff_files(self, &from, to, settings, paths))
     }
 
+    /// `jj interdiff --from A --to B` where each side is a revision set,
+    /// given as its `roots()` and `heads()`: each side reads as if its
+    /// revisions were squashed into one.
+    #[pyo3(signature = (from_roots, from_heads, to_roots, to_heads, settings, paths=None))]
+    fn interdiff_sets_files(
+        &self,
+        py: Python<'_>,
+        from_roots: Vec<PyRef<'_, PyCommit>>,
+        from_heads: Vec<PyRef<'_, PyCommit>>,
+        to_roots: Vec<PyRef<'_, PyCommit>>,
+        to_heads: Vec<PyRef<'_, PyCommit>>,
+        settings: &crate::settings::PyUserSettings,
+        paths: Option<Vec<String>>,
+    ) -> PyResult<Vec<crate::tree::PyGitDiffFile>> {
+        let inner =
+            |cs: &[PyRef<'_, PyCommit>]| -> Vec<_> { cs.iter().map(|c| c.inner.clone()).collect() };
+        let (fr, fh, tr, th) = (
+            inner(&from_roots),
+            inner(&from_heads),
+            inner(&to_roots),
+            inner(&to_heads),
+        );
+        py.detach(|| {
+            crate::tree::interdiff_sets_files(self, (&fr, &fh), (&tr, &th), settings, paths)
+        })
+    }
+
     /// jj's `materialize_merge_result_to_bytes`: what a reader sees of
     /// a merge that did not resolve.
     ///

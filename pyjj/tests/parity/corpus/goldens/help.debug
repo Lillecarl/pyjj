@@ -26,7 +26,7 @@ To get started, see the tutorial at [`jj help -k tutorial`][tutorial].
   [1m[32mgerrit[0m            Interact with Gerrit Code Review
   [1m[32mgit[0m               Commands for working with Git remotes and the underlying Git repo
   [1m[32mhelp[0m              Print this message or the help of the given subcommand(s)
-  [1m[32minterdiff[0m         Show differences between the diffs of two revisions
+  [1m[32minterdiff[0m         Show differences between the diffs of two revsets
   [1m[32mlog[0m               Show revision history
   [1m[32mmetaedit[0m          Modify the metadata of a revision without changing its content
   [1m[32mnew[0m               Create a new, empty change and (by default) edit it in the working copy
