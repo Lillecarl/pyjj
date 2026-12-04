@@ -70,7 +70,7 @@ A bookmark named in `pyjj.fast-forward-bookmarks` (default `main`, `master`, `tr
 
 Refused, before anything is written (exit 1):
 
-- `bookmark set main -r <non-descendant>` (even with `--allow-backwards`): `Error: Refusing to move backwards or sideways fast-forward-only bookmark main`
+- `bookmark set main -r <non-descendant>`: `Error: Refusing to move backwards or sideways fast-forward-only bookmark main`
 - `bookmark delete main`: `Refusing to delete fast-forward-only bookmark main`
 - a move that leaves it conflicted
 

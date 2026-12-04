@@ -68,17 +68,13 @@ def bookmark(args: argparse.Namespace) -> int:
             with write_tx(args) as (settings, ws, repo, tx):
                 target = _resolve_one(repo, settings, args.revision)
                 names = list(getattr(args, "names", None) or [])
-                # Unlike `move`, this creates a bookmark that is not there
-                # yet. What it will not do without `-B` is move an existing
-                # one anywhere but forward.
-                if not getattr(args, "allow_backwards", False):
-                    for name in names:
-                        existing = repo.get_bookmark(name)
-                        targets: list[pyjj.CommitId] = list(existing.target_ids) if existing else []
-                        if not _is_fast_forward(repo, settings, targets, target.id):
-                            raise CommandError(
-                                "Refusing to move bookmark backwards or "
-                                f"sideways: {name}")
+                backwards = []
+                for name in names:
+                    existing = repo.get_bookmark(name)
+                    targets: list[pyjj.CommitId] = list(existing.target_ids) if existing else []
+                    if not _is_fast_forward(repo, settings, targets, target.id):
+                        backwards.append(name)
+                _warn_backwards(backwards)
                 for name in names:
                     tx.set_bookmark(name, target.id)
                 _finish(tx, f"point bookmark {', '.join(names)} to commit "
@@ -202,13 +198,9 @@ def bookmark(args: argparse.Namespace) -> int:
                     else:
                         print("No bookmarks to update.")
                     return 0
-                if not getattr(args, "allow_backwards", False):
-                    for bookmark in to_move:
-                        if not _is_fast_forward(repo, settings,
-                                                bookmark.target_ids, target.id):
-                            raise CommandError(
-                                "Refusing to move bookmark backwards or "
-                                f"sideways: {bookmark.name}")
+                _warn_backwards([b.name for b in to_move
+                                 if not _is_fast_forward(repo, settings,
+                                                         b.target_ids, target.id)])
                 for bookmark in to_move:
                     tx.set_bookmark(bookmark.name, target.id)
                 _finish(tx, "point bookmark "
@@ -222,6 +214,14 @@ def bookmark(args: argparse.Namespace) -> int:
         return 0
     print("usage: pyjj bookmark {create,set,delete,forget,list,move,rename}", file=sys.stderr)
     return 2
+
+
+def _warn_backwards(names: Sequence[str]) -> None:
+    """jj 0.48 moves a bookmark backwards or sideways with this warning;
+    `--allow-backwards` is a hidden no-op."""
+    if names:
+        print("Warning: Moving bookmarks backwards or sideways: "
+              f"{', '.join(names)}", file=sys.stderr)
 
 
 def _is_fast_forward(repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings,

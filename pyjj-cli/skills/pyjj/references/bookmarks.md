@@ -16,7 +16,7 @@ pyjj bookmark forget <name>                   # local only; never propagates
 pyjj bookmark track <name> --remote=origin    # also: track name@origin
 pyjj bookmark untrack <name> --remote=origin
 ```
-- Backward or sideways moves (`set`, `move`) refuse: `Error: Refusing to move bookmark backwards or sideways: y`. Add `--allow-backwards` (`-B`) to force (works on `set` and `move`). `pyjj new` has no such flag: `pyjj new <old-rev>`.
+- Backward or sideways moves (`set`, `move`) go ahead with `Warning: Moving bookmarks backwards or sideways: y` (jj 0.48+; `--allow-backwards`/`-B` is a hidden no-op). Only fast-forward-only bookmarks (a published `main`) still refuse; see [safety-and-undo.md](safety-and-undo.md).
 - `move` of a name that matches nothing: pyjj prints `No bookmarks to update.`/`Already at <id>.`; jj warns `No matching bookmarks for names`.
 - `create` on an existing name: `Bookmark already exists: x (use bookmark set to move it)`.
 - `rename` onto an existing name fails.

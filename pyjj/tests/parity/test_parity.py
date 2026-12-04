@@ -5738,15 +5738,14 @@ def test_bookmark_set_creates_what_is_missing(pair: RepoPair) -> None:
 
 
 @pytest.mark.covers("bookmark set", "-B", "--allow-backwards")
-def test_bookmark_set_refuses_to_move_backwards(pair: RepoPair) -> None:
-    """`main` sits on 'one'. Moving it to 'base' is backwards, which jj
-    refuses until the flag says otherwise."""
+def test_bookmark_set_moves_backwards(pair: RepoPair) -> None:
+    """`main` sits on 'one'. Since jj 0.48 a move to 'base' goes ahead
+    with a warning, and `--allow-backwards` is a hidden no-op."""
     chain(pair)
-    assert pair.op(jj=["bookmark", "set", "main", "-r", rev("base")],
-                   may_fail=True) != 0
+    pair.op(jj=["bookmark", "set", "main", "-r", rev("base")])
     pair.assert_parity()
-    pair.op(jj=["bookmark", "set", "main", "-r", rev("base"),
-                "--allow-backwards"])
+    pair.op(jj=["bookmark", "set", "main", "-r", rev("two"), "--allow-backwards"])
+    pair.op(jj=["bookmark", "set", "main", "-r", rev("one"), "-B"])
     pair.assert_parity()
 
 
@@ -5786,12 +5785,13 @@ def test_bookmark_move_from_a_revision(pair: RepoPair, argv) -> None:
 
 
 @pytest.mark.covers("bookmark move", "-B", "--allow-backwards")
-def test_bookmark_move_refuses_to_go_backwards(pair: RepoPair) -> None:
+def test_bookmark_move_goes_backwards(pair: RepoPair) -> None:
     chain(pair)
-    assert pair.op(jj=["bookmark", "move", "main", "--to", rev("base")],
-                   may_fail=True) != 0
+    pair.op(jj=["bookmark", "move", "main", "--to", rev("base")])
     pair.assert_parity()
-    pair.op(jj=["bookmark", "move", "main", "--to", rev("base"), "-B"])
+    pair.op(jj=["bookmark", "move", "main", "--to", rev("two"), "-B"])
+    pair.op(jj=["bookmark", "move", "main", "--to", rev("one"),
+                "--allow-backwards"])
     pair.assert_parity()
 
 
