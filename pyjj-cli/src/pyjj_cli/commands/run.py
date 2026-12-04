@@ -25,6 +25,7 @@ import pyjj
 from .common import (
     CommandError,
     _check_rewritable,
+    _commit_summary,
     _finish,
     _load,
     _resolve_all,
@@ -96,6 +97,14 @@ def _status_text(returncode: int) -> str:
     return f"exit status: {returncode}"
 
 
+def _failed_runs(spec: str, failures: int) -> int:
+    """`--keep-changes` defers the failures to one error after the write."""
+    if not failures:
+        return 0
+    print(f"Error: the command '{spec}' failed {failures} time(s).", file=sys.stderr)
+    return 1
+
+
 def run(args: argparse.Namespace) -> int:
     """`jj run [-r REVSETS] [-j JOBS] COMMAND [ARGS...]`."""
     try:
@@ -112,6 +121,8 @@ def run(args: argparse.Namespace) -> int:
         tx = _start_transaction(repo, settings)
         ignore_changes = getattr(args, "ignore_changes", False)
         ignore_errors = getattr(args, "ignore_errors", False)
+        keep_changes = getattr(args, "keep_changes", False)
+        failures = 0
         if not ignore_changes:
             _check_rewritable(tx, settings, commits)
         jobs = _resolve_jobs(settings, args.jobs)
@@ -162,12 +173,12 @@ def run(args: argparse.Namespace) -> int:
                         proc = subprocess.run(
                             argv, cwd=exec_dir, env=env,
                             stdin=subprocess.DEVNULL, check=False)
-                        dirty, tree_id = slot.finish(proc.returncode == 0)
+                        dirty, tree_id = slot.finish(proc.returncode == 0 or keep_changes)
                     else:
                         proc = subprocess.run(
                             argv, cwd=exec_dir, env=env, stdin=subprocess.DEVNULL,
                             capture_output=True, check=False)
-                        dirty, tree_id = slot.finish(proc.returncode == 0)
+                        dirty, tree_id = slot.finish(proc.returncode == 0 or keep_changes)
                 except OSError as e:
                     slot.finish(False)
                     raise CommandError(f"failed to run `{spec}`: {e}")
@@ -188,16 +199,14 @@ def run(args: argparse.Namespace) -> int:
                 if proc.stderr:
                     sys.stderr.buffer.write(proc.stderr)
                     sys.stderr.buffer.flush()
-            if proc.returncode != 0:
-                if ignore_errors:
-                    # A failed command saves nothing, but the revisions
-                    # that succeed still land atomically at the end --
-                    # and the failure does not touch our own exit code.
-                    continue
-                raise CommandError(
-                    f"the command '{spec}' failed with "
-                    f"{_status_text(proc.returncode)} for commit "
-                    f"{commit.id.hex()}")
+            if proc.returncode != 0 and not ignore_errors:
+                failure = (f"the command '{spec}' failed with "
+                           f"{_status_text(proc.returncode)}\nHint: Failed revision: "
+                           f"{_commit_summary(repo, settings, commit)}")
+                if not keep_changes:
+                    raise CommandError(failure)
+                print(f"Warning: {failure}", file=sys.stderr)
+                failures += 1
             if dirty and tree_id is not None and not ignore_changes:
                 new_trees[commit.id.hex()] = tree_id
 
@@ -208,7 +217,7 @@ def run(args: argparse.Namespace) -> int:
             # so no operation is written, and the only trace is the
             # message every other no-op rewrite prints.
             print("Nothing changed.", file=sys.stderr)
-            return 0
+            return _failed_runs(spec, failures)
 
         count, moved = tx.run_rewrite(
             [c.id for c in commits], new_trees,
@@ -221,7 +230,7 @@ def run(args: argparse.Namespace) -> int:
             else:
                 print(f"Rebased {moved} descendant commits.")
         _finish(tx, f"run: rewrite {count} commits", settings, ws, repo)
-        return 0
+        return _failed_runs(spec, failures)
     except CommandError as e:
         print(f"Error: {e}", file=sys.stderr)
         return 1

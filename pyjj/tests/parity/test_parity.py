@@ -1401,6 +1401,37 @@ def test_run_ignore_errors_continues_past_failure(pair: RepoPair, tmp_path) -> N
     pair.assert_parity()
 
 
+@pytest.mark.covers("run", "--keep-changes")
+def test_run_keep_changes_writes_what_a_failed_command_left(pair: RepoPair, tmp_path) -> None:
+    """`--keep-changes` saves a failed command's edits and still exits
+    non-zero, after the rewrite is written."""
+    chain(pair)
+    script = run_script(
+        tmp_path, "append_then_fail.py",
+        "import pathlib\n"
+        "p = pathlib.Path('base.txt')\n"
+        "p.write_bytes(p.read_bytes() + b'ran\\n')\n"
+        "raise SystemExit(3)\n")
+    assert pair.op(jj=["run", "-r", f"{rev('one')} | {rev('two')}",
+                       "--keep-changes", sys.executable, script],
+                   may_fail=True) != 0
+    pair.assert_parity()
+
+
+@pytest.mark.covers("run", "--keep-changes", "--ignore-errors")
+def test_run_keep_changes_with_ignore_errors_exits_zero(pair: RepoPair, tmp_path) -> None:
+    chain(pair)
+    script = run_script(
+        tmp_path, "append_then_fail.py",
+        "import pathlib\n"
+        "p = pathlib.Path('base.txt')\n"
+        "p.write_bytes(p.read_bytes() + b'ran\\n')\n"
+        "raise SystemExit(3)\n")
+    pair.op(jj=["run", "-r", rev("one"), "--keep-changes", "--ignore-errors",
+                sys.executable, script])
+    pair.assert_parity()
+
+
 @pytest.mark.covers("run", "--passthrough")
 def test_run_passthrough_still_rewrites(pair: RepoPair, tmp_path) -> None:
     """`--passthrough` only changes where the command's output goes,

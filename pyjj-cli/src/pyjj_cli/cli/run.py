@@ -37,6 +37,9 @@ def add_parsers(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> Non
     p.add_argument("--ignore-changes", dest="ignore_changes",
                    action="store_true",
                    help="Run the command without rewriting any commits")
+    p.add_argument("--keep-changes", dest="keep_changes",
+                   action="store_true",
+                   help="Keep any changes made by the command, even on failure")
     p.add_argument("--ignore-errors", dest="ignore_errors",
                    action="store_true",
                    help="Continue with remaining revisions when a command fails")
