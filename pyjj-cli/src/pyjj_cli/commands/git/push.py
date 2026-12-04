@@ -17,6 +17,7 @@ from ..common import (
     _hook_args,
     _run_hooks,
     command,
+    prompt_yes_no,
     write_tx,
 )
 
@@ -57,8 +58,12 @@ def git_push(args: argparse.Namespace) -> int:
     with write_tx(args) as (settings, ws, repo, tx):
         remote = _remote(args, repo, settings)
         updates, created = _updates(args, repo, settings, remote)
+        dry_run = getattr(args, "dry_run", False)
         if not updates:
-            print("Nothing changed.", file=sys.stderr)
+            # jj 0.48 reaches the dry-run line with nothing to report; a
+            # real run ends in the empty transaction's "Nothing changed."
+            print("Dry-run requested, not pushing." if dry_run else "Nothing changed.",
+                  file=sys.stderr)
             return 0
         # jj writes the whole report to stderr, as status. On stdout it
         # came out after any error, and `| tail` showed a refused push
@@ -66,7 +71,6 @@ def git_push(args: argparse.Namespace) -> int:
         print(f"Changes to push to {remote}:", file=sys.stderr)
         for name, before, after in updates:
             print(f"  {_update_term(before, after)} bookmark {name}", file=sys.stderr)
-        dry_run = getattr(args, "dry_run", False)
         hook_updates = [pyjj.PushUpdate(name, before.hex() if before else None,
                                         after.hex() if after else None)
                         for name, before, after in updates]
@@ -81,6 +85,9 @@ def git_push(args: argparse.Namespace) -> int:
             # jj stops before it writes anything, so a bookmark that
             # `--change` or `--named` would have created stays uncreated.
             print("Dry-run requested, not pushing.", file=sys.stderr)
+            return 0
+        if _needs_confirm(settings, len(updates)) and not prompt_yes_no("Continue?", False):
+            print("Aborting; nothing was changed.", file=sys.stderr)
             return 0
         for name, target in created.items():
             tx.set_bookmark(name, target)
@@ -115,6 +122,16 @@ def git_push(args: argparse.Namespace) -> int:
             print("Error: Failed to push some bookmarks", file=sys.stderr)
             return 1
         return 0
+
+
+def _needs_confirm(settings: pyjj.UserSettings, count: int) -> bool:
+    """`git.confirm-before-push`: `never` (default), `always`, or
+    `on-multiple`, which asks only when more than one ref moves."""
+    choice = settings.get_string("git.confirm-before-push") or "never"
+    if choice not in ("never", "always", "on-multiple"):
+        raise CommandError(
+            f"Invalid type or value for git.confirm-before-push: {choice}")
+    return choice == "always" or (choice == "on-multiple" and count > 1)
 
 
 def _run_git_pre_push(ws: pyjj.Workspace, repo: pyjj.ReadonlyRepo, remote: str,
@@ -484,7 +501,8 @@ class _Validator:
     """jj's guard on what a push may put on the remote.
 
     It walks every commit an update would newly send -- everything the
-    remote and the immutable set do not already reach -- and names the
+    remote's bookmarks and tags do not already reach; since jj 0.48 an
+    immutable commit is checked like any other -- and names the
     first one jj will not send. Each accepted update extends what the
     remote is known to reach, so a later update in the same push does
     not walk the same commits again.
@@ -497,14 +515,14 @@ class _Validator:
         self.allow_conflicts = getattr(args, "allow_conflicts", False)
         self.private = ("" if getattr(args, "allow_private", False)
                         else settings.get_string("git.private-commits") or "")
-        self.known = [i.hex() for b in repo.remote_bookmarks()
+        self.known = [i.hex() for b in [*repo.remote_bookmarks(), *repo.remote_tags()]
                       if b.remote == remote for i in b.target_ids]
 
     def refusal(self, after: pyjj.CommitId | None):
         """Why this update cannot be pushed, or `None`."""
         if after is None:
             return None
-        reached = " | ".join(self.known + ["immutable_heads()"])
+        reached = " | ".join(self.known + ["root()"])
         expression = f"({reached})..({after.hex()})"
         private_ids = set()
         if self.private and self.private != "none()":

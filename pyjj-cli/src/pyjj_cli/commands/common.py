@@ -596,6 +596,38 @@ def set_color_choice(choice: str | None) -> None:
     _COLOR_CHOICE = choice
 
 
+def can_prompt() -> bool:
+    """`Ui::can_prompt` in jj's `cli/src/ui.rs`."""
+    return sys.stderr.isatty() or os.environ.get("JJ_INTERACTIVE") == "1"
+
+
+def prompt_yes_no(prompt: str, default: bool | None) -> bool:
+    """`Ui::prompt_yes_no`. Without a terminal it answers the default
+    and echoes it; with no default it fails, as jj does."""
+    hint = {True: "(Yn)", False: "(yN)", None: "(yn)"}[default]
+    text = f"{prompt} {hint}"
+    if not can_prompt():
+        if default is None:
+            raise CommandError("Cannot prompt for input since the output is "
+                               "not connected to a terminal")
+        print(f"{text}: {'y' if default else 'n'}", file=sys.stderr)
+        return default
+    while True:
+        print(f"{text}: ", end="", file=sys.stderr, flush=True)
+        line = sys.stdin.readline()
+        if not line:
+            raise CommandError("Prompt canceled by EOF")
+        answer = line.strip().lower()
+        if not answer and default is not None:
+            return default
+        if answer in ("y", "yes"):
+            return True
+        if answer in ("n", "no"):
+            return False
+        if answer:
+            print("unrecognized response", file=sys.stderr)
+
+
 def use_color(settings: pyjj.UserSettings | None = None) -> bool:
     """Whether to write escape sequences, by jj's rule.
 

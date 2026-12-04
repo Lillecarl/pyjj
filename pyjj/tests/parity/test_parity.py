@@ -5326,11 +5326,14 @@ GIT_PUSH_TAG_ARGV = [["--tag", "v*"], ["-t", "v*"]]
                          ids=lambda a: a[0].lstrip("-"))
 def test_git_push_tag_spellings(pair: RepoPair, argv) -> None:
     """`--tag`/`-t` takes a glob, not only a name, so one flag pushes
-    a set -- and a pushed tag tracks on the way, like a bookmark."""
+    a set -- and a pushed tag tracks on the way, like a bookmark.
+
+    All three name the described 'work' commit: since jj 0.48 a push
+    checks immutable commits too, and the empty `@` a tag leaves
+    behind has no description."""
     with push_pair(pair):
-        pair.op(jj=["tag", "set", "v-one"])
-        pair.op(jj=["tag", "set", "v-two"])
-        pair.op(jj=["tag", "set", "other"])
+        for name in ("v-one", "v-two", "other"):
+            pair.op(jj=["tag", "set", "-r", rev("work"), name])
         pair.op(jj=["git", "push", *argv])
         pair.assert_parity()
 
@@ -5474,6 +5477,38 @@ def test_git_push_refuses_a_private_commit(pair: RepoPair) -> None:
         assert pair.op(jj=["git", "push", "-b", "secret"], may_fail=True) != 0
         pair.assert_parity()
         pair.op(jj=["git", "push", "-b", "secret", "--allow-private"])
+        pair.assert_parity()
+
+
+@pytest.mark.covers("git push")
+def test_git_push_checks_immutable_commits(pair: RepoPair) -> None:
+    """Since jj 0.48 an immutable commit the remote lacks is checked like
+    any other: making the blank commit immutable no longer lets it out."""
+    pair.add_config("[revset-aliases]\n'immutable_heads()' = "
+                    "'builtin_immutable_heads() | bookmarks(blank)'")
+    with push_pair(pair):
+        pair.op(jj=["new", "-m", ""])
+        pair.op(files={"blank.txt": b"blank\n"}, jj=["status"])
+        pair.op(jj=["bookmark", "create", "blank"])
+        assert pair.op(jj=["git", "push", "-b", "blank"], may_fail=True) != 0
+        pair.assert_parity()
+
+
+@pytest.mark.covers("git push", "--dry-run")
+def test_git_push_dry_run_with_nothing_to_push(pair: RepoPair) -> None:
+    with push_pair(pair):
+        pair.op(jj=["git", "push", "--dry-run", "--all"])
+        pair.assert_parity()
+
+
+@pytest.mark.covers("git push")
+def test_git_push_confirm_before_push_declines_without_a_terminal(pair: RepoPair) -> None:
+    """`git.confirm-before-push = "always"` asks first. With no terminal
+    the prompt takes its default, no, so nothing is pushed."""
+    pair.add_config('[git]\nconfirm-before-push = "always"')
+    with push_pair(pair):
+        pair.op(jj=["bookmark", "create", "feature"])
+        pair.op(jj=["git", "push", "-b", "feature"])
         pair.assert_parity()
 
 
