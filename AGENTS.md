@@ -1222,7 +1222,9 @@ Current state:
   is `jj workspace add` — creates an independent working-copy directory
   backed by the same repo storage, with its own initial wc commit (parented
   on `revision_ids` if given, else on the *invoking* workspace's own wc
-  commit's parents — same default `jj workspace add` uses).
+  commit's parents, or the root without one). jj 0.48's default is
+  `revsets.workspace-add` (`heads(::@ & immutable())`); the CLI resolves
+  it and always passes `revision_ids`.
   `Workspace.forget_workspaces(settings, names) -> ReadonlyRepo` is `jj
   workspace forget` — stops tracking the named workspaces' wc commits
   (bundling all of them into one operation, so undo restores them

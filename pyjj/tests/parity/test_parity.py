@@ -2906,6 +2906,34 @@ def test_workspace_add(pair: RepoPair) -> None:
     pair.assert_parity()
 
 
+@pytest.mark.covers("workspace add")
+def test_workspace_add_starts_on_the_closest_immutable_ancestor(pair: RepoPair) -> None:
+    """Since jj 0.48 the default parents are `revsets.workspace-add`,
+    `heads(::@ & immutable())`: here 'one', not the working copy's
+    parent 'two'."""
+    chain(pair)
+    pair.add_config(f"[revset-aliases]\n'immutable_heads()' = '{rev('one')}'")
+    pair.op(jj=["workspace", "add", "--name", "second", "../second"])
+    pair.assert_parity()
+
+
+@pytest.mark.covers("workspace add")
+def test_workspace_add_reads_revsets_workspace_add(pair: RepoPair) -> None:
+    chain(pair)
+    pair.add_config("[revsets]\nworkspace-add = '@-'")
+    pair.op(jj=["workspace", "add", "--name", "second", "../second"])
+    pair.assert_parity()
+
+
+@pytest.mark.covers("workspace add")
+def test_workspace_add_refuses_an_empty_default(pair: RepoPair) -> None:
+    chain(pair)
+    pair.add_config("[revsets]\nworkspace-add = 'none()'")
+    assert pair.op(jj=["workspace", "add", "--name", "second", "../second"],
+                   may_fail=True) != 0
+    pair.assert_parity()
+
+
 @pytest.mark.covers("workspace add", "--name")
 @pytest.mark.covers("workspace forget")
 def test_workspace_add_then_forget(pair: RepoPair) -> None:
@@ -2953,8 +2981,10 @@ def test_workspace_add_colocate_creates_a_git_worktree(pair: RepoPair) -> None:
     """`--colocate` puts a Git worktree beside the new workspace, so
     git-native tools see a repository there too."""
     chain(pair)
+    # `-r @-`: jj 0.48's default parent here is the root, and a worktree
+    # on the root has no HEAD to compare.
     pair.op(jj=["workspace", "add", "--name", "second", "--colocate",
-                "../second"])
+                "-r", "@-", "../second"])
     assert _second_git_file(pair, "cli").is_file()
     assert _second_git_file(pair, "py").is_file()
     _assert_second_git_parity(pair)
@@ -2975,7 +3005,7 @@ def test_workspace_add_colocates_by_default(pair: RepoPair) -> None:
     """No flag: a worktree is created when the current workspace is
     itself colocated and `git.colocate` (true by default) says so."""
     chain(pair)
-    pair.op(jj=["workspace", "add", "--name", "second", "../second"])
+    pair.op(jj=["workspace", "add", "--name", "second", "-r", "@-", "../second"])
     assert _second_git_file(pair, "cli").is_file()
     assert _second_git_file(pair, "py").is_file()
     _assert_second_git_parity(pair)

@@ -60,7 +60,8 @@ def test_copies_named_untracked_files_with_their_mode(repo):
 def test_a_tracked_file_comes_from_the_commit(repo):
     (repo.path / ".wscopy").write_text("/tracked.txt\n")
     (repo.path / "tracked.txt").write_text("edited in the source\n")
-    _result, dest = repo.add("second")
+    # `-r @-`: jj 0.48's default parent is the root, which lacks the file.
+    _result, dest = repo.add("second", "-r", "@-")
     assert (dest / "tracked.txt").read_text() == "from the commit\n"
 
 

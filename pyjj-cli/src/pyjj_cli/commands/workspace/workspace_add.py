@@ -11,6 +11,7 @@ import pyjj
 
 from . import wscopy
 from ..common import (
+    CommandError,
     _hook_args,
     _resolve_all,
     _run_hooks,
@@ -29,10 +30,16 @@ def workspace_add(args: argparse.Namespace) -> int:
     with read_repo(args) as (settings, ws, repo):
         dest = str(Path(args.destination).resolve())
         revs = getattr(args, "revisions", None)
-        revision_ids = None
+        moved_off_wc_parents = False
         if revs:
-            commits = _resolve_all(repo, settings, revs)
-            revision_ids = [c.id for c in commits]
+            revision_ids = [c.id for c in _resolve_all(repo, settings, revs)]
+        else:
+            revision_ids = _default_parents(repo, settings)
+            wc_hex = repo.view().get(ws.workspace_name)
+            if wc_hex is not None:
+                wc_parents = repo.get_commit(pyjj.CommitId(wc_hex)).parent_ids
+                moved_off_wc_parents = (sorted(i.hex() for i in revision_ids)
+                                        != sorted(i.hex() for i in wc_parents))
         name = getattr(args, "name", None)
         paragraphs = getattr(args, "messages", None)
         description = join_message_paragraphs(paragraphs) if paragraphs else None
@@ -51,6 +58,11 @@ def workspace_add(args: argparse.Namespace) -> int:
                   f"\"{args.destination}\" directory and run "
                   f"`jj workspace forget {new_ws.workspace_name}` to "
                   f"remove it.", file=sys.stderr)
+        if moved_off_wc_parents:
+            print("Created working copy on top of `revsets.workspace-add` "
+                  "instead of the current working copy's parents.", file=sys.stderr)
+            print("Hint: Use `-r @-` to create it on top of the current "
+                  "working copy's parents instead.", file=sys.stderr)
         code = maybe_add_gitignore(new_ws)
         if not getattr(args, "no_wscopy", False):
             copied = wscopy.copy(Path(ws.workspace_root), Path(new_ws.workspace_root))
@@ -61,6 +73,21 @@ def workspace_add(args: argparse.Namespace) -> int:
                 settings, new_ws, _hook_args(), source_root=Path(ws.workspace_root)),
                 written=True)
         return code
+
+
+def _default_parents(repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings) -> list[pyjj.CommitId]:
+    """`revsets.workspace-add`, resolved the way jj's
+    `resolve_some_revsets` does: an empty set or a missing `@` fails."""
+    expression = settings.get_string("revsets.workspace-add") or "heads(::@ & immutable())"
+    hint = "Hint: Use `--revision` to specify parent revisions."
+    try:
+        commits = repo.revset(settings, expression)
+    except pyjj.JjError as e:
+        raise CommandError(f"{getattr(e, 'message', e)}\n{hint}") from e
+    if not commits:
+        raise CommandError(
+            f"Revset `{expression}` didn't resolve to any revisions\n{hint}")
+    return [c.id for c in commits]
 
 
 def _should_colocate(ws: pyjj.Workspace, settings: pyjj.UserSettings, args: argparse.Namespace) -> bool:
