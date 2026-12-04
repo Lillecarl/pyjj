@@ -82,6 +82,8 @@ py_error!(RevsetEvalError, JjError);
 py_error!(GitImportError, JjError);
 py_error!(GitExportError, JjError);
 py_error!(GitFetchError, JjError);
+// The remote uses the other object format: jj's clone retries with it.
+py_error!(GitObjectFormatMismatchError, JjError);
 py_error!(GitPushError, JjError);
 
 /// Converts a `std::error::Error` into a [`PyErr`].

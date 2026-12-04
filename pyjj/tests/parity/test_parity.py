@@ -5805,42 +5805,48 @@ def test_git_clone_shallow(pair: RepoPair, deep_remote) -> None:
     clone_both(pair, f"file://{deep_remote}", "shallow", "--depth", "1")
 
 
+def _sha256_remote(base: Path) -> Path:
+    """A bare SHA-256 remote with one commit on `main`."""
+    remote = base / "remote.git"
+    seed = base / "seed"
+    env = {**os.environ, "GIT_AUTHOR_DATE": PIN_TIME,
+           "GIT_COMMITTER_DATE": PIN_TIME, "GIT_EDITOR": "true"}
+    identity = ["-c", "user.email=a@b.c", "-c", "user.name=A",
+                "-c", "tag.gpgsign=false", "-c", "commit.gpgsign=false"]
+    subprocess.run(["git", "init", "--object-format=sha256",
+                    "--bare", "-b", "main", str(remote)],
+                   check=True, capture_output=True, env=env)
+    subprocess.run(["git", "init", "--object-format=sha256",
+                    "-b", "main", str(seed)],
+                   check=True, capture_output=True, env=env)
+    (seed / "file.txt").write_text("hello\n")
+    subprocess.run(["git", *identity, "add", "file.txt"],
+                   cwd=str(seed), check=True, capture_output=True,
+                   env=env)
+    subprocess.run(["git", *identity, "commit", "-m", "seed"],
+                   cwd=str(seed), check=True, capture_output=True,
+                   env=env)
+    subprocess.run(["git", "push", str(remote), "main"],
+                   cwd=str(seed), check=True, capture_output=True,
+                   env=env)
+    return remote
+
+
 @pytest.mark.covers("git clone", "--object-hash")
 def test_git_clone_object_hash_sha256(pair: RepoPair, tmp_path) -> None:
     """`--object-hash sha256` clones a SHA-256 remote into a SHA-256
-    repo on both sides; the file contents are the same either way.
-    Cloning across hash functions fails on both sides too (git
-    refuses), so the remote is created SHA-256 to begin with."""
-    base = Path(tempfile.mkdtemp())
-    try:
-        remote = base / "remote.git"
-        seed = base / "seed"
-        env = {**os.environ, "GIT_AUTHOR_DATE": PIN_TIME,
-               "GIT_COMMITTER_DATE": PIN_TIME, "GIT_EDITOR": "true"}
-        identity = ["-c", "user.email=a@b.c", "-c", "user.name=A",
-                    "-c", "tag.gpgsign=false", "-c", "commit.gpgsign=false"]
-        subprocess.run(["git", "init", "--object-format=sha256",
-                        "--bare", "-b", "main", str(remote)],
-                       check=True, capture_output=True, env=env)
-        subprocess.run(["git", "init", "--object-format=sha256",
-                        "-b", "main", str(seed)],
-                       check=True, capture_output=True, env=env)
-        (seed / "file.txt").write_text("hello\n")
-        subprocess.run(["git", *identity, "add", "file.txt"],
-                       cwd=str(seed), check=True, capture_output=True,
-                       env=env)
-        subprocess.run(["git", *identity, "commit", "-m", "seed"],
-                       cwd=str(seed), check=True, capture_output=True,
-                       env=env)
-        subprocess.run(["git", "push", str(remote), "main"],
-                       cwd=str(seed), check=True, capture_output=True,
-                       env=env)
-        pair.init()
-        clone_both(pair, f"file://{remote}", "sha256",
-                   "--object-hash", "sha256")
-    finally:
-        import shutil
-        shutil.rmtree(str(base), ignore_errors=True)
+    repo on both sides; the file contents are the same either way."""
+    pair.init()
+    clone_both(pair, f"file://{_sha256_remote(tmp_path)}", "sha256",
+               "--object-hash", "sha256")
+
+
+@pytest.mark.covers("git clone")
+def test_git_clone_takes_the_remotes_object_format(pair: RepoPair, tmp_path) -> None:
+    """Since jj 0.48 a clone with no `--object-hash` retries in the
+    remote's object format when the configured one does not match."""
+    pair.init()
+    clone_both(pair, f"file://{_sha256_remote(tmp_path)}", "sha256")
 
 
 GIT_CLONE_TAG_ARGV = [["--tag", "v1"], ["-t", "v1"]]

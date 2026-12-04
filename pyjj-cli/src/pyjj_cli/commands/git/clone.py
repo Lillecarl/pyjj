@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -17,6 +18,13 @@ from .presets import write_repo_presets
 if TYPE_CHECKING:
     import argparse
 
+def clone_destination_for_source(source: str) -> str | None:
+    """`clone_destination_for_source` in jj's `git/clone.rs`."""
+    destination = source.rstrip("/\\")
+    destination = destination.removesuffix(".git").rstrip("/\\")
+    return re.split(r"[/\\:]", destination)[-1] or None
+
+
 def git_clone(args: argparse.Namespace) -> int:
     """`jj git clone <source> [destination]` — clone a Git repo."""
     settings = apply_config_args(pyjj.UserSettings())
@@ -25,22 +33,12 @@ def git_clone(args: argparse.Namespace) -> int:
     if args.destination:
         dest = Path(args.destination).resolve()
     else:
-        # Take last component of source URL/path, strip .git suffix
-        src = source.rstrip("/")
-        # Handle URLs like https://github.com/user/repo.git
-        # Take after last slash or colon
-        if "/" in src:
-            base = src.rsplit("/", 1)[-1]
-        elif ":" in src:
-            base = src.rsplit(":", 1)[-1]
-        else:
-            base = src
-        if base.endswith(".git"):
-            base = base[:-4]
-        if not base:
-            base = "repo"
-        dest = Path.cwd() / base
-        dest = dest.resolve()
+        base = clone_destination_for_source(source)
+        if base is None:
+            print("Error: No destination specified and wasn't able to guess it",
+                  file=sys.stderr)
+            return 1
+        dest = (Path.cwd() / base).resolve()
     dest.mkdir(parents=True, exist_ok=True)
     # Check if dest is empty
     if any(dest.iterdir()):
@@ -50,14 +48,31 @@ def git_clone(args: argparse.Namespace) -> int:
     remote_name = getattr(args, "remote_name", "origin") or "origin"
     branches = getattr(args, "branches", None)
     tags = getattr(args, "tags", None)
-    try:
-        ws, repo, trunk = pyjj.Workspace.clone_git(
+    requested_hash = getattr(args, "object_hash", None)
+
+    def clone(object_hash: str | None) -> tuple[pyjj.Workspace, pyjj.ReadonlyRepo, str | None]:
+        return pyjj.Workspace.clone_git(
             settings, source, str(dest), remote_name=remote_name,
             colocate=colocate,
             branches=list(branches or []) or None,
             tags=list(tags or []) or None,
             depth=getattr(args, "depth", None),
-            object_hash=getattr(args, "object_hash", None))
+            object_hash=object_hash)
+
+    try:
+        try:
+            ws, repo, trunk = clone(requested_hash)
+        except pyjj.GitObjectFormatMismatchError as e:
+            if requested_hash is not None:
+                print(f"Error: {e.message}\nHint: Remove `--object-hash` to clone "
+                      "with the remote's object format.", file=sys.stderr)
+                return 1
+            # There are only two object formats, so the remote uses the other.
+            tried = settings.get_string("git.object-hash") or "sha1"
+            remote_hash = "sha256" if tried == "sha1" else "sha1"
+            print(f"Remote repository uses the {remote_hash} object format. "
+                  "Retrying with it.", file=sys.stderr)
+            ws, repo, trunk = clone(remote_hash)
     except (pyjj.WorkspaceInitError, pyjj.JjError) as e:
         print(f"Error: {getattr(e, 'message', str(e))}", file=sys.stderr)
         return 1

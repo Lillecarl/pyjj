@@ -25,6 +25,7 @@ SUBCLASSES = [
     b.GitImportError,
     b.GitExportError,
     b.GitFetchError,
+    b.GitObjectFormatMismatchError,
     b.GitPushError,
 ]
 

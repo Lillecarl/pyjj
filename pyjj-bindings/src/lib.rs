@@ -130,6 +130,8 @@ mod _native {
     #[pymodule_export]
     use crate::errors::GitImportError;
     #[pymodule_export]
+    use crate::errors::GitObjectFormatMismatchError;
+    #[pymodule_export]
     use crate::errors::GitPushError;
     #[pymodule_export]
     use crate::errors::JjError;

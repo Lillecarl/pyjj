@@ -484,7 +484,13 @@ pub fn fetch_all_inner(
     let mut callback = SilentCallback;
     git_fetch
         .fetch(remote_name, &expr, &mut callback, depth)
-        .map_err(map_git_fetch_err)?;
+        .map_err(|err| {
+            if err.is_object_format_mismatch() {
+                crate::errors::GitObjectFormatMismatchError::new_err(err.to_string())
+            } else {
+                map_git_fetch_err(err)
+            }
+        })?;
     let default_branch = git_fetch
         .get_default_branch(remote_name)
         .map_err(map_git_fetch_err)?;
