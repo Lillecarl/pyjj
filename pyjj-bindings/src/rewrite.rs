@@ -290,8 +290,7 @@ pub fn split_selected(
 ) -> PyResult<DetachedCommitBuilder> {
     reject_root(mut_repo, target.inner.id())?;
     let selection = select(mut_repo, &target.inner, paths, hunks)?;
-    let builder = mut_repo
-        .rewrite_commit(&target.inner)
+    let builder = pollster::block_on(mut_repo.rewrite_commit(&target.inner))
         .set_tree(selection.selected_tree);
     Ok(builder.detach())
 }
@@ -355,7 +354,7 @@ pub fn split_selected_edited(
     let parent_tree =
         pollster::block_on(target.inner.parent_tree(mut_repo.index())).map_err(map_backend_err)?;
     let edited = overlay_contents(parent_tree, Some(&target.inner.tree()), selections)?;
-    let builder = mut_repo.rewrite_commit(&target.inner).set_tree(edited);
+    let builder = pollster::block_on(mut_repo.rewrite_commit(&target.inner)).set_tree(edited);
     Ok(builder.detach())
 }
 
@@ -368,7 +367,7 @@ pub fn edit_commit_tree(
     selections: HashMap<String, Option<Vec<u8>>>,
 ) -> PyResult<DetachedCommitBuilder> {
     let edited = overlay_contents(commit.inner.tree(), Some(&commit.inner.tree()), selections)?;
-    let builder = mut_repo.rewrite_commit(&commit.inner).set_tree(edited);
+    let builder = pollster::block_on(mut_repo.rewrite_commit(&commit.inner)).set_tree(edited);
     Ok(builder.detach())
 }
 
@@ -388,8 +387,7 @@ pub fn split_remainder(
     first: &PyCommit,
     new_change_id: bool,
 ) -> PyResult<DetachedCommitBuilder> {
-    let builder = mut_repo
-        .rewrite_commit(&target.inner)
+    let builder = pollster::block_on(mut_repo.rewrite_commit(&target.inner))
         .set_parents(vec![first.inner.id().clone()])
         .set_tree(target.inner.tree());
     let builder = if new_change_id {
@@ -426,8 +424,7 @@ pub fn split_remainder_parallel(
         [selected_diff.invert()],
     )))
     .map_err(map_backend_err)?;
-    let builder = mut_repo
-        .rewrite_commit(&target.inner)
+    let builder = pollster::block_on(mut_repo.rewrite_commit(&target.inner))
         .set_parents(target.inner.parent_ids().to_vec())
         .set_tree(new_tree)
         .generate_new_change_id();
@@ -469,7 +466,7 @@ pub fn abandon_restoring_descendants(
             if to_abandon.contains(rewriter.old_commit().id()) {
                 rewriter.abandon();
             } else {
-                rewriter.reparent().write().await?;
+                rewriter.reparent().await.write().await?;
                 moved.set(moved.get() + 1);
             }
             Ok(())
@@ -552,7 +549,7 @@ pub fn set_executable(
         .set_or_remove_merge(repo_path, new_value)
         .map_err(crate::errors::map_py_err)?;
     let new_tree = pollster::block_on(builder.write_tree()).map_err(map_backend_err)?;
-    let builder = mut_repo.rewrite_commit(&commit.inner).set_tree(new_tree);
+    let builder = pollster::block_on(mut_repo.rewrite_commit(&commit.inner)).set_tree(new_tree);
     Ok(builder.detach())
 }
 
@@ -610,9 +607,8 @@ pub fn restore(
         matcher.as_ref(),
     ))
     .map_err(map_backend_err)?;
-    let builder = mut_repo
-        .rewrite_commit(&into_commit.inner)
-        .set_tree(new_tree);
+    let builder =
+        pollster::block_on(mut_repo.rewrite_commit(&into_commit.inner)).set_tree(new_tree);
     Ok(builder.detach())
 }
 

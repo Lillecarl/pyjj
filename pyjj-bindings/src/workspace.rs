@@ -161,7 +161,7 @@ impl PyWorkspace {
         ))
         .map_err(map_workspace_init_err)?;
 
-        let mut tx = open_tx(&repo, &settings.0, &workspace_name, None);
+        let mut tx = open_tx(&repo, &workspace_name, None);
         let mut_repo = tx.repo_mut();
 
         let parents: Vec<Commit> = match revision_ids {
@@ -178,7 +178,7 @@ impl PyWorkspace {
                         .map_err(map_backend_err)?;
                     pollster::block_on(old_wc.parents()).map_err(map_backend_err)?
                 }
-                None => vec![mut_repo.store().root_commit()],
+                None => vec![pollster::block_on(mut_repo.store().root_commit())],
             },
         };
         let tree =
@@ -447,7 +447,7 @@ impl PyWorkspace {
                 .map_err(map_workspace_init_err)?;
 
                 // Add the remote.
-                let mut tx = open_tx(&repo, &settings.0, initial_ws.workspace_name(), None);
+                let mut tx = open_tx(&repo, initial_ws.workspace_name(), None);
                 crate::git::add_remote(tx.repo_mut(), &remote_name, &url, None)?;
                 let repo = pollster::block_on(tx.commit(format!("add git remote {remote_name}")))
                     .map_err(map_transaction_err)?;
@@ -469,7 +469,7 @@ impl PyWorkspace {
                     .map_err(map_repo_load_err)?;
 
                 // Fetch everything, and see if the remote told us a default branch.
-                let mut tx = open_tx(&repo, &settings.0, new_ws.workspace_name(), None);
+                let mut tx = open_tx(&repo, new_ws.workspace_name(), None);
                 let mut_repo = tx.repo_mut();
                 // Naming branches or tags narrows the whole clone, the
                 // way `-b`/`--tag` do: unnamed bookmarks are not asked
@@ -527,7 +527,9 @@ impl PyWorkspace {
                 if working.is_none() {
                     working = default_name.clone();
                 }
-                let trunk = working.clone().filter(|name| Some(name) == default_name.as_ref());
+                let trunk = working
+                    .clone()
+                    .filter(|name| Some(name) == default_name.as_ref());
                 // jj creates the local bookmark only when the working branch
                 // is the remote's own default, the way git clone does.
                 let checkout: Option<(String, Commit)> = match working {
@@ -562,7 +564,7 @@ impl PyWorkspace {
                     return Ok((Self::new(new_ws), py_repo, trunk));
                 };
 
-                let mut tx = open_tx(&repo, &settings.0, new_ws.workspace_name(), None);
+                let mut tx = open_tx(&repo, new_ws.workspace_name(), None);
                 let mut_repo = tx.repo_mut();
                 // `check_out` (not `edit`) -- creates a fresh, empty child commit
                 // on top of the branch and moves the working copy there, same as
@@ -867,14 +869,14 @@ impl PyWorkspace {
             let mut locked_ws = pollster::block_on(inner.start_working_copy_mutation())
                 .map_err(map_working_copy_err)?;
             let freshness =
-                pollster::block_on(jj_lib::working_copy::WorkingCopyFreshness::check_stale(
+                pollster::block_on(jj_lib::workspace::WorkingCopyFreshness::check_stale(
                     locked_ws.locked_wc(),
                     &desired_commit,
                     &repo.inner,
                 ))
                 .map_err(|err| JjError::new_err(err.to_string()))?;
 
-            use jj_lib::working_copy::WorkingCopyFreshness;
+            use jj_lib::workspace::WorkingCopyFreshness;
             match freshness {
                 WorkingCopyFreshness::Fresh | WorkingCopyFreshness::Updated(_) => {
                     drop(locked_ws);
@@ -1009,6 +1011,9 @@ impl PyWorkspace {
     /// path outlives it); `jj remove` drops it along with the deleted
     /// directory. Defaults to dropping, preserving the historical
     /// behavior for existing callers.
+    // `settings` stays for API stability: since jj 0.48 a transaction takes
+    // its operation metadata from the repo's own settings.
+    #[allow(unused_variables)]
     #[pyo3(signature = (settings, names, description=None, *, forget_store=true, add_heads=Vec::new()))]
     fn forget_workspaces(
         &self,
@@ -1045,7 +1050,7 @@ impl PyWorkspace {
             // `SimpleWorkspaceStore::load(repo_path)` anymore).
             let workspace_store = repo.loader().workspace_store();
 
-            let mut tx = open_tx(&repo, &settings.0, inner.workspace_name(), None);
+            let mut tx = open_tx(&repo, inner.workspace_name(), None);
             let mut_repo = tx.repo_mut();
             for id in &add_heads {
                 let commit = pollster::block_on(mut_repo.store().get_commit_async(&id.0))
@@ -1092,6 +1097,9 @@ impl PyWorkspace {
     /// workspace (the one `self` represents) in both the repo's view and
     /// the on-disk working-copy state -- a no-op returning the current
     /// head repo if `new_name` already matches.
+    // `settings` stays for API stability: since jj 0.48 a transaction takes
+    // its operation metadata from the repo's own settings.
+    #[allow(unused_variables)]
     fn rename_workspace(
         &self,
         py: Python<'_>,
@@ -1123,7 +1131,7 @@ impl PyWorkspace {
             // must leave the store and the view alone.
             let mut locked_ws = pollster::block_on(inner.start_working_copy_mutation())
                 .map_err(map_working_copy_err)?;
-            let mut tx = open_tx(&repo, &settings.0, &old_name, None);
+            let mut tx = open_tx(&repo, &old_name, None);
             let mut_repo = tx.repo_mut();
             mut_repo
                 .rename_workspace(&old_name, new_name.clone())
@@ -1157,7 +1165,7 @@ impl PyWorkspace {
 fn load_workspace(
     settings: &jj_lib::settings::UserSettings,
     path: &std::path::Path,
-    store_factories: &jj_lib::repo::StoreFactories,
+    store_factories: &jj_lib::store_factories::StoreFactories,
     working_copy_factories: &WorkingCopyFactories,
 ) -> Result<Workspace, jj_lib::workspace::WorkspaceLoadError> {
     DefaultWorkspaceLoaderFactory.create(path)?.load(

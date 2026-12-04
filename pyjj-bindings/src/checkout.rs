@@ -18,10 +18,8 @@ use jj_lib::repo_path::{RepoPath, RepoPathBuf};
 use jj_lib::settings::HumanByteSize;
 use jj_lib::store::Store;
 use jj_lib::ui_path::RepoPathUiConverter;
-use jj_lib::working_copy::{
-    CheckoutStats, LockedWorkingCopy, SnapshotOptions, UntrackedReason, WorkingCopyFreshness,
-};
-use jj_lib::workspace::Workspace;
+use jj_lib::working_copy::{CheckoutStats, LockedWorkingCopy, SnapshotOptions, UntrackedReason};
+use jj_lib::workspace::{WorkingCopyFreshness, Workspace};
 
 use crate::commit::{PyCommit, PyReadonlyRepo};
 use crate::errors::{
@@ -278,7 +276,7 @@ pub fn snapshot(
     let repo = load_head(workspace)?;
     let colocated = crate::workspace::is_colocated(workspace, repo.store())?;
     let (repo, git_head_reset) = if colocated {
-        import_git_head(workspace, settings, args.clone(), repo)?
+        import_git_head(workspace, args.clone(), repo)?
     } else {
         (repo, false)
     };
@@ -295,16 +293,19 @@ pub fn snapshot(
 /// Returns whether an existing HEAD target moved (jj prints a line then).
 fn import_git_head(
     workspace: &mut Workspace,
-    settings: &PyUserSettings,
     args: Option<String>,
     repo: Arc<ReadonlyRepo>,
 ) -> PyResult<(Arc<ReadonlyRepo>, bool)> {
     let workspace_name = workspace.workspace_name().to_owned();
     let workspace_root = workspace.workspace_root().to_path_buf();
     let git_err = |err: &dyn std::fmt::Display| crate::errors::JjError::new_err(err.to_string());
-    let mut tx = crate::repo::open_tx(&repo, &settings.0, &workspace_name, args);
-    pollster::block_on(jj_lib::git::import_head(tx.repo_mut(), &workspace_name, &workspace_root))
-        .map_err(|err| git_err(&err))?;
+    let mut tx = crate::repo::open_tx(&repo, &workspace_name, args);
+    pollster::block_on(jj_lib::git::import_head(
+        tx.repo_mut(),
+        &workspace_name,
+        &workspace_root,
+    ))
+    .map_err(|err| git_err(&err))?;
     if !tx.repo().has_changes() {
         return Ok((repo, false));
     }
@@ -313,7 +314,8 @@ fn import_git_head(
     let Some(head_id) = new_head.as_normal() else {
         // HEAD was deleted: record that, and keep `@` where it is.
         pollster::block_on(tx.repo_mut().rebase_descendants()).map_err(map_transaction_err)?;
-        let new_repo = pollster::block_on(tx.commit("import git head")).map_err(map_transaction_err)?;
+        let new_repo =
+            pollster::block_on(tx.commit("import git head")).map_err(map_transaction_err)?;
         return Ok((new_repo, false));
     };
     let head_commit =
@@ -363,7 +365,7 @@ fn snapshot_from(
         return Ok((repo, outcome));
     }
 
-    let mut tx = crate::repo::open_tx(&repo, &settings.0, &workspace_name, args);
+    let mut tx = crate::repo::open_tx(&repo, &workspace_name, args);
     tx.set_is_snapshot(true);
     outcome.wc_immutable = crate::rewrite::is_immutable(
         tx.repo(),
@@ -376,9 +378,7 @@ fn snapshot_from(
     let builder = if outcome.wc_immutable {
         mut_repo.new_commit(vec![old_commit.id().clone()], new_tree.clone())
     } else {
-        mut_repo
-            .rewrite_commit(&old_commit)
-            .set_tree(new_tree.clone())
+        pollster::block_on(mut_repo.rewrite_commit(&old_commit)).set_tree(new_tree.clone())
     };
     let new_commit = pollster::block_on(builder.write()).map_err(map_backend_err)?;
     mut_repo
@@ -447,16 +447,22 @@ pub fn recover_stale(
     let colocated = crate::workspace::is_colocated(workspace, head.store())?;
     let mut locked_ws = pollster::block_on(workspace.start_working_copy_mutation())
         .map_err(map_working_copy_err)?;
-    let freshness =
-        pollster::block_on(WorkingCopyFreshness::check_stale(locked_ws.locked_wc(), &desired, &head))
-            .map_err(crate::errors::map_py_err)?;
-    if matches!(freshness, WorkingCopyFreshness::Fresh | WorkingCopyFreshness::Updated(_)) {
+    let freshness = pollster::block_on(WorkingCopyFreshness::check_stale(
+        locked_ws.locked_wc(),
+        &desired,
+        &head,
+    ))
+    .map_err(crate::errors::map_py_err)?;
+    if matches!(
+        freshness,
+        WorkingCopyFreshness::Fresh | WorkingCopyFreshness::Updated(_)
+    ) {
         drop(locked_ws);
         return Ok((wrap_repo(workspace, head), None));
     }
     let mut head = head;
     if colocated {
-        let mut tx = crate::repo::open_tx(&head, &settings.0, &workspace_name, args);
+        let mut tx = crate::repo::open_tx(&head, &workspace_name, args);
         pollster::block_on(jj_lib::git::reset_head(
             tx.repo_mut(),
             &workspace_name,
@@ -479,7 +485,10 @@ pub fn recover_stale(
     }
     pollster::block_on(locked_ws.locked_wc().check_out(&desired)).map_err(map_checkout_err)?;
     pollster::block_on(locked_ws.finish(head.op_id().clone())).map_err(map_working_copy_err)?;
-    Ok((wrap_repo(workspace, head), Some(desired.id().clone().into())))
+    Ok((
+        wrap_repo(workspace, head),
+        Some(desired.id().clone().into()),
+    ))
 }
 
 /// `snapshot_workspace` in jj's `workspace remove`: snapshots a workspace
@@ -613,9 +622,10 @@ pub fn untrack_paths(
     }
     let new_tree = pollster::block_on(builder.write_tree()).map_err(map_backend_err)?;
 
-    let mut tx = crate::repo::open_tx(&repo, &settings.0, &workspace_name, None);
+    let mut tx = crate::repo::open_tx(&repo, &workspace_name, None);
     let mut_repo = tx.repo_mut();
-    let commit_builder = mut_repo.rewrite_commit(&old_commit).set_tree(new_tree);
+    let commit_builder =
+        pollster::block_on(mut_repo.rewrite_commit(&old_commit)).set_tree(new_tree);
     let new_commit = pollster::block_on(commit_builder.write()).map_err(map_backend_err)?;
     mut_repo
         .set_wc_commit(workspace_name.clone(), new_commit.id().clone())

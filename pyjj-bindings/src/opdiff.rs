@@ -207,8 +207,7 @@ pub fn operation_diff(
     let extensions = RevsetExtensions::new();
     let resolve = |repo: &ReadonlyRepo| -> PyResult<Arc<ResolvedRevsetExpression>> {
         let resolver = SymbolResolver::new(repo, extensions.symbol_resolvers());
-        user_expr
-            .resolve_user_expression(repo, &resolver)
+        pollster::block_on(user_expr.resolve_user_expression(repo, &resolver))
             // .1 is the other repos an `at_operation()` subexpression
             // pulls in; dropped, same as in `resolve_revset` above.
             .map(|resolved| resolved.into_inner().0)

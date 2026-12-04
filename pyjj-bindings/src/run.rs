@@ -491,7 +491,7 @@ pub fn run_rewrite(
             // exactly like jj's own counter does.
             (None, true) => {
                 if rewriter.parents_changed() {
-                    rewriter.reparent().write().await?;
+                    rewriter.reparent().await.write().await?;
                     reparented.set(reparented.get() + 1);
                 }
             }

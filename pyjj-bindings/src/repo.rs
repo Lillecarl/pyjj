@@ -104,12 +104,7 @@ impl PyReadonlyRepo {
     /// the settings the repo was loaded with, as in jj_lib.
     fn start_transaction(&self, settings: &PyUserSettings, args: Option<String>) -> PyTransaction {
         PyTransaction {
-            inner: RefCell::new(Some(open_tx(
-                &self.inner,
-                &settings.0,
-                &self.workspace_name,
-                args,
-            ))),
+            inner: RefCell::new(Some(open_tx(&self.inner, &self.workspace_name, args))),
             settings: settings.0.clone(),
             workspace_root: self.workspace_root.clone(),
             workspace_name: self.workspace_name.clone(),
@@ -484,9 +479,9 @@ impl PyReadonlyRepo {
     ) -> PyResult<usize> {
         py.detach(|| {
             let context = self.id_prefix_context(settings)?;
-            let index = context.populate(self.inner.as_ref()).map_err(map_py_err)?;
-            index
-                .shortest_commit_prefix_len(self.inner.as_ref(), &commit_id.0)
+            let index =
+                pollster::block_on(context.populate(self.inner.as_ref())).map_err(map_py_err)?;
+            pollster::block_on(index.shortest_commit_prefix_len(self.inner.as_ref(), &commit_id.0))
                 .map_err(map_index_err)
         })
     }
@@ -504,7 +499,8 @@ impl PyReadonlyRepo {
     ) -> PyResult<usize> {
         py.detach(|| {
             let context = self.id_prefix_context(settings)?;
-            let index = context.populate(self.inner.as_ref()).map_err(map_py_err)?;
+            let index =
+                pollster::block_on(context.populate(self.inner.as_ref())).map_err(map_py_err)?;
             pollster::block_on(index.shortest_change_prefix_len(self.inner.as_ref(), &change_id.0))
                 .map_err(map_index_err)
         })
@@ -646,12 +642,10 @@ pub struct PyTransaction {
 /// work, so the operation records when the work started.
 pub(crate) fn open_tx(
     repo: &Arc<ReadonlyRepo>,
-    settings: &jj_lib::settings::UserSettings,
     workspace_name: &jj_lib::ref_name::WorkspaceName,
     args: Option<String>,
 ) -> Transaction {
-    let mut_repo = MutableRepo::new(repo.clone(), repo.readonly_index(), repo.view());
-    let mut tx = Transaction::new(mut_repo, settings);
+    let mut tx = Transaction::new(repo);
     tx.set_workspace_name(workspace_name);
     if let Some(args) = args {
         tx.set_attribute("args".to_string(), args);
@@ -768,7 +762,7 @@ impl PyTransaction {
         predecessor: &PyCommit,
     ) -> PyResult<PyCommitBuilder> {
         PyCommitBuilder::bind(slf, |mut_repo| {
-            let builder = mut_repo.rewrite_commit(&predecessor.inner);
+            let builder = pollster::block_on(mut_repo.rewrite_commit(&predecessor.inner));
             Ok(builder.detach())
         })
     }

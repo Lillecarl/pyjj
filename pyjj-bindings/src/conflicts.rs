@@ -77,7 +77,7 @@ fn resolve_file_value(
     value: jj_lib::backend::MergedTreeValue,
     content: &[u8],
 ) -> PyResult<jj_lib::backend::MergedTreeValue> {
-    let Some(old_file_ids) = value.to_file_merge() else {
+    let Some(old_file_ids) = value.to_file_id_merge() else {
         return Err(JjError::new_err(format!(
             "`{}` is conflicted, but not as a plain file -- can't resolve from text",
             repo_path.as_internal_file_string()
@@ -163,7 +163,8 @@ pub fn resolve_conflict(
         .map_err(crate::errors::map_py_err)?;
     let new_tree = pollster::block_on(builder.write_tree()).map_err(map_backend_err)?;
 
-    let commit_builder = mut_repo.rewrite_commit(&commit.inner).set_tree(new_tree);
+    let commit_builder =
+        pollster::block_on(mut_repo.rewrite_commit(&commit.inner)).set_tree(new_tree);
     Ok(commit_builder.detach())
 }
 
@@ -182,7 +183,7 @@ pub fn resolve_conflicts(
         // Still rewrite: real jj rewrites the commit even when the merge
         // tool changed nothing (the committer-timestamp bump records the
         // attempt).
-        let builder = mut_repo.rewrite_commit(&commit.inner);
+        let builder = pollster::block_on(mut_repo.rewrite_commit(&commit.inner));
         return Ok(builder.detach());
     }
     let tree = commit.inner.tree();
@@ -199,7 +200,8 @@ pub fn resolve_conflicts(
             .map_err(crate::errors::map_py_err)?;
     }
     let new_tree = pollster::block_on(builder.write_tree()).map_err(map_backend_err)?;
-    let commit_builder = mut_repo.rewrite_commit(&commit.inner).set_tree(new_tree);
+    let commit_builder =
+        pollster::block_on(mut_repo.rewrite_commit(&commit.inner)).set_tree(new_tree);
     Ok(commit_builder.detach())
 }
 
@@ -287,7 +289,7 @@ pub fn pick_conflict_sides(
         )));
     }
     if paths.is_empty() {
-        let builder = mut_repo.rewrite_commit(&commit.inner);
+        let builder = pollster::block_on(mut_repo.rewrite_commit(&commit.inner));
         return Ok(builder.detach());
     }
     let tree = commit.inner.tree();
@@ -348,7 +350,8 @@ pub fn pick_conflict_sides(
             .map_err(crate::errors::map_py_err)?;
     }
     let new_tree = pollster::block_on(builder.write_tree()).map_err(map_backend_err)?;
-    let commit_builder = mut_repo.rewrite_commit(&commit.inner).set_tree(new_tree);
+    let commit_builder =
+        pollster::block_on(mut_repo.rewrite_commit(&commit.inner)).set_tree(new_tree);
     Ok(commit_builder.detach())
 }
 

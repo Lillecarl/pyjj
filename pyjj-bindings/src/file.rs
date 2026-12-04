@@ -109,7 +109,7 @@ pub fn file_kind(commit: &PyCommit, path: &str) -> PyResult<String> {
         Some(Some(TreeValue::Tree(_))) => "dir",
         Some(Some(TreeValue::GitSubmodule(_))) => "submodule",
         Some(None) => "absent",
-        None if value.to_file_merge().is_some() => "file-conflict",
+        None if value.to_file_id_merge().is_some() => "file-conflict",
         None => "other-conflict",
     };
     Ok(kind.to_string())

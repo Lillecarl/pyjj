@@ -28,7 +28,7 @@
     # against, not whatever `jj` happens to be on PATH. Deliberately left
     # unfollowed: jj builds with the rustPlatform of the nixpkgs *it*
     # pins, which is what its own CI tested that release with.
-    jj-vcs.url = "github:jj-vcs/jj/v0.47.1";
+    jj-vcs.url = "github:jj-vcs/jj/v0.48.0";
   };
 
   # This flake exists only to pin inputs and produce flake.lock for

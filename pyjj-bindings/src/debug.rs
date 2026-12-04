@@ -117,10 +117,10 @@ pub fn debug_revset(
     let repo_ref = repo.inner.as_ref();
     let extensions = RevsetExtensions::new();
     let symbol_resolver = SymbolResolver::new(repo_ref, extensions.symbol_resolvers());
-    let (mut expression, other_repos) = expression
-        .resolve_user_expression(repo_ref, &symbol_resolver)
-        .map_err(map_revset_eval_err)?
-        .into_inner();
+    let (mut expression, other_repos) =
+        pollster::block_on(expression.resolve_user_expression(repo_ref, &symbol_resolver))
+            .map_err(map_revset_eval_err)?
+            .into_inner();
     writeln!(out, "-- Resolved:\n{expression:#?}\n").unwrap();
     if !no_optimize {
         expression = revset::optimize(expression);

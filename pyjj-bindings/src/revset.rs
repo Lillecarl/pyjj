@@ -184,7 +184,7 @@ fn parse_user_revset(
         aliases_map: &aliases_map,
         local_variables: Default::default(),
         user_email: settings.0.user_email(),
-        current_time: jiff::Zoned::now(),
+        current_time: jiff::ZonedDateTime::now(),
         // `default_ignored_remote_name` in jj's cli_util.rs: a Git-backed
         // store hides `@git` from `remote_bookmarks()` and its kin.
         default_ignored_remote: jj_lib::git::get_git_backend(store)
@@ -215,8 +215,7 @@ fn resolve_user_revset<'a>(
     )?;
     let extensions = RevsetExtensions::new();
     let symbol_resolver = SymbolResolver::new(repo, extensions.symbol_resolvers());
-    expression
-        .resolve_user_expression(repo, &symbol_resolver)
+    pollster::block_on(expression.resolve_user_expression(repo, &symbol_resolver))
         .map_err(map_revset_eval_err)
 }
 
