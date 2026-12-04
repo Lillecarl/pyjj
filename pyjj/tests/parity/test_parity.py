@@ -1205,6 +1205,10 @@ def test_git_remote_add_and_set_url_flags(pair: RepoPair) -> None:
         pair.op(jj=["git", "remote", "set-url", "origin",
                     "--fetch", str(remote), "--push", str(remote)])
         pair.assert_parity()
+        # jj 0.48 requires at least one new URL.
+        assert pair.op(jj=["git", "remote", "set-url", "origin"],
+                       may_fail=True) == 2
+        pair.assert_parity()
         for key in ("remote.origin.url", "remote.origin.pushurl"):
             assert _git_config(pair.cli_repo, "--get", key) == \
                 _git_config(pair.py_repo, "--get", key), key

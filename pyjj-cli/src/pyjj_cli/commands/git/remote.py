@@ -73,6 +73,11 @@ def git_remote(args: argparse.Namespace) -> int:
             fetch = (getattr(args, "fetch", None)
                      or getattr(args, "url", None))
             push_url = getattr(args, "push", None)
+            if fetch is None and push_url is None:
+                # jj 0.48's clap group: at least one new URL is required.
+                print("error: the following required arguments were not provided:\n"
+                      "  <URL|--push <PUSH>|--fetch <FETCH>>", file=sys.stderr)
+                return 2
             try:
                 tx.git_set_remote_urls(args.name, url=fetch, push_url=push_url)
             except pyjj.JjError as e:
