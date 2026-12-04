@@ -1425,9 +1425,10 @@ def _export_git_refs(tx: pyjj.Transaction, ws: pyjj.Workspace) -> None:
     on the commit the bookmark used to point at.
 
     A non-colocated repo keeps its git refs inside `.jj`, and jj never
-    exports there, so neither does this.
+    exports there, so neither does this. Since jj 0.48
+    `--ignore-working-copy` and `--at-operation` skip the export too.
     """
-    if not (Path(ws.workspace_root) / ".git").exists():
+    if _IGNORE_WORKING_COPY or not (Path(ws.workspace_root) / ".git").exists():
         return
     # jj resets HEAD first, then exports. HEAD tracks `@`'s first parent,
     # so a command that only moves `@` still has to update it.

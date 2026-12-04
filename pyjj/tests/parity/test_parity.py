@@ -3460,6 +3460,15 @@ def test_ignore_working_copy_before_a_write(pair: RepoPair) -> None:
     pair.assert_parity()
 
 
+def test_ignore_working_copy_exports_no_git_refs(pair: RepoPair) -> None:
+    """Since jj 0.48 the flag also leaves git's refs and HEAD alone in a
+    colocated repo: `main@git` stays on 'one' while `main` moves."""
+    chain(pair)
+    pair.op(jj=["--ignore-working-copy", "bookmark", "set", "main",
+                "-r", rev("two")])
+    pair.assert_parity()
+
+
 def test_at_operation_reads_a_past_view(pair: RepoPair) -> None:
     """Op ids differ between the repos, so each side names its own."""
     chain(pair)
