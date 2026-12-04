@@ -14,7 +14,7 @@ SUBCLASSES = [
     b.RepoInitError,
     b.RepoLoadError,
     b.BackendError,
-    b.IndexError,
+    b.RepoIndexError,
     b.TransactionError,
     b.WorkspaceInitError,
     b.WorkspaceLoadError,
