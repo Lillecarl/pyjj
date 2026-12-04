@@ -81,12 +81,9 @@ def test_commit_id_length_is_not_validated_at_construction():
 
 
 @pytest.mark.parametrize("cls", [b.TreeId, b.FileId])
-def test_tree_and_file_id_are_unhashable(cls):
-    # TreeId/FileId define __eq__ but not __hash__, so (like plain Python
-    # objects with __eq__ only) they're unhashable.
-    obj = cls(TREE_HEX)
-    with pytest.raises(TypeError):
-        hash(obj)
+def test_tree_and_file_id_hash_by_value(cls):
+    assert hash(cls(TREE_HEX)) == hash(cls(TREE_HEX))
+    assert len({cls(TREE_HEX), cls(TREE_HEX)}) == 1
 
 
 @pytest.mark.parametrize("cls", [b.TreeId, b.FileId])
