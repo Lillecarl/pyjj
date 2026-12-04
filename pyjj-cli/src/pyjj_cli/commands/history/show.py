@@ -52,6 +52,11 @@ def show(args: argparse.Namespace) -> int:
                 remotes.setdefault(target.hex(), []).append(
                     (remote_bookmark.name, remote_bookmark.remote))
         tags = _tags_by_commit(repo)
+        remote_tags: dict[str, list[tuple[str, str]]] = {}
+        for remote_tag in repo.remote_tags():
+            for target in remote_tag.target_ids:
+                remote_tags.setdefault(target.hex(), []).append(
+                    (remote_tag.name, remote_tag.remote))
         # jj drives `show` from `templates.show`, whose default is
         # `builtin_log_detailed`. A template replaces the header block;
         # the diff below it still prints, as it does for jj.
@@ -85,7 +90,8 @@ def show(args: argparse.Namespace) -> int:
                 _detailed_lines(repo, settings, commit,
                                 locals_.get(commit.id.hex(), []),
                                 remotes.get(commit.id.hex(), []),
-                                tags.get(commit.id.hex(), [])),
+                                tags.get(commit.id.hex(), []),
+                                remote_tags.get(commit.id.hex(), [])),
                 "show commit", use_color(settings)))
             if getattr(args, "no_patch", False):
                 continue
@@ -94,7 +100,8 @@ def show(args: argparse.Namespace) -> int:
         return 0
 
 
-def _detailed_lines(repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings, commit: pyjj.Commit, names: Sequence[str], remote_names: Sequence[tuple[str, str]], tags: Sequence[str]):
+def _detailed_lines(repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings, commit: pyjj.Commit, names: Sequence[str], remote_names: Sequence[tuple[str, str]], tags: Sequence[str],
+                    remote_tags: Sequence[tuple[str, str]]):
     """jj's `builtin_log_detailed`: the block `show` prints above a diff.
 
     Every label sits under `show commit`, which is what jj labels the
@@ -113,9 +120,13 @@ def _detailed_lines(repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings, commit
                   (remote, "remote_bookmarks remote")]
                  for name, remote in remote_names]
         lines.append([("Bookmarks: ", "")] + separate(refs))
-    if tags:
-        lines.append([("Tags     : ", "")]
-                     + separate([[(tag, "tags name")] for tag in tags]))
+    if tags or remote_tags:
+        refs = [[(name, "local_tags name")] for name in tags]
+        refs += [[(name, "remote_tags name"),
+                  ("@", "remote_tags"),
+                  (remote, "remote_tags remote")]
+                 for name, remote in remote_tags]
+        lines.append([("Tags     : ", "")] + separate(refs))
     lines.append([("Author   : ", "")]
                  + _signature_spans(commit.author, "author"))
     lines.append([("Committer: ", "")]

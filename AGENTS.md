@@ -1943,7 +1943,11 @@ trio alike. The lists there name which methods get one.
   `pyjj-cli/src/pyjj_cli/formatter.py` (`cli/src/config/colors.toml`).
   Diff `cli/src/config/templates.toml` too: builtin templates are
   hand-ported, so a changed one (0.47: `(current)` in `workspace list`,
-  `(absent)` sides of a conflicted ref) only shows as a corpus failure.
+  `(absent)` sides of a conflicted ref; 0.48: `show`'s `Tags     :` line
+  lists `local_tags` then `remote_tags`) only shows as a corpus failure.
+  Diff `cli/src/commands/**` too (`git diff --stat vOLD vNEW --
+  cli/src/commands cli/src/cli_util.rs`): CLI-only behaviour changes
+  reach no binding and show only where a scenario exercises them.
   jj 0.46 moved
   `Merge::{added_ids, removed_ids, has_conflict}` to
   `{present_adds, present_removes, !is_resolved()}` (in `jj-core`),
