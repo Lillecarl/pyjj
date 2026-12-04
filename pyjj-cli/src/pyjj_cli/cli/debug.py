@@ -103,9 +103,6 @@ def add_parsers(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> Non
     c.add_argument("--no-optimize", action="store_true",
                    help="Do not rewrite expression to optimized form")
 
-    snapshot = debug.add_parser("snapshot", help=argparse.SUPPRESS)
-    snapshot.set_defaults(_handler=f"{_H}:debug_snapshot")
-
     c = add("stacked-table", "debug_stacked_table", "Show stats of stacked table")
     c.add_argument("dir", metavar="DIR", help="Path to table store directory")
     c.add_argument("-n", "--key-size", type=int, required=True,

@@ -16,7 +16,6 @@
     "debug object view",
     "debug reindex",
     "debug revset",
-    "debug snapshot",
     "debug stacked-table",
     "debug template",
     "debug tree",

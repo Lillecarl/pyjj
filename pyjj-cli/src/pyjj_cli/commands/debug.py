@@ -200,15 +200,6 @@ def debug_revset(args: argparse.Namespace) -> int:
 
 
 @command
-def debug_snapshot(args: argparse.Namespace) -> int:
-    print("Warning: `jj debug snapshot` is deprecated; use `jj util snapshot` "
-          "instead.", file=sys.stderr)
-    with read_repo(args):
-        pass
-    return 0
-
-
-@command
 def debug_stacked_table(args: argparse.Namespace) -> int:
     sys.stdout.write(pyjj_bindings.debug_stacked_table(args.dir, args.key_size))
     return 0
