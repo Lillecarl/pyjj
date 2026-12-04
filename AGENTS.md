@@ -19,7 +19,7 @@ filtering a shared monorepo tree — see "Reproducible builds" below.
   different kind of project — a Textual app, not a binding layer).
 
 Binding-surface coverage below (API coverage, async model, etc.) was written
-against `jj_lib` 0.47.1 and describes `jj_lib`'s own behavior, not anything
+against `jj_lib` 0.48.0 and describes `jj_lib`'s own behavior, not anything
 monorepo-specific — it stays accurate regardless of where this repo lives.
 When bumping the `jj-lib` crates.io version in `pyjj-bindings/Cargo.toml`,
 re-check this section against that release's actual behavior/changelog.
@@ -163,7 +163,7 @@ each with a checker that reads the result.
 
 ## jj CLI parity coverage
 
-Every command the pinned `jj` (0.47) offers has a scenario in
+Every command the pinned `jj` (0.48) offers has a scenario in
 `pyjj/tests/parity/test_parity.py`. A command pyjj-cli does not implement
 yet still has one, marked `UNIMPLEMENTED` (a **strict** xfail): the day
 the command lands, its scenario stops being an expected failure and the
@@ -1914,9 +1914,24 @@ trio alike. The lists there name which methods get one.
 ## Notes
 
 - `pyjj-bindings/Cargo.toml` pins `jj-lib` to a specific crates.io version
-  (currently `0.47.1`; skip `0.47.0`, whose Linux build is broken)
-  rather than a path dependency into a jj checkout.
-  Bumping it can require source changes on this side too. jj 0.47 split
+  (currently `0.48.0`) rather than a path dependency into a jj checkout.
+  Bumping it can require source changes on this side too. Read the
+  0.48.0 sources from `~/.cargo/registry/src/*/jj-*-0.48.0`, not a jj
+  checkout at some other revision.
+  jj 0.48 split out `jj-config`, `jj-working-copy`,
+  `jj-local-working-copy`, `jj-simple-stores` (all re-exported from
+  `jj_lib`) and: `MutableRepo::rewrite_commit`, `Store::root_commit`,
+  `CommitRewriter::reparent`, `resolve_user_expression`,
+  `IdPrefixContext::populate` and `IdPrefixIndex::shortest_commit_prefix_len`
+  are async; `Transaction::new(&repo)` reads operation metadata
+  (hostname, username, `debug.operation-timestamp`) from the settings the
+  repo was loaded with, so `open_tx` takes no settings;
+  `WorkingCopyFreshness` is in `jj_lib::workspace`, `StoreFactories` in
+  `jj_lib::store_factories`; `to_file_merge` is `to_file_id_merge` (and
+  ignores directory terms that cancel); jiff 1.0 renames `Zoned` to
+  `ZonedDateTime`. Pin `sapling-renderdag` and `jiff` to the versions in
+  jj's own `Cargo.lock` (`cargo update -p X --precise V`): graph bytes
+  depend on renderdag. jj 0.47 split
   `jj-lib` again (`jj-default-index`, `jj-dsl`, `jj-git-backend`,
   `jj-local-util`; `Commit` now lives in `jj-core`), and: `parent_tree`,
   `is_empty`, `is_discardable` and `rebase_to_dest_parent` take
@@ -1987,7 +2002,7 @@ trio alike. The lists there name which methods get one.
   binary, and pyjj-cli matches both.
 - `pyjj-bindings/Cargo.lock` and `pyjj`/`pyjj-cli`/`pyjjui`'s own
   `pyproject.toml`-declared dependencies are independent of each other.
-- `pyjj`/`pyjj-bindings` versions track the jj release (`0.47.1`);
+- `pyjj`/`pyjj-bindings` versions track the jj release (`0.48.0`);
   `pyjj-cli`/`pyjjui` version independently (`0.1.0`). A
   version-consistency audit that flags the split as drift is wrong.
 - If `pyjj-bindings`'s public API shape changes, update `pyjj/pyjj/__init__.py`
