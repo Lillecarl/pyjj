@@ -656,6 +656,9 @@ bookmark to `@git`; scratch and parity repos have no other remote, so
 they stay unconstrained). `--allow-nonff` is a hoisted global flag.
 Remote-driven finishes pass `fast_forward_only=False`: fetch, import,
 pull, track/untrack. pyjjui's own transactions are not covered.
+Since jj 0.48 `bookmark set`/`move` move backwards with a warning
+(`--allow-backwards` is a hidden no-op), so this check is the only
+refusal left.
 
 ### Path arguments
 

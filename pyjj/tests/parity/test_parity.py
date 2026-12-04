@@ -5896,7 +5896,7 @@ def test_bookmark_set_creates_what_is_missing(pair: RepoPair) -> None:
     pair.assert_parity()
 
 
-@pytest.mark.covers("bookmark set", "-B", "--allow-backwards")
+@pytest.mark.covers("bookmark set")
 def test_bookmark_set_moves_backwards(pair: RepoPair) -> None:
     """`main` sits on 'one'. Since jj 0.48 a move to 'base' goes ahead
     with a warning, and `--allow-backwards` is a hidden no-op."""
@@ -5943,7 +5943,7 @@ def test_bookmark_move_from_a_revision(pair: RepoPair, argv) -> None:
     pair.assert_parity()
 
 
-@pytest.mark.covers("bookmark move", "-B", "--allow-backwards")
+@pytest.mark.covers("bookmark move")
 def test_bookmark_move_goes_backwards(pair: RepoPair) -> None:
     chain(pair)
     pair.op(jj=["bookmark", "move", "main", "--to", rev("base")])
