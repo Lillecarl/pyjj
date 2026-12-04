@@ -3,7 +3,7 @@
 [package]
 name = "pyjj-bindings"
 description = "Python bindings for Jujutsu (jj) VCS via PyO3"
-version = "0.47.1"
+version = "0.48.0"
 edition = "2024"
 rust-version = "1.97.1"
 license = "Apache-2.0"
