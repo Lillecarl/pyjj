@@ -38,8 +38,15 @@ def file_annotate(args: argparse.Namespace) -> int:
         template = _resolve_template(settings, ws, args, "file_annotate")
         lines = commit.annotate(repo, _cli_paths(ws, [args.path])[0])
         commits: dict[str, pyjj.Commit] = {}
+        last_key = None
+        hunk_count = 0
         for number, ann in enumerate(lines, start=1):
             key = ann.commit_id.hex()
+            # jj's `render_file_annotation`: a hunk is a run of lines
+            # from one commit.
+            first_line_in_hunk = key != last_key
+            hunk_count += first_line_in_hunk
+            last_key = key
             line = ann.line.removesuffix(b"\n")
             origin = commits.get(key)
             if origin is None:
@@ -50,6 +57,8 @@ def file_annotate(args: argparse.Namespace) -> int:
                 # line's -- the same names every other listing offers.
                 context = _commit_context(repo, settings, origin, [])
                 context["line_number"] = number
+                context["first_line_in_hunk"] = first_line_in_hunk
+                context["hunk_index"] = hunk_count - 1
                 context["content"] = line.decode("utf-8", "surrogateescape")
                 print(template.render(context))
                 continue

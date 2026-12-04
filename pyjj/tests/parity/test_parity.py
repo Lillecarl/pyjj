@@ -4852,6 +4852,23 @@ def test_file_annotate_renders_a_jinja_template(pair: RepoPair) -> None:
     assert cli == py
 
 
+@pytest.mark.covers("file annotate", "-T")
+def test_file_annotate_template_sees_hunks(pair: RepoPair) -> None:
+    """jj 0.48's `hunk_index`: a hunk is a run of lines from one commit."""
+    chain(pair)
+    before = pair.read_wc_file("cli", "one.txt")
+    pair.op(files={"one.txt": before + b"added\nalso added\n"}, jj=["status"])
+    cli, py = pair.outputs_asymmetric(
+        ["file", "annotate", "-T",
+         'hunk_index ++ " " ++ if(first_line_in_hunk, "first", "rest") ++ "\n"',
+         "one.txt"],
+        ["file", "annotate", "-T",
+         "{{ hunk_index }} {{ 'first' if first_line_in_hunk else 'rest' }}",
+         "one.txt"],
+    )
+    assert cli == py
+
+
 @pytest.mark.covers("workspace list", "--template", "-T")
 def test_workspace_list_renders_a_jinja_template(pair: RepoPair) -> None:
     chain(pair)
