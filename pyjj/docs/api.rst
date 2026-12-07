@@ -110,6 +110,40 @@ Changing
 .. autoclass:: Absorbed
    :members:
 
+Async
+-----
+
+.. automodule:: pyjj.aio
+   :no-members:
+
+.. currentmodule:: pyjj
+
+.. autofunction:: open_async
+
+.. autoclass:: AsyncRepo
+   :members:
+   :undoc-members:
+   :special-members: __getitem__
+
+.. autoclass:: AsyncTransaction
+   :members:
+   :undoc-members:
+   :special-members: __getitem__
+
+.. autoclass:: AsyncCommit
+   :members:
+   :undoc-members:
+
+.. autoclass:: AsyncRevset
+   :members:
+   :undoc-members:
+   :special-members: __aiter__
+
+.. autoclass:: AsyncTree
+   :members:
+   :undoc-members:
+   :special-members: __getitem__
+
 Errors
 ------
 

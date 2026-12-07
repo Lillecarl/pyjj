@@ -84,8 +84,8 @@ layer a type belongs to.
 Done so far: `pyjj` and `pyjj.raw` as above, `pyjj.hunk`, and
 `pyjj.session` spelled out at every call site. The graph modules keep
 their names (`graph_dot`, `graph_layout`), and `pyjj.session` stays
-public until the new layer has parity. `open_async` is on
-`pyjj.session` only, until the async shape is decided.
+public until the new layer has parity. `pyjj.open_async` and the
+async classes live in `pyjj.aio` and are exported from `pyjj`.
 
 Two layers, and moving between them
 -----------------------------------
@@ -243,11 +243,36 @@ created it.
 Properties that do IO stay properties on the sync `Commit`:
 `Commit.parents`, `Commit.parent`, `Commit.is_empty`,
 `Commit.short_id` and `Commit.short_change_id` read the commit store
-or the index, and a property cannot be awaited. The facade's
-``AsyncCommit`` has awaitable methods for those instead
-(``await commit.parent()``). Field reads (`Commit.id`,
+or the index. On `AsyncCommit` they stay properties whose value is
+awaited: ``await commit.parent``. Field reads (`Commit.id`,
 `Commit.description`, `Commit.author`) are free and stay attributes on
 both.
+
+**Built: awaitable properties, not methods.** The plan was
+``await commit.parent()``. A property keeps the sync spelling, so
+porting a script is adding ``await``. Its value refuses a truth test,
+so ``if commit.is_empty:`` without ``await`` raises `TypeError`; as a
+method, the bound method is always true and the mistake passes
+silently. Methods stay coroutines, so they still work with
+``create_task`` and ``start_soon``.
+
+`AsyncRevset` refuses ``if``, ``for`` and ``in`` for the same reason,
+and has `AsyncRevset.exists`, ``async for`` and `AsyncRevset.contains`.
+Assigning a bookmark cannot be awaited, so the block has
+`AsyncTransaction.set_bookmark` where `Transaction` has
+``tx.bookmarks[name] = rev``.
+
+Refs, graph rows and `Absorbed` are generic over the commit they
+carry, so a value an `AsyncRepo` hands out holds `AsyncCommit`, never a
+`Commit` whose properties would block.
+
+The binding transaction may be freed only on its own thread, and
+commits a block returned outlive that thread. A `Transaction` therefore
+drops its binding transaction when the block ends, and a write outside
+a block (`AsyncRepo.fetch`, `AsyncRepo.undo`) runs on a short-lived
+thread of its own, which cuts its frames from an error before the error
+reaches the event loop. `AsyncTransaction.run` is the way down: a
+function gets the sync `Transaction` on the block's thread.
 
 The alternatives were ``_async`` siblings on every method, as the
 bindings and `pyjj.session` have, which puts both colours on one
@@ -272,9 +297,7 @@ in the same change as the switch rather than twice.
 Not covered yet
 ---------------
 
-Before `pyjj.session` can go, `pyjj` needs the async facade (see
-Async). The rest of
-what `pyjj.session` had is here: `Transaction.absorb`, ``hunks=`` on
+`pyjj` now has everything `pyjj.session` had: `Transaction.absorb`, ``hunks=`` on
 `Transaction.squash` and `Transaction.split`,
 ``restore_descendants=`` on `Transaction.abandon`, and
 `Revset.graph` for `jj log`'s rows. pyjjui uses `pyjj.session` too.

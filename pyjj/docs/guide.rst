@@ -51,6 +51,26 @@ afterwards: no operation was written.
 .. literalinclude:: examples/failed_block.out
    :language: text
 
+From a coroutine
+----------------
+
+`pyjj.open_async` gives an `AsyncRepo`, with the same names awaited.
+Methods are coroutines, and the properties that read the repository
+are awaited too: ``await commit.parent``. jj's work runs in worker threads,
+so the event loop keeps running, and reads can run side by side. A
+transaction runs on a thread of its own, from its snapshot to its
+commit.
+
+.. literalinclude:: examples/async_stack.py
+   :language: python
+   :lines: 2-
+
+.. literalinclude:: examples/async_stack.out
+   :language: text
+
+An awaitable property refuses ``if`` without ``await``, so
+``if commit.is_empty:`` raises `TypeError` instead of always passing.
+
 A workflow: land
 ----------------
 

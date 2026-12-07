@@ -1,0 +1,7 @@
+wire them up (on add lexer)
+add lexer (on add parser)
+add parser (on Initial commit)
+wire them up ['README.md', 'src/main.py']
+add lexer ['src/lexer.py']
+add parser ['src/parser.py']
+retitle the tip -> wire the parser to the lexer
