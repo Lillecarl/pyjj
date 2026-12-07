@@ -84,6 +84,7 @@ from .revset import quote as quote
 from .revset import symbol as symbol
 from .session import ConflictError as ConflictError
 from .session import PyjjError as PyjjError
+from .session import RevisionError as RevisionError
 
 __all__ = [
     "Absorbed", "BackendError", "Bookmark", "Bookmarks", "ChangeId", "ChangeKind",
@@ -93,7 +94,8 @@ __all__ = [
     "GraphRow", "HookPoint", "HookRefusal", "Hunk", "HunkKind", "Identity", "IdentityContext",
     "JjError", "MutableBookmarks", "MutableTags", "NonFastForwardError", "Operation",
     "PushContext", "PushUpdate", "PyjjError", "RemoteBookmark", "RemoteBookmarks", "Repo",
-    "RepoIndexError", "RepoInitError", "RepoLoadError", "Revset", "RevsetEvalError",
+    "RepoIndexError", "RepoInitError", "RepoLoadError", "RevisionError", "Revset",
+    "RevsetEvalError",
     "RevsetParseError", "Signature", "Tag", "Tags", "Transaction", "TransactionError", "Tree",
     "Workflow", "WorkingCopyError", "WorkspaceAddedContext", "WorkspaceInitError",
     "WorkspaceLoadError", "WriteContext", "after_write", "before_write", "bookmark",

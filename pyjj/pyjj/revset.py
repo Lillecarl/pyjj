@@ -18,6 +18,8 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import TYPE_CHECKING, Protocol
 
+from .session import RevisionError
+
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
@@ -165,11 +167,11 @@ class Revset:
         return commit in self._evaluate()
 
     def one(self) -> Commit:
-        """The single commit this names. Raises `LookupError` on none or
-        several, naming the count."""
+        """The single commit this names. Raises `RevisionError` on none
+        or several, naming the count."""
         found = self._evaluate()
         if len(found) != 1:
-            raise LookupError(
+            raise RevisionError(
                 f"revset {self._expression!r} names {len(found)} commits, not 1")
         return found[0]
 

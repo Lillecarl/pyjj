@@ -104,6 +104,14 @@ class PyjjError(Exception):
     """
 
 
+class RevisionError(PyjjError, LookupError):
+    """Something that has to name exactly one commit names none or
+    several: a revision argument, `Revset.one`, `Commit.parent`, the
+    target of a conflicted bookmark. A `LookupError`, so ``except
+    LookupError`` catches it beside `KeyError`.
+    """
+
+
 class ConflictError(PyjjError):
     """A block introduced conflicts and was discarded.
 

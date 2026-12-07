@@ -307,6 +307,15 @@ unknown symbol as an error rather than an empty set, and its message
 is the only way to tell that case from an ambiguous prefix, so `get`
 reads the message.
 
+**"Not exactly one commit" is one error.** `Repo[...]`, `Repo.get`
+with several, a verb's revision argument, `Revset.one`,
+`Commit.parent` and a conflicted ref's `target` all raise
+`RevisionError`, a `PyjjError` that is also a `LookupError`. jj's own
+"doesn't exist" for an unknown symbol becomes one too where one commit
+is needed, chained to jj's error so its wording survives. A revset
+that does not parse, or an ambiguous id prefix, stays jj's error: those
+are mistakes in the expression, not a count.
+
 **`Repo.fetch` is its own operation, not a transaction verb.** `jj git
 fetch` is one, and a fetch may move or rewrite what a remote holds, so
 the conflict and fast-forward refusals that guard a block do not apply

@@ -190,14 +190,10 @@ class Repo:
     def __getitem__(self, revision: RevsetLike) -> Commit:
         """The one commit `revision` names: `repo["@-"]`, `repo["main"]`.
 
-        jj's own error, with its hints, when it names none or several.
+        Raises `RevisionError` when it names none or several.
         """
         text = _text(revision)
-        try:
-            return self._commit(self.raw.resolve_single(self.settings, text))
-        except _bindings.JjError as e:
-            e.add_note(f"revision {text!r}")
-            raise
+        return _single(text, _unknown_is_lookup(self._evaluate, text))
 
     def get(self, revision: RevsetLike) -> Commit | None:
         """The one commit `revision` names, or `None` when it names
@@ -211,10 +207,7 @@ class Repo:
             if "doesn't exist" in str(e):
                 return None
             raise
-        if len(found) > 1:
-            raise _session.PyjjError(
-                f"revision {_text(revision)!r} names {len(found)} commits, not 1")
-        return found[0] if found else None
+        return _single(_text(revision), found) if found else None
 
     @property
     def working_copy(self) -> Commit:
@@ -416,11 +409,7 @@ class Transaction:
         if isinstance(revision, Commit):
             return self._follow(revision)
         text = _text(revision)
-        ids = self._revset_ids(text)
-        if len(ids) != 1:
-            raise _session.PyjjError(
-                f"revision {text!r} names {len(ids)} commits; this needs exactly one")
-        return self._commit(self._raw_repo.get_commit(ids[0]))
+        return _single(text, _unknown_is_lookup(self._evaluate, text))
 
     def _resolve_all(self, revisions: RevsetLike) -> list[Commit]:
         if isinstance(revisions, Commit):
@@ -436,7 +425,7 @@ class Transaction:
         current = self._revset_ids(f"change_id({commit.change_id}) & visible()")
         if len(current) != 1:
             state = "was abandoned" if not current else "became divergent"
-            raise _session.PyjjError(
+            raise _session.RevisionError(
                 f"{commit} was rewritten in this block and its change {state}; "
                 "name the revision again")
         return self._commit(self._raw_repo.get_commit(current[0]))
@@ -830,6 +819,27 @@ class RemoteBookmarks(Mapping[tuple[str, str], RemoteBookmark]):
 
     def __repr__(self) -> str:
         return f"RemoteBookmarks({[f'{n}@{r}' for n, r in self]!r})"
+
+
+def _single(text: str, found: list[Commit]) -> Commit:
+    if len(found) != 1:
+        raise _session.RevisionError(
+            f"revision {text!r} names {len(found)} commits; this needs exactly one")
+    return found[0]
+
+
+def _unknown_is_lookup(evaluate: Callable[[str], list[Commit]], text: str) -> list[Commit]:
+    """`evaluate(text)`, with jj's unknown-symbol error as a
+    `RevisionError`: where one commit is needed, naming none is the
+    same mistake however jj spells it."""
+    try:
+        return evaluate(text)
+    except _bindings.RevsetEvalError as e:
+        # jj's message is the only way to tell an unknown symbol from an
+        # ambiguous prefix, which stays jj's error.
+        if "doesn't exist" not in str(e):
+            raise
+        raise _session.RevisionError(str(e)) from e
 
 
 def _exactly_one(names: str, **given: RevsetLike | None) -> tuple[str, RevsetLike]:

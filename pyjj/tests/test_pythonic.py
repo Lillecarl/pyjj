@@ -54,8 +54,27 @@ def test_change_id_round_trips_through_the_binding(repo) -> None:
 # ---- reading --------------------------------------------------------------
 
 def test_one_names_the_count(repo) -> None:
-    with pytest.raises(LookupError, match="names 3 commits"):
+    with pytest.raises(pyjj.RevisionError, match="names 3 commits"):
         repo.revs("main..@-").one()
+
+
+@pytest.mark.parametrize("ask", [
+    lambda repo: repo["main..@-"],
+    lambda repo: repo["nosuch"],
+    lambda repo: repo.revs("none()").one(),
+    lambda repo: repo.get("main..@-"),
+    lambda repo: repo["root()"].parent,
+])
+def test_not_exactly_one_commit_is_one_error(repo, ask) -> None:
+    with pytest.raises(pyjj.RevisionError) as raised:
+        ask(repo)
+    assert isinstance(raised.value, LookupError)
+
+
+def test_a_verb_names_the_count_with_the_same_error(repo) -> None:
+    with (pytest.raises(pyjj.RevisionError, match="names 3 commits"),
+          repo.transaction("t") as tx):
+        tx.describe("main..@-", "x")
 
 
 def test_commits_are_values(repo) -> None:

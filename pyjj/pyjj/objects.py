@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Final, Protocol
 import pyjj_bindings as _bindings
 
 from . import hunk as _hunk
+from .session import RevisionError
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -355,10 +356,10 @@ class Commit:
 
     @property
     def parent(self) -> Commit:
-        """The only parent. Raises `ValueError` on a merge or the root."""
+        """The only parent. Raises `RevisionError` on a merge or the root."""
         parents = self._raw.parent_ids
         if len(parents) != 1:
-            raise ValueError(f"{self} has {len(parents)} parents, not 1")
+            raise RevisionError(f"{self} has {len(parents)} parents, not 1")
         return self._view._commit(self._view._raw_repo.get_commit(parents[0]))
 
     @property
@@ -443,10 +444,10 @@ class _Ref:
 
     @property
     def target(self) -> Commit:
-        """Where the name points. Raises `ValueError` when it is
+        """Where the name points. Raises `RevisionError` when it is
         conflicted."""
         if self.is_conflicted or len(self.targets) != 1:
-            raise ValueError(f"{self} is conflicted: {len(self.targets)} targets")
+            raise RevisionError(f"{self} is conflicted: {len(self.targets)} targets")
         return self.targets[0]
 
 
