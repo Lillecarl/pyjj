@@ -543,7 +543,6 @@ class Transaction:
         clearing a description is the explicit ``describe(rev, "")``."""
         return self._done(self._atomic.describe(self._resolve(revision).raw, message=message))[0]
 
-    def new(self, parents: RevsetLike = "@", message: str | None = None, *,
     @property
     def working_copy(self) -> Commit:
         """`@` as of now."""
@@ -559,11 +558,31 @@ class Transaction:
         self.raw.rebase_descendants()
         return self._follow(target)
 
+    def new(self, parents: RevsetLike | None = None, message: str | None = None, *,
+            after: RevsetLike | None = None, before: RevsetLike | None = None,
             edit: bool = True) -> Commit:
-        """`jj new PARENTS`: a commit on top of `parents`, made `@`
-        unless `edit=False` (`--no-edit`)."""
-        on = [c.raw for c in self._resolve_all(parents)]
-        return self._done(self._atomic.new(on, message=message, edit=edit))[0]
+        """`jj new PARENTS`: a commit on top of `parents` (default `@`),
+        made `@` unless `edit=False` (`--no-edit`).
+
+        `after` (`-A`) or `before` (`-B`) instead inserts it into the
+        graph: what followed the insertion point is rebased onto it.
+        """
+        where = _placement(parents=parents, after=after, before=before)
+        if where is None or where[0] == "parents":
+            on = [c.raw for c in self._resolve_all(parents if parents is not None else "@")]
+            return self._done(self._atomic.new(on, message=message, edit=edit))[0]
+        base = self._insertion_parents(where)
+        created = self._done(self._atomic.new(base, message=message, edit=False))
+        (inserted,) = self.rebase(revisions=created, **{where[0]: where[1]})
+        return self.edit(inserted) if edit else inserted
+
+    def _insertion_parents(self, where: tuple[str, RevsetLike]) -> list[_bindings.Commit]:
+        """Where a new commit starts before `rebase` splices it in: on
+        the `after` anchors, or on the parents of the `before` anchors."""
+        anchors = self._resolve_all(where[1])
+        if where[0] == "after":
+            return [c.raw for c in anchors]
+        return [p.raw for c in anchors for p in c.parents]
 
     def commit(self, message: str) -> Commit:
         """`jj commit -m MESSAGE`: describe `@`, start a new `@` on it.
@@ -763,14 +782,39 @@ class Transaction:
             from_revision=None if from_ is None else self._resolve(from_).raw)
         return self._done(written)[0]
 
-    def duplicate(self, revisions: RevsetLike) -> list[Commit]:
-        """`jj duplicate REVISIONS`, each onto its own parents."""
-        return self._done(self._atomic.duplicate([c.raw for c in self._resolve_all(revisions)]))
+    def duplicate(self, revisions: RevsetLike, *, onto: RevsetLike | None = None,
+                  after: RevsetLike | None = None,
+                  before: RevsetLike | None = None) -> list[Commit]:
+        """`jj duplicate REVISIONS`: each onto its own parents, or
+        placed with one of `onto` (`-o`), `after` (`-A`) or `before`
+        (`-B`). Edges among the duplicated commits are kept."""
+        where = _placement(onto=onto, after=after, before=before)
+        copies = self._done(self._atomic.duplicate([c.raw for c in self._resolve_all(revisions)]))
+        if where is None:
+            return copies
+        return self.rebase(revisions=copies, **{where[0]: where[1]})
 
-    def revert(self, revisions: RevsetLike, *, onto: RevsetLike = "@") -> list[Commit]:
-        """`jj revert -r REVISIONS -o ONTO`: the reverse of each, chained."""
-        return self._done(self._atomic.revert(
-            [c.raw for c in self._resolve_all(revisions)], destination=self._resolve(onto).raw))
+    def revert(self, revisions: RevsetLike, *, onto: RevsetLike | None = None,
+               after: RevsetLike | None = None,
+               before: RevsetLike | None = None) -> list[Commit]:
+        """`jj revert -r REVISIONS`: the reverse of each, chained on
+        `onto` (default `@`), or inserted with `after` (`-A`) or
+        `before` (`-B`)."""
+        where = _placement(onto=onto, after=after, before=before)
+        if where is None or where[0] == "onto":
+            destination = self._resolve(onto if onto is not None else "@").raw
+        else:
+            base = self._insertion_parents(where)
+            if len(base) != 1:
+                raise _session.RevisionError(
+                    f"revert {where[0]}=: the insertion point has {len(base)} "
+                    "parents; the chain needs exactly one to start from")
+            destination = base[0]
+        reverts = self._done(self._atomic.revert(
+            [c.raw for c in self._resolve_all(revisions)], destination=destination))
+        if where is None or where[0] == "onto":
+            return reverts
+        return self.rebase(revisions=reverts, **{where[0]: where[1]})
 
     def resolve(self, revision: RevsetLike = "@",
                 contents: Mapping[str, str | bytes] | None = None, *,
@@ -956,6 +1000,15 @@ def _unknown_is_lookup(evaluate: Callable[[str], list[Commit]], text: str) -> li
         if "doesn't exist" not in str(e):
             raise
         raise _session.RevisionError(str(e)) from e
+
+
+def _placement(**given: RevsetLike | None) -> tuple[str, RevsetLike] | None:
+    """The one placement named among `given`, or `None` for none."""
+    present = [(k, v) for k, v in given.items() if v is not None]
+    if len(present) > 1:
+        raise _session.PyjjError(
+            f"pass at most one of {', '.join(given)}; got {', '.join(k for k, _ in present)}")
+    return present[0] if present else None
 
 
 def _exactly_one(names: str, **given: RevsetLike | None) -> tuple[str, RevsetLike]:

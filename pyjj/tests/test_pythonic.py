@@ -574,6 +574,8 @@ def test_a_merge_made_in_a_block_reads_after_it(repo) -> None:
         with pytest.raises(pyjj.PyjjError, match="read it after the block"):
             merge.diff()
     assert [c.path for c in merge.diff()] == []
+
+
 # ---- the rest of jj's verbs --------------------------------------------------
 
 def test_rebase_source_returns_the_whole_subtree(repo) -> None:
@@ -590,6 +592,35 @@ def test_edit_moves_the_working_copy_and_checks_it_out(repo) -> None:
     # The old `@` was empty and undescribed, so jj abandons it.
     assert repo.revs("subject('wire them up')+").count() == 0
     assert not (repo.root / "src/lexer.py").exists()
+
+
+@pytest.mark.parametrize("where", [{"after": "subject('add parser')"},
+                                   {"before": "subject('add lexer')"}])
+def test_new_inserts_and_rebases_what_followed(repo, where) -> None:
+    with repo.transaction("t") as tx:
+        tx.new(message="between", edit=False, **where)
+    assert subjects(repo.revs("main..@-")) == [
+        "wire them up", "add lexer", "between", "add parser"]
+
+
+def test_new_takes_one_placement(repo) -> None:
+    with (pytest.raises(pyjj.PyjjError, match="at most one of parents, after, before"),
+          repo.transaction("t") as tx):
+        tx.new("@", after="@-")
+
+
+def test_duplicate_onto_places_the_copies(repo) -> None:
+    with repo.transaction("t") as tx:
+        (copy,) = tx.duplicate("subject('add lexer')", onto="main")
+    assert copy.parent.id == repo["main"].id
+    assert copy.subject == "add lexer"
+
+
+def test_revert_after_inserts_the_reversal(repo) -> None:
+    with repo.transaction("t") as tx:
+        tx.revert("subject('add lexer')", after="subject('wire them up')")
+    assert repo["@-"].subject.startswith('Revert "add lexer"')
+    assert "src/lexer.py" not in repo["@"].tree
 
 
 def test_undo_and_redo_step_through_the_operation_log(repo) -> None:
