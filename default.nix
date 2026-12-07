@@ -78,6 +78,24 @@ let
     inherit pyjj pyjj-cli pyjjui jj;
   };
 
+  # The Python API documentation, HTML. Autodoc imports pyjj, so the
+  # build needs the real package. The examples it includes run in the
+  # test suite (pyjj/tests/test_docs_examples.py), not here.
+  docs =
+    pkgs.runCommand "pyjj-docs"
+      {
+        nativeBuildInputs = [
+          (pkgs.python3.withPackages (ps: [
+            pyjj
+            ps.sphinx
+            ps.furo
+          ]))
+        ];
+      }
+      ''
+        sphinx-build --fail-on-warning --keep-going --builder html ${./pyjj/docs} "$out"
+      '';
+
   # Human-workable impure test runner for `PYTEST_ARGS="..." nix run --file . tests`
   # (and `PYTEST_ARGS="..." nix run --impure --file . tests`). Unlike
   # `checks.pyjj-conformance` (store-built, runs at build time in a sandbox),
@@ -244,6 +262,7 @@ in
     shells
     jj
     checks
+    docs
     tests
     ;
   inherit

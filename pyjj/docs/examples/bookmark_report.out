@@ -1,0 +1,25 @@
+{
+  "alpha": {
+    "commit": "f6da50c2802b",
+    "subject": "alpha: add alpha",
+    "files": [
+      "alpha.txt",
+      "base.txt"
+    ]
+  },
+  "beta": {
+    "commit": "dc58faaeaebf",
+    "subject": "beta: add beta",
+    "files": [
+      "base.txt",
+      "beta.txt"
+    ]
+  },
+  "main": {
+    "commit": "47a8ec1aec73",
+    "subject": "main moves on",
+    "files": [
+      "base.txt"
+    ]
+  }
+}

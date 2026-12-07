@@ -1,0 +1,5 @@
+fold the lexer into the parser
+wire them up ['src/lexer.py', 'src/main.py', 'src/parser.py']
+add parser and lexer ['src/lexer.py', 'src/parser.py']
+Initial commit []
+add parser and lexer

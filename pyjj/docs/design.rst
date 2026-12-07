@@ -1,0 +1,273 @@
+Design
+======
+
+This page records the decisions behind `pyjj.next`, the alternatives
+each one was weighed against, and the evidence for the choice. The
+evidence is real scripts written against the existing layer and
+ported to this one. They are croshome's ``land`` workflow (plain mode)
+and two agent CTF scripts from ``pyjj-cli/challenges``: ``flip``,
+solution and checker, and ``report``. The ports are in the
+:doc:`guide`, and they run in the test suite.
+
+Where we start
+--------------
+
+pyjj already has a high-level layer, `pyjj.open` with `pyjj.Repo` and
+`pyjj.Atomic` (``pyjj/session.py``). It covers writing well. A block
+is one operation, policy is enforced, and failures discard. Reading is
+where it stops: every read returns a binding object, so a script
+works with the bindings the moment it asks a question. In the ports,
+that showed as:
+
+- ``repo._repo.get_commit(commit.parent_ids[0])`` to walk to a parent
+  (c_flip). The private attribute is the only way there.
+- ``repo.revset(...)[0].id`` and ``root.parent_ids != [on_trunk]`` to
+  compare commits through their binding ids (land).
+- A hand-written ``_quote`` to put a bookmark name into a revset, and a
+  ``_short`` to print a commit (land).
+- ``block.transaction.revset(repo.settings, ...)``, which returns bare
+  ids, to ask the block a question after it changed something (land,
+  lines 197-198).
+- ``mark.target_ids[0]`` and a ``callable(description)`` guard to read
+  bookmarks (c_report).
+
+**Decision: evolve, do not replace.** `pyjj.next` wraps
+`pyjj.session` for everything with policy in it: the snapshot, the
+immutability and conflict refusals, the fast-forward check, the
+extension hooks, the git export and the checkout after a block. That
+code holds most of the bugs the suite has found, and a second copy
+would have to find them again. What `pyjj.next` adds is the reading
+side and the argument handling. If the design is accepted,
+`pyjj.Repo` becomes `pyjj.next.Repo`, and the policy code stays where
+it is, underneath.
+
+The alternatives were to change `pyjj.Repo` in place, or to write a new
+implementation. Changing it in place alters the return type of every
+read, and the scripts that use it today would keep running against
+objects with a different shape. A new implementation duplicates the
+policy.
+
+Namespace
+---------
+
+**Open: this one needs a decision.** `pyjj` re-exports every binding
+class, so `pyjj.Commit` is the binding `Commit`. pyjj-cli and pyjjui use
+those names about 750 times (`pyjj.UserSettings` 149, `pyjj.ReadonlyRepo`
+128, `pyjj.Commit` 103). A Pythonic `Commit` cannot also be
+`pyjj.Commit` without moving them.
+
+A. **`pyjj` becomes the Pythonic layer; the bindings move to
+   `pyjj.raw`** (an alias of `pyjj_bindings`). The default path is the
+   short one: ``import pyjj; repo = pyjj.open()``. The cost is a
+   mechanical rewrite of pyjj-cli and pyjjui, and of croshome's
+   ``land.py``, in one change.
+B. **The Pythonic layer stays in a subpackage** (`pyjj.next` renamed
+   to something permanent). Nothing breaks. But the default path gets
+   the longer name, and `pyjj.Commit` and the subpackage's `Commit`
+   are different types with the same name.
+C. **Different names in one namespace** (`pyjj.Change` beside
+   `pyjj.Commit`). Rejected: the names would say nothing about which
+   layer a type belongs to.
+
+Recommended: A. The library's purpose is scripts that do not suck, and
+the first line of each one should be the short one. The rewrite is one
+mechanical change, and the type checker finds every miss.
+
+Two layers, and moving between them
+-----------------------------------
+
+Every wrapper has ``.raw``, the binding object it wraps. That is the one
+down-cast, and it is the same word everywhere. `Repo` also gives
+`workspace` and `settings`, because a binding call often needs all
+three. The up-cast is `Repo.wrap`, which accepts a binding `Commit`,
+`CommitId` or `Operation`, and `Repo.from_raw`, which builds a
+repository from a loaded `Workspace`.
+
+Considered and rejected:
+
+- Delegating unknown attributes to the raw object with
+  ``__getattr__``. It makes the two layers look like one. A call
+  then returns a binding object with no sign that it did, and the type
+  checker cannot follow it.
+- A ``from_raw`` class method on each type. A binding `Commit` cannot
+  answer ``parents`` or ``is_empty`` alone: it needs the repository it
+  came from. So the up-cast belongs on the repository, which supplies
+  that context.
+
+Today's layer has three different down-casts (``Repo.workspace``,
+``Repo.settings``, ``Atomic.transaction``) and no public route to the
+`ReadonlyRepo`. One word for all of them is the change.
+
+What a `Commit` is
+------------------
+
+**A snapshot: one commit id, and a value.** Two `Commit` objects with
+the same id are equal and hash the same. Commits go in sets and serve as
+dict keys. `str(commit)` is jj's one-line form. Rewriting makes a
+new commit, as it does in jj: `describe` returns a new `Commit` with
+the same change id and a new commit id.
+
+The alternative was a handle on the *change*, which re-resolves on
+every read. It reads well in a transaction. Everywhere else it means a
+commit printed on one line can show different content on the next,
+and a set of commits can change size by itself. jj itself
+identifies commits by commit id in everything it prints.
+
+The cost of the snapshot shows inside a transaction. A verb replaces
+commits that the script still holds. Passing a stale commit back to
+`describe` would rewrite the old version, and the change would become
+divergent. This is the bug the current layer's notes record. So
+**transaction verbs follow a `Commit` to its change's current
+version** (`Transaction._follow`). The script gets what it reads as,
+and refusals remain where guessing is unsafe: a change that was
+abandoned, or that became divergent, raises `PyjjError` and asks for
+the revision again. Revset *strings* resolve against the transaction
+already, so ``"@-"`` after a squash names the squashed result.
+
+Following applies where the transaction receives the commit: verb
+arguments, `tx[...]`, `tx.revs(commit)` and bookmark assignment. It
+does not apply in two places, and both are tested:
+
+- A commit inside a composed expression, such as
+  ``tx.revs(jj.Revset("x") | commit)``, is its commit id. An
+  expression is text, and the text names one commit.
+- `Commit.revs` belongs to the repository or block the commit was
+  read from. A commit read before the block therefore answers from
+  before it. Inside a block, ask the block: ``tx.revs(commit)``.
+
+What a `Revset` is
+------------------
+
+**A query, evaluated on each use.** `repo.revs(...)` builds one, and
+iterating it, `bool()`, `count()`, `one()` and `first()` evaluate it.
+Inside a transaction that is what makes a revset built before a verb
+answer correctly after it. The cost is that ``if revs: for c in revs:``
+evaluates twice; `Revset.list` keeps one result.
+
+A `Revset` has no ``__len__``. `list()` asks an iterable for its
+length as a size hint before it iterates, so with ``__len__``,
+``list(revs)`` evaluated the query twice. A test counts the
+evaluations. `Revset.count` makes the cost visible at the call.
+``__bool__`` stays, because ``if repo.revs(...):`` is the most common
+question in the ported scripts and it costs one evaluation.
+
+Considered and rejected:
+
+- Eager lists, as today. Simple, but inside a block they are stale
+  after the next verb, which is the stale-read bug in another form.
+- A result cached on first use. It is stale in the same way, and
+  harder to see.
+
+Strings stay first class: every argument that takes a revision takes
+jj's revset text, as the CLI does. The builder does not replace them.
+It is for two things strings do badly. Quoting: `symbol` and `bookmark`
+put a name from data into a revset as one name. Composition: `|`,
+`&`, `-` and methods such as `Revset.since` and `Revset.roots`.
+They write jj syntax, so `str(revset)` is always the jj expression.
+
+**Not streaming.** The bindings return a whole list, so a `Revset` is
+iterable, not lazy at the level of commits. Streaming needs a binding
+iterator that holds a borrow of the repository across Python calls,
+which is the same problem `Bisector` has. It is not done, and nothing
+here pretends it is.
+
+Names and arguments
+-------------------
+
+**jj's vocabulary, at the pinned release.** An agent that knows the CLI
+reads `tx.squash("@", into="@-")` without a manual. jj 0.48's help for
+``rebase``, ``squash``, ``split`` and ``revert`` documents
+``-o/--onto``. ``-d`` and ``--destination`` still parse, as hidden
+aliases (checked against the pinned binary). Today's layer says
+``destination``; this one uses the documented name.
+
+Where a jj flag name is a Python keyword, the argument takes a
+trailing underscore: `Transaction.restore` takes ``from_`` for
+``--from``, as `ReadonlyRepo.interdiff` already does. It is not
+``source``, which `Transaction.rebase` uses for ``-s``.
+
+`Transaction.rebase` takes keyword-only arguments: one of
+`revisions`, `source` or `branch` (``-r``/``-s``/``-b``) and one of
+`onto`, `after` or `before` (``-o``/``-A``/``-B``). Today's
+``whole_branch=True`` turned out to mean ``-s``, not ``-b``, and
+``land`` worked around that by computing the roots itself. Naming
+each mode as jj does removes the trap.
+
+The message is positional where it is the point of the call:
+`tx.describe("@-", "message")`, `tx.commit("message")`.
+
+**`transaction`, not `atomic`.** jj_lib, databases and Python
+programmers already use the word, and the result is one entry in the
+operation log.
+
+Context managers and lifetimes
+------------------------------
+
+`Repo.transaction` is a context manager because it owns something: the
+open jj transaction, which the block's exit writes or discards. After
+the block, the `Transaction` refuses further use.
+
+`Repo` is not a context manager. It holds no lock and no handle that
+needs closing. Today's ``with pyjj.open() as repo:`` does nothing on
+exit, and syntax that suggests cleanup where none happens misleads.
+
+`open` snapshots the working copy by default, as every jj command does.
+A script that reads before its first transaction otherwise sees `@` as
+the last command left it. ``snapshot=False`` opts out.
+
+Async
+-----
+
+**Open. The prototype has no async API, and its shape works against
+one.** Two shapes were weighed. One is ``_async`` siblings on each
+method, as the bindings and today's layer have. The other is a
+separate `AsyncRepo` facade, as httpx does with ``Client`` and
+``AsyncClient``. The facade is the likely choice. One object is then
+entirely one colour, so a script cannot mix the two by accident, and
+its revsets can offer ``async for``. A transaction would run on its
+own pinned thread, as `pyjj.Repo.atomic_async` already does, because a
+binding `Transaction` must stay on the thread that created it.
+
+The conflict is with properties. These reads go to the commit store
+or the index, and a property cannot be awaited: `Commit.parents`,
+`Commit.parent`, `Commit.is_empty`, `Commit.short_id` and
+`Commit.short_change_id`. `Commit.diff` and reads through `Commit.tree`
+do the same work, but they are methods. Field reads (`Commit.id`,
+`Commit.description`, `Commit.author`) are free. An async facade
+needs an ``AsyncCommit`` with methods for the first group, or the sync
+`Commit` needs to make them methods too. This has to be decided before
+the sync API is final.
+
+Hooks and workflows
+-------------------
+
+Hooks and workflows are where scripts meet pyjj most, and their
+contexts still hand out binding objects (`WriteContext.base` is a
+`ReadonlyRepo`, `Workflow.run` gets today's `pyjj.Repo`). Once the
+namespace is settled, they carry `pyjj.next` objects: a hook's
+``before`` and ``after`` as repositories to read, and a workflow's
+``repo`` as `Repo`.
+
+Not covered yet
+---------------
+
+Before `pyjj.next` can replace `pyjj.Repo`, it needs what today's
+layer has and this one lacks. Today's layer has ``absorb``, hunk
+selection on ``squash`` and ``split`` (``hunks=``), ``abandon
+--restore-descendants``, ``log`` (graph rows), an ``_async`` sibling
+on every reader, and ``atomic_async``. pyjjui uses that layer too.
+
+Beyond that, these are not covered: remote bookmarks and tags, the
+operation log as a place to read from (``repo.at(operation)``),
+conflicts, fetch and push. Each will get the same treatment: a real
+script first, then the shape it asks for.
+
+Found on the way
+----------------
+
+`pyjj.Atomic.abandon` keeps the bookmarks on an abandoned commit and
+moves them to its parent. That is jj_lib's default, and ``jj abandon``
+does the opposite: it deletes them unless ``--retain-bookmarks`` is
+given. `Transaction.abandon` follows jj, and takes
+``retain_bookmarks``. `pyjj.Atomic` still has the bug, and so does
+everything built on it.
