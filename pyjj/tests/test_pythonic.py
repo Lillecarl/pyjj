@@ -320,6 +320,24 @@ def test_absorb_moves_a_change_to_the_commit_that_wrote_the_lines(repo) -> None:
         "def parse(text: str):")
 
 
+def test_absorb_into_a_stale_commit_follows_it(repo) -> None:
+    edit_parser(repo)
+    parser = repo["subject('add parser')"]
+    with repo.transaction("t") as tx:
+        tx.describe(parser, "add the parser")
+        absorbed = tx.absorb(into=parser)
+    assert [c.subject for c in absorbed.into] == ["add the parser"]
+    assert absorbed.source is None  # `@` had no description, so jj abandoned it
+
+
+def test_absorb_that_moves_nothing_returns_the_source(repo) -> None:
+    with repo.transaction("t") as tx:
+        absorbed = tx.absorb("subject('add parser')")
+    assert absorbed.into == ()
+    assert absorbed.source is not None
+    assert absorbed.source.subject == "add parser"
+
+
 def test_abandon_restoring_descendants_keeps_their_files(repo) -> None:
     with repo.transaction("t") as tx:
         tx.abandon("subject('add lexer')", restore_descendants=True)

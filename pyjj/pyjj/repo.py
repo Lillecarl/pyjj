@@ -578,15 +578,23 @@ class Transaction:
         destinations are refused unless the block allows them.
         """
         source = self._resolve(revision)
+        if into is not None and not isinstance(into, str | Revset):
+            into = _text(self._resolve_all(into))
         stats = self.raw.absorb(
             self.settings, source.raw, None if into is None else _text(into),
             list(paths) if paths else None,
             check_immutable=not self._atomic._allow_immutable)
         self.raw.rebase_descendants()
-        return Absorbed(
-            source=None if stats.source is None else self._done(stats.source)[0],
-            into=tuple(self._done(stats.destinations)),
-            rebased=stats.num_rebased)
+        # The binding reports no source both when jj abandoned it and
+        # when nothing moved; only visibility tells the two apart.
+        if stats.source is not None:
+            current: Commit | None = self._done(stats.source)[0]
+        elif self._revset_ids(f"{source.id} & visible()"):
+            current = source
+        else:
+            current = None
+        return Absorbed(source=current, into=tuple(self._done(stats.destinations)),
+                        rebased=stats.num_rebased)
 
     def rebase(self, *, revisions: RevsetLike | None = None,
                source: RevsetLike | None = None,

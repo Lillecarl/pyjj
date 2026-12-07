@@ -208,9 +208,10 @@ class Fetched:
 class Absorbed:
     """What `Transaction.absorb` moved.
 
-    `source` is the rewritten source, or `None` when everything moved
-    out of it and jj abandoned it. `into` holds the ancestors that
-    received changes, parents first.
+    `source` is the source as it is now -- rewritten, or unchanged when
+    nothing moved -- or `None` when everything moved out of it and jj
+    abandoned it. `into` holds the ancestors that received changes,
+    parents first.
     """
 
     source: Commit | None
