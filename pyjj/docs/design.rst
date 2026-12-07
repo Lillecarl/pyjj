@@ -58,8 +58,9 @@ bindings.**
                    Workflow and the hook decorators
    pyjj.raw        every name of pyjj_bindings, unchanged
    pyjj.hunk       hunk specs
-   pyjj.graph      DOT export, graph plan and apply
+   pyjj.graph      DOT export, graph plan and apply (target)
    pyjj._policy    private: the refusals, hooks, git export, checkout
+                   (target)
 
 The module name matches the attribute: ``commit.raw`` is a
 ``pyjj.raw.Commit``. `pyjj_bindings` stays importable, but nothing
@@ -80,10 +81,11 @@ two types called `Commit`; and different names in one namespace
 (`pyjj.Change` beside `pyjj.Commit`), which say nothing about which
 layer a type belongs to.
 
-The move is two changes, each with a green suite. The first rewrites
-every binding reference to ``pyjj.raw.X`` while `pyjj` still exports
-both, so nothing changes at run time. The second makes the switch, and
-the type checker finds any reference the first one missed.
+Done so far: `pyjj` and `pyjj.raw` as above, `pyjj.hunk`, and
+`pyjj.session` spelled out at every call site. The graph modules keep
+their names (`graph_dot`, `graph_layout`), and `pyjj.session` stays
+public until the new layer has parity. `open_async` is on
+`pyjj.session` only, until the async shape is decided.
 
 Two layers, and moving between them
 -----------------------------------

@@ -354,7 +354,7 @@ rather than writing escape sequences.
   each changed region into *words*, and marks only the words that moved.
   `--git` keeps its rows and underlines the changed words inside them;
   the color-words format goes further and merges a replaced line into
-  one row. `pyjj.content_hunks(before, after, by)` gives both
+  one row. `pyjj.raw.content_hunks(before, after, by)` gives both
   tokenizers, and `common.py` ports the three rules that turn word
   hunks into rows: `DiffLineIterator` groups them, `count_alternation`
   measures how busy a row would look, and
@@ -532,7 +532,7 @@ bootstraps the same way.
 
 A read-only command takes `settings_for(args)` instead, which is the
 same thing without the working-copy snapshot. Building
-`pyjj.UserSettings()` directly misses the repo layer -- that is how
+`pyjj.raw.UserSettings()` directly misses the repo layer -- that is how
 `config get` came to report a key unset that `jj config get` printed,
 and how `util snapshot` came to snapshot a file that
 `snapshot.max-new-file-size` forbids -- jj refuses it, pyjj said
@@ -1497,7 +1497,7 @@ Current state:
   `Transaction.squash(source, destination, paths=None, hunks=None,
   keep_emptied=False)` moves the named `paths` (whole files), the specific
   `hunks` (a `{path: [hunk_index, ...]}` map, indices from
-  `pyjj.diff_hunks(before, after)`), or — if both are `None` — the source's
+  `pyjj.raw.diff_hunks(before, after)`), or — if both are `None` — the source's
   entire change, into the destination. Returns a `CommitBuilder` for the
   rewritten destination, or `None` if the selection matches nothing to move
   (mirrors `jj squash` reporting "nothing to squash").
@@ -1511,7 +1511,7 @@ Current state:
   `rebase_descendants()` and `set_wc_commit()` afterward; nothing happens
   implicitly.
 
-  `pyjj.diff_hunks(before, after) -> list[Hunk]` is a pure function (no
+  `pyjj.raw.diff_hunks(before, after) -> list[Hunk]` is a pure function (no
   repo access) that runs `jj_lib::diff::ContentDiff::by_line` on two byte
   buffers and returns each *changed* line-level region as a `Hunk(index,
   before, after)` — matching text is omitted, since it's not a selectable

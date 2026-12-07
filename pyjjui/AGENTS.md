@@ -63,7 +63,7 @@ free that we don't.
   keeps working unchanged. `action_new_child` (`n`) uses this to build a
   merge commit when 2+ commits are marked; `action_abandon` (`a`) uses it
   to abandon the whole marked set in one transaction (see
-  `mutations.new_child`/`mutations.abandon`, both take `list[pyjj.Commit]`
+  `mutations.new_child`/`mutations.abandon`, both take `list[pyjj.raw.Commit]`
   for this reason). Toggling a mark repaints only the affected row via
   `DataTable.update_cell` (`LogView._update_row_mark`), not a full
   `clear()`+rebuild -- `_redraw()` stays reserved for `update_nodes()`,
