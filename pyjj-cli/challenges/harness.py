@@ -81,7 +81,7 @@ class Ctx:
     def open(self):
         """The work repo through the session API (checks only)."""
         import pyjj
-        return pyjj.open(self.work)
+        return pyjj.session.open(self.work)
 
     def raw(self, *args, cwd=None, check=True):
         """Run the pyjj CLI without `-R` (for commands that create the

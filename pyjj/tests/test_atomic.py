@@ -37,7 +37,7 @@ def session(tmp_path, monkeypatch):
             [sys.executable, "-m", "pyjj_cli", "-R", str(root),
              "commit", "-m", name],
             env=env, capture_output=True, check=True)
-    return pyjj.open(str(root))
+    return pyjj.session.open(str(root))
 
 
 def _by_description(repo, word):

@@ -1,4 +1,4 @@
-"""What `pyjj.open()` and `repo.atomic()` promise.
+"""What `pyjj.session.open()` and `repo.atomic()` promise.
 
 The promise under test is the one the wrapper exists for: a block is
 all-or-nothing. Every failure case therefore compares the repository
@@ -51,7 +51,7 @@ def session(tmp_path, monkeypatch):
             [sys.executable, "-m", "pyjj_cli", "-R", str(root),
              "commit", "-m", name],
             env=env, capture_output=True, check=True)
-    return pyjj.open(str(root))
+    return pyjj.session.open(str(root))
 
 
 def test_open_names_the_repository(session):
@@ -61,7 +61,7 @@ def test_open_names_the_repository(session):
 
 def test_open_outside_a_repository_says_so(tmp_path):
     with pytest.raises(pyjj.JjError, match="no jj repository"):
-        pyjj.open(str(tmp_path))
+        pyjj.session.open(str(tmp_path))
 
 
 def test_a_clean_block_is_applied(session):
@@ -301,7 +301,7 @@ def colliding(tmp_path, monkeypatch):
         (root / "shared.txt").write_text(topic + "\n")
         run("-R", str(root), "bookmark", "create", topic, "-r", "@")
     run("-R", str(root), "new", "b", "-m", "keepalive")
-    return pyjj.open(str(root)), root, home
+    return pyjj.session.open(str(root)), root, home
 
 
 def test_a_conflict_discards_the_block(colliding):
@@ -333,7 +333,7 @@ def test_an_immutable_commit_is_refused(colliding):
          "--repo", 'revset-aliases."immutable_heads()"', "a"],
         env=env, capture_output=True, check=True)
 
-    session = pyjj.open(str(root))
+    session = pyjj.session.open(str(root))
     before = _state(session)
     with pytest.raises(pyjj.JjError, match="immutable"):
         with session.atomic("rewrite a") as tx:
@@ -349,7 +349,7 @@ def test_allow_immutable_lets_it_through(colliding):
          "--repo", 'revset-aliases."immutable_heads()"', "a"],
         env=env, capture_output=True, check=True)
 
-    session = pyjj.open(str(root))
+    session = pyjj.session.open(str(root))
     with session.atomic("rewrite a", allow_immutable=True) as tx:
         tx.describe("a", message="allowed through")
     assert any(c.description.strip() == "allowed through"
@@ -398,7 +398,7 @@ def test_absorb_moves_a_change_into_the_commit_that_owns_it(session):
 
 
 async def test_an_async_block_is_applied(session):
-    repo = await pyjj.open_async(session.root)
+    repo = await pyjj.session.open_async(session.root)
     async with repo.atomic_async("retitle twice") as tx:
         await tx.describe("@-", message="renamed")
         await tx.new("@-", message="on top")
@@ -428,8 +428,8 @@ async def test_a_foreign_error_leaves_an_async_block_as_is(session):
 
 
 def test_async_names_carry_their_own_names():
-    assert pyjj.Repo.revset_async.__name__ == "revset_async"
-    assert pyjj.AsyncAtomic.squash.__qualname__ == "AsyncAtomic.squash"
+    assert pyjj.session.Repo.revset_async.__name__ == "revset_async"
+    assert pyjj.session.AsyncAtomic.squash.__qualname__ == "AsyncAtomic.squash"
 
 
 async def test_an_async_block_leaves_the_event_loop_free(session):

@@ -8,7 +8,7 @@ closure already, so the CLI can lend it.
 
     pyjj python - <<'EOF'
     import pyjj
-    with pyjj.open() as repo:
+    with pyjj.session.open() as repo:
         with repo.atomic("tidy up") as tx:
             tx.squash("@", into="@-")
     EOF
@@ -64,10 +64,10 @@ def python_repl(args: argparse.Namespace) -> int:
     }
     if not getattr(args, "no_repo", False):
         try:
-            # Not `pyjj.open()`: it cannot see `--config`/`--config-file`.
+            # Not `pyjj.session.open()`: it cannot see `--config`/`--config-file`.
             settings = settings_for(args)
             workspace = pyjj.raw.Workspace.load(settings, _workspace_path(args))
-            namespace["repo"] = pyjj.Repo(workspace, settings)
+            namespace["repo"] = pyjj.session.Repo(workspace, settings)
         except ConfigArgsError:
             raise
         except Exception as e:  # noqa: BLE001

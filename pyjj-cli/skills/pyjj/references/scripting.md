@@ -9,7 +9,7 @@ jj has none of these.
 it `None`). Arguments after the script name reach it as `sys.argv[1:]`,
 option-shaped ones too.
 
-- `pyjj.open()` + `repo.atomic("msg")`: one block is one transaction. A clean
+- `pyjj.session.open()` + `repo.atomic("msg")`: one block is one transaction. A clean
   exit commits it as one operation; any exception discards it, nothing
   written. Verbs use jj's names: `squash`, `describe`, `new`, `commit`,
   `split`, `rebase(..., destination|after|before)`, `abandon`, `duplicate`,

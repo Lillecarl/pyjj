@@ -14,7 +14,7 @@ names: `revision`, `destination`, `into`, `after`, `before`,
 
     import pyjj
 
-    with pyjj.open() as repo:
+    with pyjj.session.open() as repo:
         with repo.atomic("tidy the stack") as tx:
             tx.squash("@", into="@-")
             tx.describe("@-", message="the whole change")
@@ -30,7 +30,7 @@ Every reader has an `_async` sibling, and `atomic_async` is the block
 for a coroutine. Its verbs are awaitables, and jj's work runs off the
 event loop:
 
-    repo = await pyjj.open_async()
+    repo = await pyjj.session.open_async()
     async with repo.atomic_async("tidy the stack") as tx:
         await tx.squash("@", into="@-")
 
@@ -164,7 +164,7 @@ class Repo:
         return None
 
     def __repr__(self) -> str:
-        return f"<pyjj.Repo {self.root}>"
+        return f"<pyjj.session.Repo {self.root}>"
 
     @property
     def root(self) -> str:

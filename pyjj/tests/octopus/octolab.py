@@ -217,7 +217,7 @@ class State:
 READ_STATE = r"""
 import json, sys
 import pyjj
-r = pyjj.open(sys.argv[1])
+r = pyjj.session.open(sys.argv[1])
 def cid(c): return c.change_id.reverse_hex()
 # Visible commits only: a hidden predecessor shares its change id.
 commits = r.revset("::visible_heads()")

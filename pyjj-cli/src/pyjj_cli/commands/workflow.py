@@ -1,6 +1,6 @@
 """`pyjj workflow NAME`: run a workflow a user extension defines.
 
-The workflow gets a `pyjj.Repo` built from this command's own settings,
+The workflow gets a `pyjj.session.Repo` built from this command's own settings,
 so the working copy is snapshotted, `--config` applies and the identity
 hooks have already picked who commits.
 """
@@ -35,6 +35,6 @@ def workflow(args: argparse.Namespace) -> int:
             print(f"{name:<{width}}  {cls.help or ''}".rstrip())
         return 0
     settings, ws, _repo = _load(args)
-    repo = pyjj.Repo(ws, settings)
+    repo = pyjj.session.Repo(ws, settings)
     result = found[args._workflow]().run(repo, args)
     return 0 if result is None else int(result)

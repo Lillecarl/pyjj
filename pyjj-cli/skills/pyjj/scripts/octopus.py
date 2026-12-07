@@ -76,7 +76,7 @@ def _label(c: Commit) -> str:
     return f"{_short(c)} {subject}"
 
 
-def check(repo: pyjj.Repo, octopus: str = "octopus") -> Report:
+def check(repo: pyjj.session.Repo, octopus: str = "octopus") -> Report:
     report = Report()
     raw = repo._repo
     settings = repo.settings
@@ -359,7 +359,7 @@ def render(report: Report) -> str:
     return "\n".join(lines)
 
 
-def run(repo: pyjj.Repo, args: argparse.Namespace) -> int:
+def run(repo: pyjj.session.Repo, args: argparse.Namespace) -> int:
     report = check(repo.snapshot(), args.octopus)
     if args.json:
         print(json.dumps({**asdict(report), "ok": report.ok}, indent=2))
@@ -382,7 +382,7 @@ class Octopus(pyjj.Workflow):
     def add_arguments(self, parser: argparse.ArgumentParser) -> None:
         add_arguments(parser)
 
-    def run(self, repo: pyjj.Repo, args: argparse.Namespace) -> int:
+    def run(self, repo: pyjj.session.Repo, args: argparse.Namespace) -> int:
         return run(repo, args)
 
 
@@ -391,7 +391,7 @@ if __name__ == "__main__":
     add_arguments(_parser)
     _args = _parser.parse_args()
     _repo = globals().get("repo")  # bound by `pyjj python`
-    if not isinstance(_repo, pyjj.Repo):
+    if not isinstance(_repo, pyjj.session.Repo):
         print("Error: run inside a repository, via `pyjj python`", file=sys.stderr)
         sys.exit(2)
     sys.exit(run(_repo, _args))
