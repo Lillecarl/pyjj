@@ -36,5 +36,6 @@ def test_bad_config_raises_config_error(settings):
 
 
 def test_repo_index_error_does_not_shadow_the_builtin():
-    assert not hasattr(pyjj, "IndexError")
+    # pyjj.raw star-imports the bindings, so a binding IndexError would land there.
+    assert not hasattr(pyjj.raw, "IndexError")
     assert issubclass(pyjj.RepoIndexError, pyjj.JjError)
