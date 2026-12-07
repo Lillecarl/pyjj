@@ -73,7 +73,8 @@ class Identity:
 class _RepoContext:
     """Fields every hook context shares."""
 
-    def __init__(self, settings: UserSettings, workspace: Workspace, command: Sequence[str] | None) -> None:
+    def __init__(self, settings: UserSettings, workspace: Workspace,
+                 command: Sequence[str] | None) -> None:
         self.settings = settings
         self.workspace = workspace
         #: The pyjj command line, or `None` inside `repo.atomic()`.
@@ -293,7 +294,8 @@ def run_hooks(point: HookPoint, context: _RepoContext) -> list[str]:
             if point not in REFUSING or answer is None:
                 continue
             if not isinstance(answer, str):
-                raise ExtensionError(f"{point} hook {name} returned {answer!r}, not a string or None")
+                raise ExtensionError(
+                    f"{point} hook {name} returned {answer!r}, not a string or None")
             if refusable:
                 raise HookRefusal(name, answer)
             ignored.append(f"{name}: {answer}")
@@ -344,7 +346,9 @@ class Workflow:
         `repo` answers from the state it loaded; call `repo.reload()`
         to see what the command wrote.
         """
-        from pyjj_cli.__main__ import main
+        # pyjj_cli depends on pyjj, not the reverse; a workflow only
+        # runs under the CLI, so the import is safe here and nowhere else.
+        from pyjj_cli.__main__ import main  # noqa: PLC0415
 
         return main(["-R", repo.root, *argv])
 
@@ -404,6 +408,7 @@ def _toml(value: object) -> str:
         return "true" if value else "false"
     if isinstance(value, int | float):
         return str(value)
-    if isinstance(value, str | os.PathLike):
+    # isinstance() rejects a subscripted generic, so PathLike stays bare.
+    if isinstance(value, str | os.PathLike):  # pyrefly: ignore[implicit-any-type-argument]
         return json.dumps(os.fspath(value))
     raise ExtensionError(f"identity value {value!r} is not a string, number or bool")

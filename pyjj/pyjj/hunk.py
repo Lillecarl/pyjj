@@ -106,6 +106,7 @@ def _line_range(value: int | tuple[int, int]) -> tuple[int, int]:
 HunkId = Annotated[str, AfterValidator(_hunk_id)]
 Index = Annotated[StrictInt, Field(ge=0)]
 LineSpec = Annotated[StrictInt | tuple[StrictInt, StrictInt], AfterValidator(_line_range)]
+HunkSelector = Annotated[Index | HunkId, BeforeValidator(_selector)]
 
 _RETIRED: Final = {
     "ids": "'ids' is gone: put hunk ids in 'hunks'",
@@ -120,13 +121,18 @@ class FileSpec(BaseModel):
 
     action: Action | None = Field(
         default=None, description="'keep' takes the whole file, 'reset' none of it")
-    hunks: list[Annotated[Index | HunkId, BeforeValidator(_selector)]] = Field(
-        default=[], description="Whole hunks: an index, or an id or unique id prefix")
+    # Typed empty literals, not default_factory: `pyjj hunk schema` prints
+    # the default, and a factory drops it from the schema.
+    hunks: list[HunkSelector] = Field(
+        default=list[HunkSelector](),
+        description="Whole hunks: an index, or an id or unique id prefix")
     new: list[LineSpec] = Field(
-        default=[], description=("Added lines to take, by 1-based line number in the "
-                                 "revision's file: 12 or [12, 14], both ends included"))
+        default=list[LineSpec](),
+        description=("Added lines to take, by 1-based line number in the "
+                     "revision's file: 12 or [12, 14], both ends included"))
     old: list[LineSpec] = Field(
-        default=[], description=("Removed lines to drop, by 1-based line number in the "
+        default=list[LineSpec](),
+        description=("Removed lines to drop, by 1-based line number in the "
                                  "parent's file: 12 or [12, 14], both ends included"))
 
     @model_validator(mode="before")
@@ -153,7 +159,7 @@ class Spec(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     files: dict[str, FileSpec] = Field(
-        default={}, description="Selection per repo-relative path")
+        default=dict[str, FileSpec](), description="Selection per repo-relative path")
     default: Action = Field(
         default="reset", description="What happens to changed files 'files' does not name")
 

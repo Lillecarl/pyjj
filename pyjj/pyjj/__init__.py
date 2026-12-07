@@ -38,8 +38,9 @@ from .session import open_async as open_async
 
 # Type checkers take the public names; a computed `__all__` would hide them.
 if not TYPE_CHECKING:
-    __all__ = [*_bindings.__all__, "AsyncAtomic", "Atomic", "ConflictError", "HookPoint", "HookRefusal",
-                "Identity", "IdentityContext", "NonFastForwardError", "PushContext", "PushUpdate",
-                "PyjjError", "Repo", "Workflow", "WorkspaceAddedContext", "WriteContext",
-                "after_write", "before_write", "extensions", "fast_forward", "hunk", "identity",
-                "open", "open_async", "post_push", "pre_push", "view_diff", "workspace_added"]
+    __all__ = [*_bindings.__all__, "AsyncAtomic", "Atomic", "ConflictError", "HookPoint",
+                "HookRefusal", "Identity", "IdentityContext", "NonFastForwardError", "PushContext",
+                "PushUpdate", "PyjjError", "Repo", "Workflow", "WorkspaceAddedContext",
+                "WriteContext", "after_write", "before_write", "extensions", "fast_forward",
+                "hunk", "identity", "open", "open_async", "post_push", "pre_push", "view_diff",
+                "workspace_added"]

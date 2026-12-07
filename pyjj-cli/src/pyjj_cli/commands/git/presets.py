@@ -46,9 +46,9 @@ def write_repo_presets(
         set_key(data, f"{remote_key}.fetch-bookmarks", " | ".join(fetch_bookmarks) or "~*")
     if fetch_tags is not None:
         set_key(data, f"{remote_key}.fetch-tags", " | ".join(fetch_tags) or "~*")
-    if trunk is not None:
-        symbol = f"{quote_symbol(trunk)}@{quote_symbol(remote)}"
+    symbol = None if trunk is None else f"{quote_symbol(trunk)}@{quote_symbol(remote)}"
+    if symbol is not None:
         set_key(data, 'revset-aliases."trunk()"', symbol)
     write_config(path, data)
-    if trunk is not None:
+    if symbol is not None:
         print(f"Setting the revset alias `trunk()` to `{symbol}`.", file=sys.stderr)

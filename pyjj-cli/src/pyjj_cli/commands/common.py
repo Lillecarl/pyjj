@@ -1560,7 +1560,9 @@ def _hook_args() -> list[str]:
     return ["pyjj", *(_OPERATION_ARGV or sys.argv[1:])]
 
 
-def _run_hooks(point: pyjj.HookPoint, context: object, *, written: bool = False) -> None:
+def _run_hooks(point: pyjj.HookPoint,
+               context: pyjj.WriteContext | pyjj.PushContext | pyjj.WorkspaceAddedContext,
+               *, written: bool = False) -> None:
     """Run extension hooks at `point`, as a command's error contract.
 
     A refusal or a failing hook becomes `CommandError`; `written` says
@@ -3351,7 +3353,7 @@ def _context_rows(rows: list[Row], pending: tuple[bytes, bytes] | None, numbers:
     _unchanged_rows(rows, left_head, right_head, numbers, coloured)
     if left_skipped or right_skipped:
         right_lines = _split_inclusive(pending[1])[num_after:]
-        shown = right_lines[len(right_lines) - num_before:] if num_before else []
+        shown = right_lines[len(right_lines) - num_before:] if num_before else list[bytes]()
         hidden = right_lines[:len(right_lines) - len(shown)]
         symbol = None
         if path is not None and not (
