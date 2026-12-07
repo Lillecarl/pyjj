@@ -125,9 +125,34 @@ class Repo:
     def workspace_name(self) -> str:
         return self.workspace.workspace_name
 
-    def config(self, key: str) -> str | None:
-        """A string config value from every loaded layer, or `None`."""
-        return self.settings.get_string(key)
+    @overload
+    def config(self, key: str) -> str | None: ...
+    @overload
+    def config(self, key: str, kind: type[str]) -> str | None: ...
+    @overload
+    def config(self, key: str, kind: type[bool]) -> bool | None: ...
+    @overload
+    def config(self, key: str, kind: type[int]) -> int | None: ...
+    @overload
+    def config(self, key: str, kind: type[list[str]]) -> list[str] | None: ...
+
+    def config(self, key: str, kind: type[str | bool | int | list[str]] = str
+               ) -> str | bool | int | list[str] | None:
+        """A config value from every loaded layer, or `None` when unset:
+        ``repo.config("ui.color")``, ``repo.config("git.colocate", bool)``.
+
+        `kind` is `str`, `bool`, `int` or `list` (of strings). A value of
+        another type raises jj's `ConfigError`.
+        """
+        if kind is bool:
+            return self.settings.get_bool(key)
+        if kind is int:
+            return self.settings.get_int(key)
+        if kind is list:
+            return self.settings.get_string_list(key)
+        if kind is str:
+            return self.settings.get_string(key)
+        raise TypeError(f"config kind is str, bool, int or list, not {kind!r}")
 
     # ---- refreshing -------------------------------------------------------
 

@@ -587,3 +587,18 @@ def test_edit_moves_the_working_copy_and_checks_it_out(repo) -> None:
     assert not (repo.root / "src/lexer.py").exists()
 
 
+def test_config_reads_typed_values(repo) -> None:
+    for key, value in [("test.flag", "true"), ("test.count", "7"),
+                       ("test.names", '["a", "b"]'), ("test.word", '"w"')]:
+        subprocess.run([sys.executable, "-m", "pyjj_cli", "-R", str(repo.root),
+                        "config", "set", "--repo", key, value], check=True)
+    repo = pyjj.open(repo.root)
+    assert repo.config("test.flag", bool) is True
+    assert repo.config("test.count", int) == 7
+    assert repo.config("test.names", list) == ["a", "b"]
+    assert repo.config("test.word") == "w"
+    assert repo.config("no.such.key") is None
+    with pytest.raises(TypeError, match="str, bool, int or list"):
+        repo.config("git.colocate", float)  # type: ignore[call-overload]
+
+
