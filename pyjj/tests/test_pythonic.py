@@ -233,6 +233,16 @@ def test_a_transaction_is_dead_after_its_block(repo) -> None:
         pass
     with pytest.raises(pyjj.PyjjError, match="ended"):
         tx["@"]
+    with pytest.raises(pyjj.PyjjError, match="ended"):
+        tx.raw  # noqa: B018 -- the read is the test
+
+
+def test_a_discarded_block_still_says_so_after_it(repo) -> None:
+    with pytest.raises(RuntimeError), repo.transaction("t") as tx:
+        tx.describe("@-", "dropped")
+        raise RuntimeError
+    assert tx.rolled_back
+    assert repo["@-"].subject == "wire them up"
 
 
 def test_commits_a_block_returned_still_read_after_it(repo) -> None:

@@ -363,16 +363,23 @@ class Repo:
         (`allow_nonff`), and when a `before_write` hook refuses it.
         """
         self._check_live("transaction")
-        with self._inner.atomic(description, allow_conflicts=allow_conflicts,
-                                allow_immutable=allow_immutable,
-                                allow_nonff=allow_nonff) as atomic:
-            tx = Transaction(self, atomic)
-            self._open = tx
-            try:
-                yield tx
-            finally:
-                tx._closed = True
-                self._open = None
+        tx: Transaction | None = None
+        try:
+            with self._inner.atomic(description, allow_conflicts=allow_conflicts,
+                                    allow_immutable=allow_immutable,
+                                    allow_nonff=allow_nonff) as atomic:
+                tx = Transaction(self, atomic)
+                self._open = tx
+                try:
+                    yield tx
+                finally:
+                    tx._closed = True
+                    self._open = None
+        finally:
+            # After the block has fully ended: the discard sets
+            # `rolled_back` on the way out.
+            if tx is not None:
+                tx._release()
 
 
 class Transaction:
@@ -396,8 +403,9 @@ class Transaction:
 
     def __init__(self, repo: Repo, atomic: _session.Atomic) -> None:
         self._repo = repo
-        self._atomic = atomic
+        self._held: _session.Atomic | None = atomic
         self._closed = False
+        self._rolled_back = False
 
     def __repr__(self) -> str:
         state = "closed" if self._closed else "open"
@@ -424,7 +432,24 @@ class Transaction:
     @property
     def rolled_back(self) -> bool:
         """Whether the block ended by discarding its work."""
-        return self._atomic.rolled_back
+        return self._held.rolled_back if self._held is not None else self._rolled_back
+
+    @property
+    def _atomic(self) -> _session.Atomic:
+        if self._held is None:
+            raise _session.PyjjError("the transaction has ended")
+        return self._held
+
+    def _release(self) -> None:
+        """Drop the binding transaction once the block has ended.
+
+        Commits the block returned keep this object alive, and the
+        binding transaction may be freed only on the thread that made
+        it: for `pyjj.aio`, a pinned thread the commits outlive.
+        """
+        if self._held is not None:
+            self._rolled_back = self._held.rolled_back
+            self._held = None
 
     # ---- reading, as of now ---------------------------------------------
 
