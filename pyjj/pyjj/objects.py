@@ -18,10 +18,10 @@ from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import TYPE_CHECKING, Final, Protocol
+from typing import TYPE_CHECKING, Final, Generic, Protocol
 
 import pyjj_bindings as _bindings
-from typing_extensions import override
+from typing_extensions import TypeVar, override
 
 from . import hunk as _hunk
 from .session import PyjjError, RevisionError
@@ -37,6 +37,10 @@ if TYPE_CHECKING:
 #: change id never reads as a commit id.
 _REVERSE_DIGITS: Final = "zyxwvutsrqponmlk"
 _HEX_DIGITS: Final = "0123456789abcdef"
+
+#: The commit type a value carries: `Commit`, or `pyjj.aio.AsyncCommit`
+#: for a value an `AsyncRepo` handed out.
+_C = TypeVar("_C", default="Commit")
 
 
 class CommitId(str):
@@ -173,11 +177,11 @@ class Edge:
 
 
 @dataclass(frozen=True, slots=True)
-class GraphRow:
+class GraphRow(Generic[_C]):
     """One row of `jj log`'s graph: a commit and its edges down to the
     ancestors the revset keeps."""
 
-    commit: Commit
+    commit: _C
     edges: tuple[Edge, ...]
 
 
@@ -208,7 +212,7 @@ class Fetched:
 
 
 @dataclass(frozen=True, slots=True)
-class Absorbed:
+class Absorbed(Generic[_C]):
     """What `Transaction.absorb` moved.
 
     `source` is the source as it is now -- rewritten, or unchanged when
@@ -217,8 +221,8 @@ class Absorbed:
     parents first.
     """
 
-    source: Commit | None
-    into: tuple[Commit, ...]
+    source: _C | None
+    into: tuple[_C, ...]
     rebased: int
 
 
@@ -465,7 +469,7 @@ class Commit:
 
 
 @dataclass(frozen=True, slots=True)
-class _Ref:
+class _Ref(Generic[_C]):
     """A name pointing at commits.
 
     `targets` holds more than one commit only while the name is
@@ -474,11 +478,11 @@ class _Ref:
     """
 
     name: str
-    targets: tuple[Commit, ...]
+    targets: tuple[_C, ...]
     is_conflicted: bool
 
     @property
-    def target(self) -> Commit:
+    def target(self) -> _C:
         """Where the name points. Raises `RevisionError` when it is
         conflicted."""
         if self.is_conflicted or len(self.targets) != 1:
@@ -487,7 +491,7 @@ class _Ref:
 
 
 @dataclass(frozen=True, slots=True)
-class Bookmark(_Ref):
+class Bookmark(_Ref[_C]):
     """A local bookmark and where it points."""
 
     raw: _bindings.Bookmark = field(compare=False, repr=False)
@@ -497,7 +501,7 @@ class Bookmark(_Ref):
 
 
 @dataclass(frozen=True, slots=True)
-class Tag(_Ref):
+class Tag(_Ref[_C]):
     """A local tag and where it points."""
 
     raw: _bindings.Tag = field(compare=False, repr=False)
@@ -507,7 +511,7 @@ class Tag(_Ref):
 
 
 @dataclass(frozen=True, slots=True)
-class RemoteBookmark(_Ref):
+class RemoteBookmark(_Ref[_C]):
     """A bookmark as a remote last had it: jj's ``name@remote``.
 
     `tracked` is whether the local bookmark of the same name follows it,
