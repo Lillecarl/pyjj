@@ -233,3 +233,95 @@ def test_a_commit_inside_an_expression_is_its_commit_id(repo) -> None:
         hidden = tx.revs(pyjj.Revset("none()") | tip).one()
         assert hidden.id == tip.id
         assert hidden.subject == "wire them up"
+
+
+# ---- hunks, absorb, restore-descendants, graph ----------------------------
+
+PARSER_TWO_HUNKS = "def parse(text):\n    return text.split()\n# done\n"
+
+
+def edit_parser(repo: pyjj.Repo) -> None:
+    """Change line 1 and append a line after the unchanged line 2: two
+    hunks in one file, in `@`."""
+    (repo.root / "src/parser.py").write_text(
+        "def parse(text: str):\n    return text.split()\n# done\n")
+    repo.snapshot()
+
+
+def test_hunks_list_each_changed_region(repo) -> None:
+    hunks = list(repo["@-"].hunks())
+    assert [(h.path, h.kind) for h in hunks] == [
+        ("README.md", pyjj.HunkKind.INSERT), ("src/main.py", pyjj.HunkKind.INSERT)]
+    readme = hunks[0]
+    assert readme.added == "\nA calculator.\n"
+    assert readme.new == range(2, 4)
+    assert readme.short_id in readme.id
+    assert [h.path for h in repo["@-"].hunks(["src"])] == ["src/main.py"]
+
+
+def test_split_by_hunk_inside_one_file(repo) -> None:
+    edit_parser(repo)
+    first_hunk = next(repo["@"].hunks())
+    with repo.transaction("t") as tx:
+        first, second = tx.split("@", hunks=[first_hunk], message="annotate")
+    assert first.tree.text("src/parser.py") == (
+        "def parse(text: str):\n    return text.split()\n")
+    assert second.tree.text("src/parser.py") == (
+        "def parse(text: str):\n    return text.split()\n# done\n")
+    assert [c.path for c in second.diff()] == ["src/parser.py"]
+
+
+def test_squash_hunks_read_before_a_rewrite_still_select(repo) -> None:
+    """Hunk ids hash the hunk, so a hunk read from a commit the block
+    then rewrote still names its region."""
+    readme = next(h for h in repo["@-"].hunks() if h.path == "README.md")
+    with repo.transaction("t") as tx:
+        tx.describe("@-", "wire, renamed")
+        into = tx.squash("@-", into="@--", hunks=[readme])
+    assert into.subject == "add lexer"
+    assert {c.path for c in into.diff()} == {"README.md", "src/lexer.py"}
+    assert [c.path for c in repo["@-"].diff()] == ["src/main.py"]
+
+
+def test_paths_and_hunks_select_together(repo) -> None:
+    readme = next(h for h in repo["@-"].hunks() if h.path == "README.md")
+    with repo.transaction("t") as tx:
+        first, second = tx.split("@-", ["src/main.py"], hunks=[readme])
+    assert {c.path for c in first.diff()} == {"README.md", "src/main.py"}
+    assert second.is_empty
+
+
+def test_a_hunk_selection_naming_nothing_is_refused(repo) -> None:
+    with pytest.raises(pyjj.PyjjError, match="names no change"), \
+            repo.transaction("t") as tx:
+        tx.split("@-", hunks=[])
+    assert repo["@-"].subject == "wire them up"
+
+
+def test_absorb_moves_a_change_to_the_commit_that_wrote_the_lines(repo) -> None:
+    edit_parser(repo)
+    with repo.transaction("t") as tx:
+        absorbed = tx.absorb()
+    assert [c.subject for c in absorbed.into] == ["add parser"]
+    assert repo["subject('add parser')"].tree.text("src/parser.py").startswith(
+        "def parse(text: str):")
+
+
+def test_abandon_restoring_descendants_keeps_their_files(repo) -> None:
+    with repo.transaction("t") as tx:
+        tx.abandon("subject('add lexer')", restore_descendants=True)
+    assert "src/lexer.py" in repo["@-"].tree
+    assert {c.path for c in repo["@-"].diff()} >= {"src/lexer.py"}
+
+
+def test_graph_rows_carry_edge_kinds(repo) -> None:
+    rows = list(repo.revs("@ | main").graph())
+    assert [r.commit.subject for r in rows] == ["", "Initial commit"]
+    assert rows[0].edges == (pyjj.Edge(rows[1].commit.id, pyjj.EdgeKind.INDIRECT),)
+    direct = next(repo.revs("@-").ancestors().graph(limit=1))
+    assert direct.edges[0].kind is pyjj.EdgeKind.DIRECT
+
+
+def test_a_graph_is_drawn_from_a_repo_not_a_block(repo) -> None:
+    with pytest.raises(TypeError, match="after the block"), repo.transaction("t") as tx:
+        list(tx.revs("@").graph())

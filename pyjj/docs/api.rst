@@ -52,6 +52,23 @@ Values
    :members:
    :undoc-members:
 
+.. autoclass:: Hunk
+   :members:
+
+.. autoclass:: HunkKind
+   :members:
+   :undoc-members:
+
+.. autoclass:: GraphRow
+   :members:
+
+.. autoclass:: Edge
+   :members:
+
+.. autoclass:: EdgeKind
+   :members:
+   :undoc-members:
+
 .. autoclass:: Bookmark
    :members:
 
@@ -67,6 +84,9 @@ Changing
 .. autoclass:: Bookmarks
 
 .. autoclass:: MutableBookmarks
+
+.. autoclass:: Absorbed
+   :members:
 
 Errors
 ------

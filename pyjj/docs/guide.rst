@@ -91,6 +91,27 @@ it is.
 .. literalinclude:: examples/bookmark_report.out
    :language: text
 
+Moving hunks
+------------
+
+`Commit.hunks` lists a commit's changed regions, file by file, as
+`Hunk` values: the path, the kind of change, the lines on each side
+and the text. Choosing some is a list comprehension. `split` and
+`squash` take the chosen ones as ``hunks=``, beside or instead of
+``paths=``.
+
+.. literalinclude:: examples/split_by_hunk.py
+   :language: python
+   :lines: 2-
+
+.. literalinclude:: examples/split_by_hunk.out
+   :language: text
+
+A hunk's `id` hashes its lines and their context, so a hunk read
+before a verb rewrote the commit still selects the same region.
+`absorb` does the choosing itself: each change goes to the ancestor
+that last touched those lines.
+
 Going down a layer
 ------------------
 

@@ -21,13 +21,15 @@ from typing import TYPE_CHECKING, Protocol
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-    from .objects import Commit
+    from .objects import Commit, GraphRow
 
 
 class _Source(Protocol):
     """What a `Revset` evaluates against: a `Repo` or a `Transaction`."""
 
     def _evaluate(self, expression: str) -> list[Commit]: ...
+
+    def _graph(self, expression: str, limit: int | None) -> list[GraphRow]: ...
 
 
 def quote(text: str) -> str:
@@ -175,6 +177,20 @@ class Revset:
         """The first commit in jj's order, or `None` when empty."""
         found = self._evaluate()
         return found[0] if found else None
+
+    def graph(self, limit: int | None = None) -> Iterator[GraphRow]:
+        """`jj log`'s rows: each commit with its edges down to the
+        ancestors this revset keeps, children first and each branch
+        kept together. `limit` stops after that many rows.
+
+        Only a revset over a `Repo` draws a graph; inside a transaction,
+        read it after the block.
+        """
+        if self._source is None:
+            raise TypeError(
+                f"revset {self._expression!r} is not bound to a repository; "
+                "build it with repo.revs(...) or call .bind(repo)")
+        return iter(self._source._graph(self._expression, limit))
 
 
 if TYPE_CHECKING:

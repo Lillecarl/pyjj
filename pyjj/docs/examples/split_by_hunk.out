@@ -1,0 +1,6 @@
+README.md insert new lines 2-3
+src/main.py insert new lines 1-2
+wire the parser and lexer together ['src/main.py']
+document the calculator ['README.md']
+add lexer ['src/lexer.py']
+add parser ['src/parser.py']

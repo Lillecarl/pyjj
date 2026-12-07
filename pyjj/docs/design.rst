@@ -265,16 +265,44 @@ should carry `pyjj` objects: a hook's
 Not covered yet
 ---------------
 
-Before `pyjj.session` can go, `pyjj` needs what it has and this
-layer lacks. `pyjj.session` has ``absorb``, hunk
-selection on ``squash`` and ``split`` (``hunks=``), ``abandon
---restore-descendants``, ``log`` (graph rows), an ``_async`` sibling
-on every reader, and ``atomic_async``. pyjjui uses that layer too.
+Before `pyjj.session` can go, `pyjj` needs the async API: an
+``_async`` sibling on every reader, and ``atomic_async``. The rest of
+what `pyjj.session` had is here: `Transaction.absorb`, ``hunks=`` on
+`Transaction.squash` and `Transaction.split`,
+``restore_descendants=`` on `Transaction.abandon`, and
+`Revset.graph` for `jj log`'s rows. pyjjui uses `pyjj.session` too.
 
 Beyond that, these are not covered: remote bookmarks and tags, the
 operation log as a place to read from (``repo.at(operation)``),
 conflicts, fetch and push. Each will get the same treatment: a real
 script first, then the shape it asks for.
+
+Hunks
+-----
+
+**A hunk is a value you choose with Python.** `Commit.hunks` yields
+`Hunk` records, and ``hunks=`` takes any iterable of them, so a
+selection is a comprehension over fields the record names: path,
+kind, text, line ranges. The selection itself runs through
+`pyjj.hunk`, the engine behind ``pyjj hunk``, so the CLI and a script
+choose identically.
+
+`Hunk.id` hashes the hunk's lines and three lines of context, not its
+position. A hunk read before a verb rewrote the commit still selects
+its region, which is the hunk-level form of a `Commit` following its
+change.
+
+Considered and rejected:
+
+- The binding's ``{path: [index]}`` map. An index is a position in
+  one diff, so a rewrite earlier in the block can make it name a
+  different region without any error.
+- A selection builder (``commit.select().path(...).hunk(...)``). It
+  adds a vocabulary for what a list comprehension already says.
+
+Not covered: line-level selection inside a hunk, which ``pyjj hunk``'s
+``new``/``old`` specs do. A `Hunk` could grow it as ``hunk.lines(...)``
+once a script asks for it.
 
 Found on the way
 ----------------

@@ -21,7 +21,11 @@ from typing import TYPE_CHECKING, Final, Protocol
 
 import pyjj_bindings as _bindings
 
+from . import hunk as _hunk
+
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from pyjj_bindings import ReadonlyRepo, UserSettings
 
     from .revset import Revset, RevsetLike
@@ -107,6 +111,85 @@ class FileChange:
     @classmethod
     def from_raw(cls, raw: _bindings.DiffEntry) -> FileChange:
         return cls(raw.path, ChangeKind(raw.status), raw.source_path)
+
+
+class HunkKind(StrEnum):
+    INSERT = "insert"
+    DELETE = "delete"
+    REPLACE = "replace"
+
+
+@dataclass(frozen=True, slots=True)
+class Hunk:
+    """One changed region of one file, in jj's line diff.
+
+    `old` and `new` are the 1-based line numbers the hunk covers in the
+    parent's file and in the commit's, as an editor shows them. `id`
+    hashes the hunk's kind, its lines and three lines of context, so it
+    names the same hunk after the commit is rewritten, as long as the
+    hunk itself did not change; `index` does not survive that.
+
+    Pass hunks to `Transaction.squash` and `Transaction.split` as
+    ``hunks=``, to move or split off exactly those regions.
+    """
+
+    path: str
+    index: int
+    id: str
+    kind: HunkKind
+    removed: str
+    added: str
+    old: range
+    new: range
+
+    @classmethod
+    def from_raw(cls, path: str, raw: _hunk.Hunk) -> Hunk:
+        return cls(path, raw.index, raw.id, HunkKind(raw.type),
+                   raw.removed.decode(), raw.added.decode(),
+                   raw.old.numbers, raw.new.numbers)
+
+    @property
+    def short_id(self) -> str:
+        """The id as `pyjj hunk list` prints it."""
+        return _hunk.short_hunk_id(self.id)
+
+
+class EdgeKind(StrEnum):
+    #: A parent, inside the revset.
+    DIRECT = "direct"
+    #: The nearest ancestor inside the revset, past commits it leaves out.
+    INDIRECT = "indirect"
+    #: An ancestor outside the revset's domain, such as a range's base.
+    MISSING = "missing"
+
+
+@dataclass(frozen=True, slots=True)
+class Edge:
+    target: CommitId
+    kind: EdgeKind
+
+
+@dataclass(frozen=True, slots=True)
+class GraphRow:
+    """One row of `jj log`'s graph: a commit and its edges down to the
+    ancestors the revset keeps."""
+
+    commit: Commit
+    edges: tuple[Edge, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class Absorbed:
+    """What `Transaction.absorb` moved.
+
+    `source` is the rewritten source, or `None` when everything moved
+    out of it and jj abandoned it. `into` holds the ancestors that
+    received changes, parents first.
+    """
+
+    source: Commit | None
+    into: tuple[Commit, ...]
+    rebased: int
 
 
 class _View(Protocol):
@@ -282,6 +365,29 @@ class Commit:
         else:
             entries = against._raw.diff_with_copies(self._raw)
         return [FileChange.from_raw(entry) for entry in entries]
+
+    def hunks(self, paths: Sequence[str] | None = None) -> Iterator[Hunk]:
+        """This commit's changed regions, file by file, against the
+        merged parents.
+
+        `paths` narrows it to files or directories. Files are read as the
+        iteration reaches them. A binary file has no line hunks and is
+        left out; name it in ``paths=`` to move it whole. A conflicted
+        file raises `ValueError`: resolve it first.
+        """
+        repo = self._view._raw_repo
+        changed = [entry.path for entry in
+                   self._raw.diff_from_parents(repo, list(paths) if paths else None)]
+        before_all = self._raw.parent_contents(repo, changed)
+        for path in changed:
+            if self._raw.file_kind(path).endswith("conflict"):
+                raise ValueError(f"{path}: the file has a conflict; resolve it first")
+            before = before_all.get(path) or b""
+            after = self._raw.read_file(path) if self._raw.file_exists(path) else b""
+            if _hunk.is_binary(before) or _hunk.is_binary(after):
+                continue
+            for raw in _hunk.get_hunks(before, after):
+                yield Hunk.from_raw(path, raw)
 
 
 @dataclass(frozen=True, slots=True)

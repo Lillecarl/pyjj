@@ -25,12 +25,23 @@ from typing import TYPE_CHECKING, overload
 
 import pyjj_bindings as _bindings
 
+from . import hunk as _hunk
 from . import session as _session
-from .objects import Bookmark, Commit, Operation
+from .objects import (
+    Absorbed,
+    Bookmark,
+    Commit,
+    CommitId,
+    Edge,
+    EdgeKind,
+    GraphRow,
+    Hunk,
+    Operation,
+)
 from .revset import Revset, _text
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Iterable, Sequence
 
     from pyjj_bindings import ReadonlyRepo, UserSettings, Workspace
 
@@ -133,6 +144,17 @@ class Repo:
             e.add_note(f"revset {expression!r}")
             raise
         return [self._commit(raw) for raw in found]
+
+    def _graph(self, expression: str, limit: int | None) -> list[GraphRow]:
+        try:
+            nodes = self._inner._repo.log_graph(self.settings, expression, limit=limit)
+        except _bindings.JjError as e:
+            e.add_note(f"revset {expression!r}")
+            raise
+        return [GraphRow(self._commit(node.commit),
+                         tuple(Edge(CommitId(edge.target.hex()), EdgeKind(edge.edge_type))
+                               for edge in node.edges))
+                for node in nodes]
 
     def revs(self, revisions: RevsetLike = "all()") -> Revset:
         """A revset over this repository. Evaluated when used, not here."""
@@ -278,6 +300,11 @@ class Transaction:
             e.add_note(f"revset {expression!r}")
             raise
 
+    def _graph(self, expression: str, limit: int | None) -> list[GraphRow]:
+        # The binding draws graphs from a ReadonlyRepo only.
+        raise TypeError(f"revset {expression!r}: a graph is drawn from a Repo, "
+                        "not inside a transaction; read it after the block")
+
     def revs(self, revisions: RevsetLike = "all()") -> Revset:
         """A revset over the block's current state. Commits passed in
         follow their changes, as verb arguments do."""
@@ -357,38 +384,125 @@ class Transaction:
         self.new(described)
         return self._follow(described)
 
+    def _selection(self, commit: Commit, paths: Sequence[str] | None,
+                   hunks: Iterable[Hunk]) -> dict[str, bytes | None]:
+        """The content of each file `paths` and `hunks` select from
+        `commit`, in the shape the binding's ``*_edited`` verbs take.
+
+        Hunks are found by id in `commit` as it is now, so hunks read
+        from an earlier version of a followed commit still select.
+        """
+        ids: dict[str, list[str]] = {}
+        for h in hunks:
+            ids.setdefault(h.path, []).append(h.id)
+        files = {path: _hunk.FileSpec.model_validate({"hunks": chosen})
+                 for path, chosen in ids.items()}
+        if paths:
+            changed = [entry.path for entry in
+                       commit.raw.diff_from_parents(self._raw_repo, list(paths))]
+            for path in changed:
+                files[path] = _hunk.FileSpec(action="keep")
+        try:
+            selected = _hunk.select_changes(
+                self._raw_repo, commit.raw, _hunk.Spec(files=files, default="reset"))
+        except ValueError as e:
+            raise _session.PyjjError(f"{commit}: {e}") from e
+        return selected.overrides
+
     def squash(self, revision: RevsetLike = "@", *, into: RevsetLike | None = None,
-               paths: Sequence[str] | None = None, keep_emptied: bool = False) -> Commit:
-        """`jj squash -r REVISION --into INTO [PATHS]`. `into` defaults
-        to the only parent. Returns the destination as rewritten."""
+               paths: Sequence[str] | None = None, hunks: Iterable[Hunk] | None = None,
+               keep_emptied: bool = False) -> Commit:
+        """`jj squash -r REVISION --into INTO`: move the changes into
+        another commit. `into` defaults to the only parent.
+
+        `paths` (files or directories) and `hunks` (from
+        `Commit.hunks`) narrow what moves; together they select both.
+        Returns the destination as rewritten.
+        """
         source = self._resolve(revision)
         destination = self._resolve(into) if into is not None else None
-        written = self._atomic.squash(
-            source.raw, into=None if destination is None else destination.raw,
-            paths=paths, keep_emptied=keep_emptied)
+        if hunks is None:
+            written = self._atomic.squash(
+                source.raw, into=None if destination is None else destination.raw,
+                paths=paths, keep_emptied=keep_emptied)
+            return self._done(written)[0]
+        if destination is None:
+            destination = source.parent
+        self._atomic._guard([source.raw, destination.raw])
+        builder = self.raw.squash_edited(
+            source.raw, destination.raw, self._selection(source, paths, hunks),
+            keep_emptied=keep_emptied)
+        if builder is None:
+            raise _session.PyjjError(f"squash {source}: the selection names no change")
+        written = builder.write(self._raw_repo)
+        self._atomic._finish(written)
         return self._done(written)[0]
 
     def split(self, revision: RevsetLike = "@", paths: Sequence[str] = (), *,
+              hunks: Iterable[Hunk] | None = None,
               message: str | None = None, parallel: bool = False) -> tuple[Commit, Commit]:
-        """`jj split -r REVISION PATHS`: `paths` into the first commit,
-        the rest into the second. Returns both."""
-        first, second = self._atomic.split(
-            self._resolve(revision).raw, paths=list(paths) or None,
-            message=message, parallel=parallel)
+        """`jj split -r REVISION PATHS`: what `paths` and `hunks` select
+        into the first commit, the rest into the second. Returns both."""
+        target = self._resolve(revision)
+        if hunks is None:
+            first, second = self._atomic.split(
+                target.raw, paths=list(paths) or None, message=message, parallel=parallel)
+            one, two = self._done([first, second])
+            return one, two
+        self._atomic._guard([target.raw])
+        selection = self._selection(target, paths, hunks)
+        if not selection:
+            raise _session.PyjjError(f"split {target}: the selection names no change")
+        builder = self.raw.split_selected_edited(target.raw, selection)
+        if message is not None:
+            builder.set_description(message)
+        first = builder.write(self._raw_repo)
+        rest = (self.raw.split_remainder_parallel(target.raw, first) if parallel
+                else self.raw.split_remainder(target.raw, first))
+        second = rest.write(self._raw_repo)
+        self._atomic._finish(first, second)
         one, two = self._done([first, second])
         return one, two
 
-    def abandon(self, revisions: RevsetLike, *, retain_bookmarks: bool = False) -> list[Commit]:
+    def abandon(self, revisions: RevsetLike, *, retain_bookmarks: bool = False,
+                restore_descendants: bool = False) -> list[Commit]:
         """`jj abandon REVISIONS`. Bookmarks on them are deleted, unless
-        `retain_bookmarks` moves them to the parents instead. Returns
-        what was abandoned."""
+        `retain_bookmarks` moves them to the parents instead.
+
+        `restore_descendants` keeps each descendant's files exactly as
+        they are, rather than rebasing its changes onto the new parents
+        (`--restore-descendants`). Returns what was abandoned.
+        """
         targets = self._resolve_all(revisions)
         self._atomic._guard([c.raw for c in targets])
+        if restore_descendants:
+            self.raw.abandon_restoring_descendants(
+                self._ids(targets), delete_abandoned_bookmarks=not retain_bookmarks)
+            return targets
         for commit in targets:
             self.raw.abandon_commit(commit.raw)
         # jj_lib's default moves the bookmarks; jj's CLI deletes them.
         self.raw.rebase_descendants(delete_abandoned_bookmarks=not retain_bookmarks)
         return targets
+
+    def absorb(self, revision: RevsetLike = "@", *, into: RevsetLike | None = None,
+               paths: Sequence[str] | None = None) -> Absorbed:
+        """`jj absorb --from REVISION --into INTO`: move each change into
+        the ancestor that last touched those lines.
+
+        `into` narrows the candidates (default: `mutable()`). Immutable
+        destinations are refused unless the block allows them.
+        """
+        source = self._resolve(revision)
+        stats = self.raw.absorb(
+            self.settings, source.raw, None if into is None else _text(into),
+            list(paths) if paths else None,
+            check_immutable=not self._atomic._allow_immutable)
+        self.raw.rebase_descendants()
+        return Absorbed(
+            source=None if stats.source is None else self._done(stats.source)[0],
+            into=tuple(self._done(stats.destinations)),
+            rebased=stats.num_rebased)
 
     def rebase(self, *, revisions: RevsetLike | None = None,
                source: RevsetLike | None = None,
