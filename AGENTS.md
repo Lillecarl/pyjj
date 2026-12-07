@@ -11,8 +11,13 @@ filtering a shared monorepo tree — see "Reproducible builds" below.
   `jj-lib` as a normal crates.io dependency (pinned to the jj release this
   was last synced against — see its `Cargo.toml`), not a path dependency
   into a jj checkout — this repo has no jj monorepo source in it at all.
-- `pyjj/` — pure Python, wraps `pyjj_bindings` in a pythonic API. This is what
-  consumers (and `pyjj-cli`) should import, not `pyjj_bindings` directly.
+- `pyjj/` — pure Python. `pyjj` itself is the Pythonic layer (`open`,
+  `Repo`, `Commit`, `Revset`, ...; provisional, docs in `pyjj/docs`,
+  `nix build --file . docs`); `pyjj.raw` re-exports `pyjj_bindings`
+  unchanged, and code that needs a binding type spells it
+  `pyjj.raw.X`. Binding exception classes are on `pyjj` too.
+  `pyjj.session` is the older write layer; the new one writes through
+  it until it has parity (absorb, hunks, log, async), then it goes.
 - `pyjj-cli/` — CLI on top of `pyjj`.
 - `pyjjui/` — Textual TUI on top of `pyjj`. See `pyjjui/AGENTS.md` for its
   own architecture/testing/packaging notes (kept separate since it's a
@@ -544,9 +549,9 @@ repo layer has to pick a key no env var sets.
 
 ### The session API
 
-`pyjj.open()` and `repo.atomic()` (`pyjj/pyjj/session.py`) are the
-wrapper an agent uses; `pyjj` proper stays the jj_lib mirror. The
-vocabulary is jj's -- `revision`, `destination`, `into`, `after`,
+`pyjj.session.open()` and `repo.atomic()` (`pyjj/pyjj/session.py`)
+are the wrapper the skill documents, and what `pyjj python`'s `repo`
+and `Workflow.run` receive. The vocabulary is jj's -- `revision`, `destination`, `into`, `after`,
 `before`, `message`, `paths` -- so nobody learns a second set of names.
 
 **A block is one transaction.** The operations accumulate and the
@@ -603,7 +608,7 @@ imported once per process. Three registries:
 - **Workflows** (`pyjj.Workflow` subclasses). `cli/workflow.py` adds
   `workflow`/`wf` and loads extensions only when argv (or `COMP_LINE`
   during completion) names the command; every other run and Tab pays
-  nothing. Handler builds `pyjj.Repo(ws, settings)` from `_load`.
+  nothing. Handler builds `pyjj.session.Repo(ws, settings)` from `_load`.
 
 - **Hook points** (`HookPoint`; decorators `before_write`,
   `after_write`, `pre_push`, `post_push`, `workspace_added`).
@@ -2005,8 +2010,8 @@ trio alike. The lists there name which methods get one.
 - `pyjj`/`pyjj-bindings` versions track the jj release (`0.48.0`);
   `pyjj-cli`/`pyjjui` version independently (`0.1.0`). A
   version-consistency audit that flags the split as drift is wrong.
-- If `pyjj-bindings`'s public API shape changes, update `pyjj/pyjj/__init__.py`
-  (the re-export surface) to match.
+- `pyjj/pyjj/raw.py` re-exports the bindings wholesale. A new binding
+  exception class also goes into `pyjj/pyjj/__init__.py` by name.
 - `shells.default`'s `shellHook` unsets `PYTHONPATH`: nixpkgs' `python3` wrapper
   sets it to its own site-packages, and if that leaks into a project venv
   built against a *different* python minor version, the venv's `sysconfig`
