@@ -114,6 +114,8 @@ let
           pyjj-cli
           ps.pytest
           ps.anyio
+          # `pyjj.aio` promises trio as well as asyncio; its tests run on both.
+          ps.trio
           # `cli_surface` reads `jj util markdown-help` with a real
           # CommonMark parser rather than by matching lines.
           ps.markdown-it-py

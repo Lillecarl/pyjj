@@ -29,6 +29,7 @@ from pyjj_bindings import WorkspaceInitError as WorkspaceInitError
 from pyjj_bindings import WorkspaceLoadError as WorkspaceLoadError
 from pyjj_bindings import __version__ as __version__
 
+from . import aio as aio
 from . import extensions as extensions
 from . import fast_forward as fast_forward
 from . import hunk as hunk
@@ -36,6 +37,12 @@ from . import oplog as oplog
 from . import raw as raw
 from . import session as session
 from . import view_diff as view_diff
+from .aio import AsyncCommit as AsyncCommit
+from .aio import AsyncRepo as AsyncRepo
+from .aio import AsyncRevset as AsyncRevset
+from .aio import AsyncTransaction as AsyncTransaction
+from .aio import AsyncTree as AsyncTree
+from .aio import open_async as open_async
 from .extensions import HookPoint as HookPoint
 from .extensions import HookRefusal as HookRefusal
 from .extensions import Identity as Identity
@@ -88,7 +95,8 @@ from .session import PyjjError as PyjjError
 from .session import RevisionError as RevisionError
 
 __all__ = [
-    "Absorbed", "BackendError", "Bookmark", "Bookmarks", "ChangeId", "ChangeKind",
+    "Absorbed", "AsyncCommit", "AsyncRepo", "AsyncRevset", "AsyncTransaction", "AsyncTree",
+    "BackendError", "Bookmark", "Bookmarks", "ChangeId", "ChangeKind",
     "CheckoutError", "Commit", "CommitId", "ConfigError", "Conflict", "ConflictError",
     "CrossWorkspaceError", "Edge", "EdgeKind", "Fetched", "FileChange", "GitExportError",
     "GitFetchError", "GitImportError", "GitObjectFormatMismatchError", "GitPushError",
@@ -99,7 +107,7 @@ __all__ = [
     "RevsetEvalError",
     "RevsetParseError", "Signature", "Tag", "Tags", "Transaction", "TransactionError", "Tree",
     "Workflow", "WorkingCopyError", "WorkspaceAddedContext", "WorkspaceInitError",
-    "WorkspaceLoadError", "WriteContext", "after_write", "before_write", "bookmark",
-    "extensions", "fast_forward", "hunk", "identity", "open", "oplog", "post_push", "pre_push",
-    "quote", "raw", "session", "symbol", "view_diff", "workspace_added",
+    "WorkspaceLoadError", "WriteContext", "after_write", "aio", "before_write", "bookmark",
+    "extensions", "fast_forward", "hunk", "identity", "open", "open_async", "oplog",
+    "post_push", "pre_push", "quote", "raw", "session", "symbol", "view_diff", "workspace_added",
 ]
