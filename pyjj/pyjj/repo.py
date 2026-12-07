@@ -362,6 +362,10 @@ class Transaction:
         return Commit(raw, self)
 
     def _evaluate(self, expression: str) -> list[Commit]:
+        if self._closed:
+            # Commits a verb returned outlive the block; their reads
+            # answer from the repository the block wrote to.
+            return self._repo._evaluate(expression)
         ids = self._revset_ids(expression)
         return [self._commit(self._raw_repo.get_commit(i)) for i in ids]
 
@@ -374,13 +378,18 @@ class Transaction:
             raise
 
     def _graph(self, expression: str, limit: int | None) -> list[GraphRow]:
+        if self._closed:
+            return self._repo._graph(expression, limit)
         # The binding draws graphs from a ReadonlyRepo only.
         raise TypeError(f"revset {expression!r}: a graph is drawn from a Repo, "
                         "not inside a transaction; read it after the block")
 
     def revs(self, revisions: RevsetLike = "all()") -> Revset:
         """A revset over the block's current state. Commits passed in
-        follow their changes, as verb arguments do."""
+        follow their changes, as verb arguments do. After the block it
+        is a revset over the `Repo`."""
+        if self._closed:
+            return self._repo.revs(revisions)
         if isinstance(revisions, str | Revset):
             return Revset(_text(revisions), self)
         return Revset(_text(self._resolve_all(revisions)), self)
@@ -407,12 +416,14 @@ class Transaction:
 
     def _resolve(self, revision: RevsetLike) -> Commit:
         """Exactly one commit, as of now."""
+        self._check_open()
         if isinstance(revision, Commit):
             return self._follow(revision)
         text = _text(revision)
         return _single(text, _unknown_is_lookup(self._evaluate, text))
 
     def _resolve_all(self, revisions: RevsetLike) -> list[Commit]:
+        self._check_open()
         if isinstance(revisions, Commit):
             return [self._follow(revisions)]
         if isinstance(revisions, str | Revset | _Ref):

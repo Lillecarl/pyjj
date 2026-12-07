@@ -234,6 +234,13 @@ def test_a_transaction_is_dead_after_its_block(repo) -> None:
         tx["@"]
 
 
+def test_commits_a_block_returned_still_read_after_it(repo) -> None:
+    with repo.transaction("t") as tx:
+        described = tx.describe("@-", "wired")
+    assert described.revs.parents().one().subject == "add lexer"
+    assert [c.subject for c in described.revs] == ["wired"]
+
+
 @pytest.fixture
 def topics(tmp_path, monkeypatch) -> pyjj.Repo:
     root = tmp_path / "repo"
