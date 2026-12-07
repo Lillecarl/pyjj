@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, Generic, Literal, TypeVar, overload
 import pyjj_bindings as _bindings
 
 from . import hunk as _hunk
+from . import oplog as _oplog
 from . import session as _session
 from .objects import (
     Absorbed,
@@ -145,14 +146,15 @@ class Repo:
 
     def at(self, operation: Operation | str) -> Repo:
         """This repository as it was after `operation`, read-only:
-        jj's ``--at-op``. `operation` is an `Operation` or a full id.
+        jj's ``--at-op``. `operation` is an `Operation` or a name as jj
+        takes one: an id or a unique prefix, ``@``, ``@-`` and so on.
 
         The view never moves, and refuses `reload`, `snapshot`,
         `fetch` and `transaction`. Reads are as they were then:
         `working_copy`, bookmarks, revsets.
         """
         raw_op = (operation.raw if isinstance(operation, Operation)
-                  else self.raw.load_operation(operation))
+                  else _oplog.resolve(self.raw, operation))
         return Repo(self._inner, at=self.raw.load_at_operation(raw_op))
 
     def _check_live(self, verb: str) -> None:

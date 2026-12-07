@@ -490,6 +490,8 @@ def test_at_reads_a_past_operation_and_refuses_to_write(repo) -> None:
     assert old["@-"].subject == "wire them up"
     assert repo["@-"].subject == "renamed"
     assert repo.at(before.id).operation == before
+    assert repo.at(before.short()).operation == before
+    assert repo.at("@-").operation == before
     with pytest.raises(pyjj.PyjjError, match="pinned"):
         old.transaction("t").__enter__()
 

@@ -32,6 +32,7 @@ from pyjj_bindings import __version__ as __version__
 from . import extensions as extensions
 from . import fast_forward as fast_forward
 from . import hunk as hunk
+from . import oplog as oplog
 from . import raw as raw
 from . import session as session
 from . import view_diff as view_diff
@@ -99,6 +100,6 @@ __all__ = [
     "RevsetParseError", "Signature", "Tag", "Tags", "Transaction", "TransactionError", "Tree",
     "Workflow", "WorkingCopyError", "WorkspaceAddedContext", "WorkspaceInitError",
     "WorkspaceLoadError", "WriteContext", "after_write", "before_write", "bookmark",
-    "extensions", "fast_forward", "hunk", "identity", "open", "post_push", "pre_push", "quote",
-    "raw", "session", "symbol", "view_diff", "workspace_added",
+    "extensions", "fast_forward", "hunk", "identity", "open", "oplog", "post_push", "pre_push",
+    "quote", "raw", "session", "symbol", "view_diff", "workspace_added",
 ]

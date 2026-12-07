@@ -2194,54 +2194,11 @@ def _resolve_template(settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace, a
 
 
 def _resolve_operation(repo: pyjj.raw.ReadonlyRepo, name: str | None) -> pyjj.raw.Operation:
-    """Resolve an operation the way `jj` names them on the command line.
-
-    `@` means the operation the repo is loaded at, and `None` means `@`
-    too, so a command can pass an absent argument straight through.
-    Anything else is a hex id, which is what the binding takes.
-
-    A trailing run of `-` or `+` walks the operation log: `@-` is the
-    operation before this one, `@--` the one before that, and `+` walks
-    the other way. A step that has no one operation to land on is an
-    error, since the name has to mean exactly one.
-
-    A hex id may be a unique prefix, the way `jj` takes one: the full
-    id loads directly, and anything shorter is matched against the
-    operations reachable from here.
-    """
-    if not name:
-        return repo.operation
-    symbol = name.rstrip("-+")
-    steps = name[len(symbol):]
-    if symbol == "@":
-        operation = repo.operation
-    else:
-        try:
-            operation = repo.load_operation(symbol)
-        except pyjj.JjError as load_error:
-            operation = _resolve_operation_prefix(repo, symbol, load_error)
-    children = None
-    for index, step in enumerate(steps):
-        if step == "-":
-            neighbours = operation.parents()
-        else:
-            if children is None:
-                # A child is only findable by walking the log: an
-                # operation records its parents, not the other way
-                # round.
-                children = {}
-                for other in repo.operation_log():
-                    for parent in other.parent_ids:
-                        children.setdefault(parent, []).append(other)
-            neighbours = children.get(operation.id, [])
-        if len(neighbours) != 1:
-            reached = name[:len(symbol) + index + 1]
-            raise CommandError(
-                f"The operation {reached!r} resolves to "
-                f"{'no' if not neighbours else 'more than one'} operation"
-            )
-        operation = neighbours[0]
-    return operation
+    """`pyjj.oplog.resolve`, with its refusals as this command's error."""
+    try:
+        return pyjj.oplog.resolve(repo, name)
+    except pyjj.PyjjError as e:
+        raise CommandError(str(e)) from None
 
 
 def _restore_what(
@@ -2270,24 +2227,6 @@ def _restore_what(
                 "[possible values: repo, remote-tracking]"
             )
     return translated
-
-
-def _resolve_operation_prefix(repo: pyjj.raw.ReadonlyRepo, symbol: str, load_error: pyjj.JjError) -> pyjj.raw.Operation:
-    """The one reachable operation whose id starts with `symbol`.
-
-    Called with the error a direct `load_operation(symbol)` raised, so
-    a full id that simply names nothing unreachable stays that error.
-    Several matches is ambiguous, and says so rather than picking.
-    """
-    matches = [op for op in repo.operation_log()
-               if op.id.startswith(symbol)]
-    if len(matches) == 1:
-        return matches[0]
-    if not matches:
-        raise load_error from None
-    raise CommandError(
-        f"operation id prefix {symbol!r} is ambiguous "
-        f"({len(matches)} operations match)") from None
 
 
 # The bar after a file's line count is scaled to fit the terminal in jj.
