@@ -77,6 +77,13 @@ def test_a_verb_names_the_count_with_the_same_error(repo) -> None:
         tx.describe("main..@-", "x")
 
 
+def test_refs_and_operations_are_values(repo) -> None:
+    assert repo.bookmarks["main"] == repo.bookmarks["main"]
+    assert len({repo.bookmarks["main"], repo.bookmarks["main"]}) == 1
+    assert len({repo.operation, repo.operation}) == 1
+    assert "raw" not in repr(repo.bookmarks["main"])
+
+
 def test_commits_are_values(repo) -> None:
     assert repo["@-"] == repo["@-"]
     assert len({repo["@-"], repo["@-"], repo["@--"]}) == 2

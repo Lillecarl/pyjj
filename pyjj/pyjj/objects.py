@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import datetime as dt
 from collections.abc import Iterator, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import TYPE_CHECKING, Final, Protocol
 
@@ -455,7 +455,7 @@ class _Ref:
 class Bookmark(_Ref):
     """A local bookmark and where it points."""
 
-    raw: _bindings.Bookmark
+    raw: _bindings.Bookmark = field(compare=False, repr=False)
 
     def __str__(self) -> str:
         return self.name
@@ -465,7 +465,7 @@ class Bookmark(_Ref):
 class Tag(_Ref):
     """A local tag and where it points."""
 
-    raw: _bindings.Tag
+    raw: _bindings.Tag = field(compare=False, repr=False)
 
     def __str__(self) -> str:
         return self.name
@@ -482,7 +482,7 @@ class RemoteBookmark(_Ref):
 
     remote: str
     tracked: bool
-    raw: _bindings.RemoteBookmark
+    raw: _bindings.RemoteBookmark = field(compare=False, repr=False)
 
     def __str__(self) -> str:
         return self.raw.symbol
@@ -499,7 +499,7 @@ class Operation:
     ended: dt.datetime
     workspace: str | None
     parent_ids: tuple[str, ...]
-    raw: _bindings.Operation
+    raw: _bindings.Operation = field(compare=False, repr=False)
 
     @classmethod
     def from_raw(cls, raw: _bindings.Operation) -> Operation:
