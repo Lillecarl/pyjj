@@ -179,6 +179,21 @@ class GraphRow:
 
 
 @dataclass(frozen=True, slots=True)
+class Conflict:
+    """One conflicted path of a commit.
+
+    `sides` is how many versions disagree: 2 for an ordinary merge
+    conflict. `markers` is the file with jj's conflict markers, as the
+    working copy shows it, and `None` where the conflict is not
+    between two files' text (a file against a directory, say).
+    """
+
+    path: str
+    sides: int
+    markers: str | None
+
+
+@dataclass(frozen=True, slots=True)
 class Fetched:
     """What `Repo.fetch` imported. `failed` names refs Git could not
     update; the rest of the fetch still happened."""
@@ -376,6 +391,17 @@ class Commit:
         else:
             entries = against._raw.diff_with_copies(self._raw)
         return [FileChange.from_raw(entry) for entry in entries]
+
+    def conflicts(self) -> list[Conflict]:
+        """This commit's conflicted paths. Empty when `has_conflict` is
+        false. `Transaction.resolve` takes edited `markers` back."""
+        out: list[Conflict] = []
+        for path, sides, _adds, _objects in self._raw.conflicted_paths():
+            text = None
+            if self._raw.file_kind(path) == "file-conflict":
+                text = self._raw.materialize_conflict(self._view.settings, path).decode()
+            out.append(Conflict(path, sides, text))
+        return out
 
     def hunks(self, paths: Sequence[str] | None = None) -> Iterator[Hunk]:
         """This commit's changed regions, file by file, against the

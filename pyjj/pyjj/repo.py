@@ -21,7 +21,7 @@ from __future__ import annotations
 from collections.abc import Iterator, Mapping, MutableMapping
 from contextlib import contextmanager
 from pathlib import Path
-from typing import TYPE_CHECKING, Generic, TypeVar, overload
+from typing import TYPE_CHECKING, Generic, Literal, TypeVar, overload
 
 import pyjj_bindings as _bindings
 
@@ -647,6 +647,37 @@ class Transaction:
         """`jj revert -r REVISIONS -o ONTO`: the reverse of each, chained."""
         return self._done(self._atomic.revert(
             [c.raw for c in self._resolve_all(revisions)], destination=self._resolve(onto).raw))
+
+    def resolve(self, revision: RevsetLike = "@",
+                contents: Mapping[str, str | bytes] | None = None, *,
+                take: Literal["ours", "theirs"] | None = None,
+                paths: Sequence[str] | None = None) -> Commit:
+        """`jj resolve`: settle conflicts in one commit, one rewrite.
+
+        Either `contents`, the edited text of each path -- markers left
+        in place keep that part conflicted, as in a working copy -- or
+        `take`, which keeps one side of each path in `paths` (default:
+        every conflicted path), as `jj resolve --tool :ours` and
+        `:theirs` do. Returns the rewritten commit.
+        """
+        if (contents is None) == (take is None):
+            raise _session.PyjjError("resolve takes exactly one of contents or take")
+        if contents is not None and paths is not None:
+            raise _session.PyjjError("paths goes with take; contents names its own paths")
+        target = self._resolve(revision)
+        self._atomic._guard([target.raw])
+        if contents is not None:
+            edited = {path: text.encode() if isinstance(text, str) else text
+                      for path, text in contents.items()}
+            builder = self.raw.resolve_conflicts(target.raw, edited)
+        else:
+            chosen = (list(paths) if paths
+                      else [path for path, *_ in target.raw.conflicted_paths()])
+            builder = self.raw.pick_conflict_sides(
+                target.raw, chosen, 0 if take == "ours" else 1)
+        written = builder.write(self._raw_repo)
+        self._atomic._finish(written)
+        return self._done(written)[0]
 
 
 def _targets(view: Repo | Transaction, ids: Sequence[_bindings.CommitId]) -> tuple[Commit, ...]:

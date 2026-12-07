@@ -57,6 +57,7 @@ from .objects import ChangeId as ChangeId
 from .objects import ChangeKind as ChangeKind
 from .objects import Commit as Commit
 from .objects import CommitId as CommitId
+from .objects import Conflict as Conflict
 from .objects import Edge as Edge
 from .objects import EdgeKind as EdgeKind
 from .objects import FileChange as FileChange
@@ -86,7 +87,7 @@ from .session import PyjjError as PyjjError
 
 __all__ = [
     "Absorbed", "BackendError", "Bookmark", "Bookmarks", "ChangeId", "ChangeKind",
-    "CheckoutError", "Commit", "CommitId", "ConfigError", "ConflictError",
+    "CheckoutError", "Commit", "CommitId", "ConfigError", "Conflict", "ConflictError",
     "CrossWorkspaceError", "Edge", "EdgeKind", "Fetched", "FileChange", "GitExportError",
     "GitFetchError", "GitImportError", "GitObjectFormatMismatchError", "GitPushError",
     "GraphRow", "HookPoint", "HookRefusal", "Hunk", "HunkKind", "Identity", "IdentityContext",

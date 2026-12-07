@@ -402,6 +402,29 @@ def conflicted(repo) -> pyjj.Repo:
     return repo
 
 
+def test_conflicts_carry_jj_markers(conflicted) -> None:
+    (conflict,) = conflicted["@"].conflicts()
+    assert (conflict.path, conflict.sides) == ("README.md", 2)
+    assert conflict.markers is not None
+    assert conflict.markers.startswith("# calc\n<<<<<<<")
+
+
+def test_resolve_with_edited_text(conflicted) -> None:
+    with conflicted.transaction("t") as tx:
+        settled = tx.resolve("@", {"README.md": "# calc\n\nB\n"})
+    assert not settled.has_conflict
+    assert settled.tree.text("README.md") == "# calc\n\nB\n"
+
+
+def test_resolve_by_taking_a_side(conflicted) -> None:
+    with conflicted.transaction("t") as tx:
+        settled = tx.resolve("@", take="ours")
+    assert not settled.has_conflict
+
+
+def test_resolve_takes_exactly_one_mode(conflicted) -> None:
+    with pytest.raises(pyjj.PyjjError, match="exactly one"), conflicted.transaction("t") as tx:
+        tx.resolve("@")
 
 
 def test_rewriting_an_already_conflicted_commit_is_not_a_new_conflict(conflicted) -> None:

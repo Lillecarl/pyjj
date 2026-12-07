@@ -272,8 +272,13 @@ what `pyjj.session` had is here: `Transaction.absorb`, ``hunks=`` on
 ``restore_descendants=`` on `Transaction.abandon`, and
 `Revset.graph` for `jj log`'s rows. pyjjui uses `pyjj.session` too.
 
-Beyond that, these are not covered: conflicts (reading the sides,
-resolving), remote tags, and push. Each will get the same treatment: a real
+Beyond that, these are not covered: remote tags, and push.
+
+Conflicts read as `Conflict` values with jj's marker text, and
+`Transaction.resolve` takes that text back edited, or keeps one side
+(``take=``). The marker text is the interface on purpose: it is what a
+person or an agent already edits in a working copy, and a partial edit
+leaves the rest conflicted, as there. Each will get the same treatment: a real
 script first, then the shape it asks for.
 
 Refs, remotes and the past

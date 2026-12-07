@@ -55,6 +55,9 @@ Values
 .. autoclass:: Hunk
    :members:
 
+.. autoclass:: Conflict
+   :members:
+
 .. autoclass:: HunkKind
    :members:
    :undoc-members:
