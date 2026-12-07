@@ -577,3 +577,13 @@ def test_rebase_source_returns_the_whole_subtree(repo) -> None:
     assert sorted(c.subject for c in moved) == ["", "add lexer", "wire them up"]
 
 
+def test_edit_moves_the_working_copy_and_checks_it_out(repo) -> None:
+    with repo.transaction("t") as tx:
+        tx.edit("subject('add parser')")
+        assert tx.working_copy.subject == "add parser"
+    assert repo.working_copy.subject == "add parser"
+    # The old `@` was empty and undescribed, so jj abandons it.
+    assert repo.revs("subject('wire them up')+").count() == 0
+    assert not (repo.root / "src/lexer.py").exists()
+
+

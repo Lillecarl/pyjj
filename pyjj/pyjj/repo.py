@@ -479,6 +479,21 @@ class Transaction:
         return self._done(self._atomic.describe(self._resolve(revision).raw, message=message))[0]
 
     def new(self, parents: RevsetLike = "@", message: str | None = None, *,
+    @property
+    def working_copy(self) -> Commit:
+        """`@` as of now."""
+        return self._resolve("@")
+
+    def edit(self, revision: RevsetLike) -> Commit:
+        """`jj edit REVISION`: make it the working-copy commit. The old
+        one is abandoned when it is empty, undescribed and nothing else
+        names it, as in jj."""
+        target = self._resolve(revision)
+        self._atomic._guard([target.raw])
+        self.raw.edit(self._repo.workspace_name, target.raw)
+        self.raw.rebase_descendants()
+        return self._follow(target)
+
             edit: bool = True) -> Commit:
         """`jj new PARENTS`: a commit on top of `parents`, made `@`
         unless `edit=False` (`--no-edit`)."""
