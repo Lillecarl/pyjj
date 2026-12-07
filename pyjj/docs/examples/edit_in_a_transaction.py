@@ -1,7 +1,7 @@
 # fixture: stack
-from pyjj import next as jj
+import pyjj
 
-repo = jj.open()
+repo = pyjj.open()
 parser, lexer = repo["subject('add parser')"], repo["subject('add lexer')"]
 
 with repo.transaction("fold the lexer into the parser") as tx:

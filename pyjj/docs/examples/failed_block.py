@@ -1,7 +1,7 @@
 # fixture: stack
-from pyjj import next as jj
+import pyjj
 
-repo = jj.open()
+repo = pyjj.open()
 before = repo.operation.id
 
 try:

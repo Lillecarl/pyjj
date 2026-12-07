@@ -1,7 +1,7 @@
 API reference
 =============
 
-.. currentmodule:: pyjj.next
+.. currentmodule:: pyjj
 
 Opening
 -------
@@ -14,10 +14,10 @@ Opening
 Revsets
 -------
 
-.. automodule:: pyjj.next.revset
+.. automodule:: pyjj.revset
    :no-members:
 
-.. currentmodule:: pyjj.next
+.. currentmodule:: pyjj
 
 .. autoclass:: Revset
    :members:

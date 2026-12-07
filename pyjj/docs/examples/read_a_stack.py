@@ -1,7 +1,7 @@
 # fixture: stack
-from pyjj import next as jj
+import pyjj
 
-repo = jj.open()
+repo = pyjj.open()
 
 # A revset is a query. Iterating it asks the repository.
 for commit in repo.revs("main..@-"):

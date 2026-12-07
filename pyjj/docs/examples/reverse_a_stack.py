@@ -2,12 +2,12 @@
 """Reverse a three-commit stack in one operation, then check the result.
 
 The CTF challenge `flip` (pyjj-cli/challenges/c_flip.py), solution and
-checker both, ported to `pyjj.next`.
+checker both, ported to `pyjj`.
 """
 
-from pyjj import next as jj
+import pyjj
 
-repo = jj.open()
+repo = pyjj.open()
 bottom, middle, top = reversed(repo.revs("main..@-").list())
 
 with repo.transaction("reverse the stack") as tx:

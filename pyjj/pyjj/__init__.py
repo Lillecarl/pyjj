@@ -1,7 +1,9 @@
-"""pyjj — pythonic API for Jujutsu VCS, built on pyjj_bindings.
+"""pyjj: scripting Jujutsu from Python.
 
-The bindings themselves are `pyjj.raw`. Their exception classes are
-also here, because every layer raises them.
+``pyjj.open()`` is the way in. The bindings it stands on are
+`pyjj.raw`; every wrapper reaches its binding object through
+``.raw``. The binding exception classes are also here, because every
+layer raises them.
 """
 
 from __future__ import annotations
@@ -31,6 +33,7 @@ from . import extensions as extensions
 from . import fast_forward as fast_forward
 from . import hunk as hunk
 from . import raw as raw
+from . import session as session
 from . import view_diff as view_diff
 from .extensions import HookPoint as HookPoint
 from .extensions import HookRefusal as HookRefusal
@@ -48,22 +51,38 @@ from .extensions import post_push as post_push
 from .extensions import pre_push as pre_push
 from .extensions import workspace_added as workspace_added
 from .fast_forward import NonFastForwardError as NonFastForwardError
-from .session import AsyncAtomic as AsyncAtomic
-from .session import Atomic as Atomic
+from .objects import Bookmark as Bookmark
+from .objects import ChangeId as ChangeId
+from .objects import ChangeKind as ChangeKind
+from .objects import Commit as Commit
+from .objects import CommitId as CommitId
+from .objects import FileChange as FileChange
+from .objects import Operation as Operation
+from .objects import Signature as Signature
+from .objects import Tree as Tree
+from .repo import Bookmarks as Bookmarks
+from .repo import MutableBookmarks as MutableBookmarks
+from .repo import Repo as Repo
+from .repo import Transaction as Transaction
+from .repo import open as open
+from .revset import Revset as Revset
+from .revset import bookmark as bookmark
+from .revset import quote as quote
+from .revset import symbol as symbol
 from .session import ConflictError as ConflictError
 from .session import PyjjError as PyjjError
-from .session import Repo as Repo
-from .session import open as open
-from .session import open_async as open_async
 
 __all__ = [
-    "AsyncAtomic", "Atomic", "BackendError", "CheckoutError", "ConfigError", "ConflictError",
-    "CrossWorkspaceError", "GitExportError", "GitFetchError", "GitImportError",
+    "BackendError", "Bookmark", "Bookmarks", "ChangeId", "ChangeKind", "CheckoutError",
+    "Commit", "CommitId", "ConfigError", "ConflictError", "CrossWorkspaceError",
+    "FileChange", "GitExportError", "GitFetchError", "GitImportError",
     "GitObjectFormatMismatchError", "GitPushError", "HookPoint", "HookRefusal", "Identity",
-    "IdentityContext", "JjError", "NonFastForwardError", "PushContext", "PushUpdate",
-    "PyjjError", "Repo", "RepoIndexError", "RepoInitError", "RepoLoadError", "RevsetEvalError",
-    "RevsetParseError", "TransactionError", "Workflow", "WorkingCopyError",
+    "IdentityContext", "JjError", "MutableBookmarks", "NonFastForwardError", "Operation",
+    "PushContext", "PushUpdate", "PyjjError", "Repo", "RepoIndexError", "RepoInitError",
+    "RepoLoadError", "Revset", "RevsetEvalError", "RevsetParseError", "Signature",
+    "Transaction", "TransactionError", "Tree", "Workflow", "WorkingCopyError",
     "WorkspaceAddedContext", "WorkspaceInitError", "WorkspaceLoadError", "WriteContext",
-    "after_write", "before_write", "extensions", "fast_forward", "hunk", "identity", "open",
-    "open_async", "post_push", "pre_push", "raw", "view_diff", "workspace_added",
+    "after_write", "before_write", "bookmark", "extensions", "fast_forward", "hunk",
+    "identity", "open", "post_push", "pre_push", "quote", "raw", "session", "symbol",
+    "view_diff", "workspace_added",
 ]

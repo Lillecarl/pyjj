@@ -1,7 +1,7 @@
 Design
 ======
 
-This page records the decisions behind `pyjj.next`, the alternatives
+This page records the decisions behind `pyjj`'s Pythonic layer, the alternatives
 each one was weighed against, and the evidence for the choice. The
 evidence is real scripts written against the existing layer and
 ported to this one. They are croshome's ``land`` workflow (plain mode)
@@ -12,10 +12,10 @@ solution and checker, and ``report``. The ports are in the
 Where we start
 --------------
 
-pyjj already has a high-level layer, `pyjj.open` with `pyjj.Repo` and
-`pyjj.Atomic` (``pyjj/session.py``). It covers writing well. A block
-is one operation, policy is enforced, and failures discard. Reading is
-where it stops: every read returns a binding object, so a script
+pyjj already had a high-level layer, `pyjj.session.open` with
+`pyjj.session.Repo` and `pyjj.session.Atomic`. It covered writing well. A block
+is one operation, policy is enforced, and failures discard. Reading was
+where it stopped: every read returns a binding object, so a script
 works with the bindings the moment it asks a question. In the ports,
 that showed as:
 
@@ -31,17 +31,16 @@ that showed as:
 - ``mark.target_ids[0]`` and a ``callable(description)`` guard to read
   bookmarks (c_report).
 
-**Decision: evolve, do not replace.** `pyjj.next` wraps
+**Decision: evolve, do not replace.** `pyjj` wraps
 `pyjj.session` for everything with policy in it: the snapshot, the
 immutability and conflict refusals, the fast-forward check, the
 extension hooks, the git export and the checkout after a block. That
 code holds most of the bugs the suite has found, and a second copy
-would have to find them again. What `pyjj.next` adds is the reading
-side and the argument handling. If the design is accepted,
-`pyjj.Repo` becomes `pyjj.next.Repo`, and the policy code stays where
-it is, underneath.
+would have to find them again. What `pyjj` adds is the reading side
+and the argument handling. The policy code stays underneath, and
+moves to a private module once `pyjj.session` has no other users.
 
-The alternatives were to change `pyjj.Repo` in place, or to write a new
+The alternatives were to change `pyjj.session.Repo` in place, or to write a new
 implementation. Changing it in place alters the return type of every
 read, and the scripts that use it today would keep running against
 objects with a different shape. A new implementation duplicates the
@@ -107,7 +106,7 @@ Considered and rejected:
   came from. So the up-cast belongs on the repository, which supplies
   that context.
 
-Today's layer has three different down-casts (``Repo.workspace``,
+`pyjj.session` has three different down-casts (``Repo.workspace``,
 ``Repo.settings``, ``Atomic.transaction``) and no public route to the
 `ReadonlyRepo`. One word for all of them is the change.
 
@@ -191,7 +190,7 @@ Names and arguments
 reads `tx.squash("@", into="@-")` without a manual. jj 0.48's help for
 ``rebase``, ``squash``, ``split`` and ``revert`` documents
 ``-o/--onto``. ``-d`` and ``--destination`` still parse, as hidden
-aliases (checked against the pinned binary). Today's layer says
+aliases (checked against the pinned binary). `pyjj.session` says
 ``destination``; this one uses the documented name.
 
 Where a jj flag name is a Python keyword, the argument takes a
@@ -221,7 +220,7 @@ open jj transaction, which the block's exit writes or discards. After
 the block, the `Transaction` refuses further use.
 
 `Repo` is not a context manager. It holds no lock and no handle that
-needs closing. Today's ``with pyjj.open() as repo:`` does nothing on
+needs closing. ``with pyjj.session.open() as repo:`` does nothing on
 exit, and syntax that suggests cleanup where none happens misleads.
 
 `open` snapshots the working copy by default, as every jj command does.
@@ -233,12 +232,12 @@ Async
 
 **Open. The prototype has no async API, and its shape works against
 one.** Two shapes were weighed. One is ``_async`` siblings on each
-method, as the bindings and today's layer have. The other is a
+method, as the bindings and `pyjj.session` have. The other is a
 separate `AsyncRepo` facade, as httpx does with ``Client`` and
 ``AsyncClient``. The facade is the likely choice. One object is then
 entirely one colour, so a script cannot mix the two by accident, and
 its revsets can offer ``async for``. A transaction would run on its
-own pinned thread, as `pyjj.Repo.atomic_async` already does, because a
+own pinned thread, as `pyjj.session.Repo.atomic_async` already does, because a
 binding `Transaction` must stay on the thread that created it.
 
 The conflict is with properties. These reads go to the commit store
@@ -256,16 +255,16 @@ Hooks and workflows
 
 Hooks and workflows are where scripts meet pyjj most, and their
 contexts still hand out binding objects (`WriteContext.base` is a
-`ReadonlyRepo`, `Workflow.run` gets today's `pyjj.Repo`). Once the
-namespace is settled, they carry `pyjj.next` objects: a hook's
+`ReadonlyRepo`, `Workflow.run` gets a `pyjj.session.Repo`). They
+should carry `pyjj` objects: a hook's
 ``before`` and ``after`` as repositories to read, and a workflow's
 ``repo`` as `Repo`.
 
 Not covered yet
 ---------------
 
-Before `pyjj.next` can replace `pyjj.Repo`, it needs what today's
-layer has and this one lacks. Today's layer has ``absorb``, hunk
+Before `pyjj.session` can go, `pyjj` needs what it has and this
+layer lacks. `pyjj.session` has ``absorb``, hunk
 selection on ``squash`` and ``split`` (``hunks=``), ``abandon
 --restore-descendants``, ``log`` (graph rows), an ``_async`` sibling
 on every reader, and ``atomic_async``. pyjjui uses that layer too.
@@ -278,9 +277,9 @@ script first, then the shape it asks for.
 Found on the way
 ----------------
 
-`pyjj.Atomic.abandon` keeps the bookmarks on an abandoned commit and
+`pyjj.session.Atomic.abandon` keeps the bookmarks on an abandoned commit and
 moves them to its parent. That is jj_lib's default, and ``jj abandon``
 does the opposite: it deletes them unless ``--retain-bookmarks`` is
 given. `Transaction.abandon` follows jj, and takes
-``retain_bookmarks``. `pyjj.Atomic` still has the bug, and so does
+``retain_bookmarks``. `pyjj.session.Atomic` still has the bug, and so does
 everything built on it.

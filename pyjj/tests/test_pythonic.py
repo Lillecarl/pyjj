@@ -1,5 +1,5 @@
-"""`pyjj.next`, the provisional Pythonic layer: the edges the
-documentation examples do not reach."""
+"""The Pythonic layer: the edges the documentation examples do not
+reach."""
 
 from __future__ import annotations
 
@@ -12,30 +12,30 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "docs" / "exampl
 
 import fixtures
 
-from pyjj import next as jj
+import pyjj
 
 
 @pytest.fixture
-def repo(tmp_path, monkeypatch) -> jj.Repo:
+def repo(tmp_path, monkeypatch) -> pyjj.Repo:
     root = tmp_path / "repo"
     builder = fixtures.build("stack", root, tmp_path / "home")
     for key, value in builder.env().items():
         monkeypatch.setenv(key, value)
-    return jj.open(root)
+    return pyjj.open(root)
 
 
-def subjects(revs: jj.Revset) -> list[str]:
+def subjects(revs: pyjj.Revset) -> list[str]:
     return [c.subject for c in revs]
 
 
 # ---- revsets, without a repository --------------------------------------
 
 def test_symbol_quotes_what_would_be_syntax() -> None:
-    assert str(jj.symbol('main"|all()')) == '"main\\"|all()"'
+    assert str(pyjj.symbol('main"|all()')) == '"main\\"|all()"'
 
 
 def test_operators_compose_in_jj_syntax() -> None:
-    a, b = jj.Revset("a"), jj.Revset("b")
+    a, b = pyjj.Revset("a"), pyjj.Revset("b")
     assert str((a | b) - "c") == "((a)|(b))~(c)"
     assert str(b.since(a).roots()) == "roots((a)..(b))"
     assert str("x" & a) == "(x)&(a)"
@@ -43,12 +43,12 @@ def test_operators_compose_in_jj_syntax() -> None:
 
 def test_an_unbound_revset_says_how_to_bind_it() -> None:
     with pytest.raises(TypeError, match=r"repo\.revs"):
-        list(jj.Revset("@"))
+        list(pyjj.Revset("@"))
 
 
 def test_change_id_round_trips_through_the_binding(repo) -> None:
     commit = repo["@-"]
-    assert jj.ChangeId(commit.change_id).raw == commit.raw.change_id
+    assert pyjj.ChangeId(commit.change_id).raw == commit.raw.change_id
 
 
 # ---- reading --------------------------------------------------------------
@@ -100,7 +100,7 @@ def test_a_stale_commit_follows_its_change(repo) -> None:
 
 def test_an_abandoned_commit_does_not_follow(repo) -> None:
     lexer = repo["subject('add lexer')"]
-    with pytest.raises(jj.PyjjError, match="abandoned"), repo.transaction("t") as tx:
+    with pytest.raises(pyjj.PyjjError, match="abandoned"), repo.transaction("t") as tx:
         tx.abandon(lexer)
         tx.describe(lexer, "gone")
 
@@ -136,7 +136,7 @@ def test_rebase_before_inserts(repo) -> None:
 
 
 def test_rebase_needs_exactly_one_of_each(repo) -> None:
-    with (pytest.raises(jj.PyjjError, match="onto, after or before; got none"),
+    with (pytest.raises(pyjj.PyjjError, match="onto, after or before; got none"),
           repo.transaction("t") as tx):
         tx.rebase(revisions="@")
 
@@ -155,23 +155,23 @@ def test_bookmarks_assign_and_delete(repo) -> None:
 def test_a_transaction_is_dead_after_its_block(repo) -> None:
     with repo.transaction("t") as tx:
         pass
-    with pytest.raises(jj.PyjjError, match="ended"):
+    with pytest.raises(pyjj.PyjjError, match="ended"):
         tx["@"]
 
 
 @pytest.fixture
-def topics(tmp_path, monkeypatch) -> jj.Repo:
+def topics(tmp_path, monkeypatch) -> pyjj.Repo:
     root = tmp_path / "repo"
     builder = fixtures.build("topics", root, tmp_path / "home")
     for key, value in builder.env().items():
         monkeypatch.setenv(key, value)
-    return jj.open(root)
+    return pyjj.open(root)
 
 
 def test_list_evaluates_once(repo, monkeypatch) -> None:
     calls = []
-    evaluate = jj.Repo._evaluate
-    monkeypatch.setattr(jj.Repo, "_evaluate",
+    evaluate = pyjj.Repo._evaluate
+    monkeypatch.setattr(pyjj.Repo, "_evaluate",
                         lambda self, text: calls.append(text) or evaluate(self, text))
     revs = repo.revs("main..@-")
     assert len(list(revs)) == 3
@@ -184,7 +184,7 @@ def test_branch_rebase_after_an_abandon_in_the_same_block(topics) -> None:
     The branch's roots must be asked of the block, after the abandon."""
     with topics.transaction("t") as tx:
         tx.abandon("beta")
-        tx.rebase(branch="@", onto=jj.bookmark("main"))
+        tx.rebase(branch="@", onto=pyjj.bookmark("main"))
     assert topics["@"].parent == topics.bookmarks["main"].target
     assert "beta" not in topics.bookmarks
     assert not topics.revs("subject('beta: add beta')")
@@ -230,6 +230,6 @@ def test_a_commit_inside_an_expression_is_its_commit_id(repo) -> None:
     tip = repo["@-"]
     with repo.transaction("t") as tx:
         tx.describe("@-", "renamed")
-        hidden = tx.revs(jj.Revset("none()") | tip).one()
+        hidden = tx.revs(pyjj.Revset("none()") | tip).one()
         assert hidden.id == tip.id
         assert hidden.subject == "wire them up"

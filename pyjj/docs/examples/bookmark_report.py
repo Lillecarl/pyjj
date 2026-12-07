@@ -2,15 +2,15 @@
 """A JSON report of every bookmark: its commit, subject and files.
 
 The CTF challenge `report` (pyjj-cli/challenges/c_report.py) ported to
-`pyjj.next`. Ids are strings already, so the report needs no
+`pyjj`. Ids are strings already, so the report needs no
 conversions.
 """
 
 import json
 
-from pyjj import next as jj
+import pyjj
 
-repo = jj.open()
+repo = pyjj.open()
 report = {
     name: {
         "commit": bookmark.target.id.short(12),

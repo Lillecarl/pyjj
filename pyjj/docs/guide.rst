@@ -94,7 +94,8 @@ it is.
 Going down a layer
 ------------------
 
-Each object's ``.raw`` is the binding object it wraps, and
-`Repo.wrap` turns a binding object back into a `pyjj.next` one. A
+Each object's ``.raw`` is the binding object it wraps, from
+`pyjj.raw`, and `Repo.wrap` turns a binding object back into a `pyjj`
+one. A
 transaction's ``.raw`` is the binding `Transaction`, and what is done
 through it is written or discarded with the block.

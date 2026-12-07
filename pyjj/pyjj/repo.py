@@ -1,8 +1,8 @@
 """`open()`, `Repo` and `Transaction`: the default path.
 
-    from pyjj import next as jj
+    import pyjj
 
-    repo = jj.open()
+    repo = pyjj.open()
     for commit in repo.revs("trunk()..@"):
         print(commit)
 
@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING, overload
 
 import pyjj_bindings as _bindings
 
-from .. import session as _session
+from . import session as _session
 from .objects import Bookmark, Commit, Operation
 from .revset import Revset, _text
 
@@ -71,7 +71,7 @@ class Repo:
         return cls(_session.Repo(workspace, settings))
 
     def __repr__(self) -> str:
-        return f"<pyjj.next.Repo {self.root}>"
+        return f"<pyjj.Repo {self.root}>"
 
     # ---- down-casts ---------------------------------------------------
 
@@ -236,7 +236,7 @@ class Transaction:
 
     def __repr__(self) -> str:
         state = "closed" if self._closed else "open"
-        return f"<pyjj.next.Transaction {state} on {self._repo.root}>"
+        return f"<pyjj.Transaction {state} on {self._repo.root}>"
 
     # ---- down-casts ---------------------------------------------------
 
