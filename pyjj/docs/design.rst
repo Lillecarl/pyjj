@@ -232,25 +232,27 @@ the last command left it. ``snapshot=False`` opts out.
 Async
 -----
 
-**Open. The prototype has no async API, and its shape works against
-one.** Two shapes were weighed. One is ``_async`` siblings on each
-method, as the bindings and `pyjj.session` have. The other is a
-separate `AsyncRepo` facade, as httpx does with ``Client`` and
-``AsyncClient``. The facade is the likely choice. One object is then
-entirely one colour, so a script cannot mix the two by accident, and
-its revsets can offer ``async for``. A transaction would run on its
-own pinned thread, as `pyjj.session.Repo.atomic_async` already does, because a
-binding `Transaction` must stay on the thread that created it.
+**Decided: a separate `AsyncRepo` facade**, as httpx has ``Client``
+and ``AsyncClient``. ``await pyjj.open_async()`` gives one. Each
+object is then entirely one colour, so a script cannot mix the two by
+accident, and its revsets offer ``async for``. A transaction runs on
+its own pinned thread, as `pyjj.session.Repo.atomic_async` already
+does, because a binding `Transaction` must stay on the thread that
+created it.
 
-The conflict is with properties. These reads go to the commit store
-or the index, and a property cannot be awaited: `Commit.parents`,
-`Commit.parent`, `Commit.is_empty`, `Commit.short_id` and
-`Commit.short_change_id`. `Commit.diff` and reads through `Commit.tree`
-do the same work, but they are methods. Field reads (`Commit.id`,
-`Commit.description`, `Commit.author`) are free. An async facade
-needs an ``AsyncCommit`` with methods for the first group, or the sync
-`Commit` needs to make them methods too. This has to be decided before
-the sync API is final.
+Properties that do IO stay properties on the sync `Commit`:
+`Commit.parents`, `Commit.parent`, `Commit.is_empty`,
+`Commit.short_id` and `Commit.short_change_id` read the commit store
+or the index, and a property cannot be awaited. The facade's
+``AsyncCommit`` has awaitable methods for those instead
+(``await commit.parent()``). Field reads (`Commit.id`,
+`Commit.description`, `Commit.author`) are free and stay attributes on
+both.
+
+The alternatives were ``_async`` siblings on every method, as the
+bindings and `pyjj.session` have, which puts both colours on one
+object and turns the sync API's properties into methods; and no async
+API at all, which keeps `pyjj.session` alive for pyjjui.
 
 Hooks and workflows
 -------------------
@@ -262,11 +264,16 @@ should carry `pyjj` objects: a hook's
 ``before`` and ``after`` as repositories to read, and a workflow's
 ``repo`` as `Repo`.
 
+**Decided: they switch once, after the async facade exists.** Until
+then `Workflow.run` and the ``repo`` in ``pyjj python`` stay
+`pyjj.session.Repo`, so croshome's ``land`` keeps working, and moves
+in the same change as the switch rather than twice.
+
 Not covered yet
 ---------------
 
-Before `pyjj.session` can go, `pyjj` needs the async API: an
-``_async`` sibling on every reader, and ``atomic_async``. The rest of
+Before `pyjj.session` can go, `pyjj` needs the async facade (see
+Async). The rest of
 what `pyjj.session` had is here: `Transaction.absorb`, ``hunks=`` on
 `Transaction.squash` and `Transaction.split`,
 ``restore_descendants=`` on `Transaction.abandon`, and
