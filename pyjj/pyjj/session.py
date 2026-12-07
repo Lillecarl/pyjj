@@ -767,8 +767,14 @@ class _PinnedThread:
 
     def __init__(self) -> None:
         self._calls: queue.SimpleQueue[_Call[Any] | None] = queue.SimpleQueue()
+        self._closed = False
         self._thread = threading.Thread(target=self._run, name="pyjj-atomic", daemon=True)
         self._thread.start()
+
+    @property
+    def is_current(self) -> bool:
+        """Whether the caller runs on this thread."""
+        return threading.current_thread() is self._thread
 
     def _run(self) -> None:
         while (call := self._calls.get()) is not None:
@@ -786,6 +792,10 @@ class _PinnedThread:
     async def call(self, fn: Callable[[], _T], *, outer: TracebackType | None = None) -> _T:
         """`fn()` on this thread. `outer` is the traceback an error passed
         in already had; frames this thread adds above it are cut."""
+        if self._closed:
+            # Nothing would run it, and the shielded wait below would
+            # never end.
+            raise PyjjError("the block has ended")
         call = _Call(fn, anyio.lowlevel.current_token(), outer)
         # An error's traceback holds this frame; `fn` may hold the
         # transaction, which the pinned thread alone may free.
@@ -800,6 +810,7 @@ class _PinnedThread:
         return call.result  # type: ignore[return-value]
 
     def close(self) -> None:
+        self._closed = True
         self._calls.put(None)
 
 
