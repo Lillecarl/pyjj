@@ -569,3 +569,11 @@ def test_a_merge_made_in_a_block_reads_after_it(repo) -> None:
         with pytest.raises(pyjj.PyjjError, match="read it after the block"):
             merge.diff()
     assert [c.path for c in merge.diff()] == []
+# ---- the rest of jj's verbs --------------------------------------------------
+
+def test_rebase_source_returns_the_whole_subtree(repo) -> None:
+    with repo.transaction("t") as tx:
+        moved = tx.rebase(source="subject('add lexer')", onto="main")
+    assert sorted(c.subject for c in moved) == ["", "add lexer", "wire them up"]
+
+

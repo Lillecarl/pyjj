@@ -635,7 +635,8 @@ class Transaction:
         """`jj rebase`: one of `revisions` (`-r`), `source` (`-s`) or
         `branch` (`-b`), and one of `onto` (`-o`), `after` (`-A`) or
         `before` (`-B`), with jj's meaning for each. Returns the moved
-        commits as they are now."""
+        commits as they are now: with `source` or `branch`, the
+        descendants that moved along too."""
         what = _exactly_one("revisions, source or branch",
                             revisions=revisions, source=source, branch=branch)
         where = _exactly_one("onto, after or before",
@@ -669,7 +670,9 @@ class Transaction:
                               target_root_ids=ids if whole else [],
                               new_parent_ids=parents, new_child_ids=children)
         self.raw.rebase_descendants()
-        return [self._follow(c) for c in moving]
+        moved = [self._follow(c) for c in moving]
+        # -s and -b move whole subtrees; the caller asked to move all of it.
+        return self._evaluate(f"({_text(moved)})::") if whole else moved
 
     def restore(self, paths: Sequence[str] | None = None, *,
                 into: RevsetLike = "@", from_: RevsetLike | None = None) -> Commit:
