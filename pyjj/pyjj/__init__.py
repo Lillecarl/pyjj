@@ -1,11 +1,30 @@
-"""pyjj — pythonic API for Jujutsu VCS, built on pyjj_bindings."""
+"""pyjj — pythonic API for Jujutsu VCS, built on pyjj_bindings.
+
+The bindings themselves are `pyjj.raw`. Their exception classes are
+also here, because every layer raises them.
+"""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-
-import pyjj_bindings as _bindings
-from pyjj_bindings import *  # noqa: F403
+from pyjj_bindings import BackendError as BackendError
+from pyjj_bindings import CheckoutError as CheckoutError
+from pyjj_bindings import ConfigError as ConfigError
+from pyjj_bindings import CrossWorkspaceError as CrossWorkspaceError
+from pyjj_bindings import GitExportError as GitExportError
+from pyjj_bindings import GitFetchError as GitFetchError
+from pyjj_bindings import GitImportError as GitImportError
+from pyjj_bindings import GitObjectFormatMismatchError as GitObjectFormatMismatchError
+from pyjj_bindings import GitPushError as GitPushError
+from pyjj_bindings import JjError as JjError
+from pyjj_bindings import RepoIndexError as RepoIndexError
+from pyjj_bindings import RepoInitError as RepoInitError
+from pyjj_bindings import RepoLoadError as RepoLoadError
+from pyjj_bindings import RevsetEvalError as RevsetEvalError
+from pyjj_bindings import RevsetParseError as RevsetParseError
+from pyjj_bindings import TransactionError as TransactionError
+from pyjj_bindings import WorkingCopyError as WorkingCopyError
+from pyjj_bindings import WorkspaceInitError as WorkspaceInitError
+from pyjj_bindings import WorkspaceLoadError as WorkspaceLoadError
 from pyjj_bindings import __version__ as __version__
 
 from . import extensions as extensions
@@ -37,11 +56,14 @@ from .session import Repo as Repo
 from .session import open as open
 from .session import open_async as open_async
 
-# Type checkers take the public names; a computed `__all__` would hide them.
-if not TYPE_CHECKING:
-    __all__ = [*_bindings.__all__, "AsyncAtomic", "Atomic", "ConflictError", "HookPoint",
-                "HookRefusal", "Identity", "IdentityContext", "NonFastForwardError", "PushContext",
-                "PushUpdate", "PyjjError", "Repo", "Workflow", "WorkspaceAddedContext",
-                "WriteContext", "after_write", "before_write", "extensions", "fast_forward",
-                "hunk", "identity", "open", "open_async", "post_push", "pre_push", "raw",
-                "view_diff", "workspace_added"]
+__all__ = [
+    "AsyncAtomic", "Atomic", "BackendError", "CheckoutError", "ConfigError", "ConflictError",
+    "CrossWorkspaceError", "GitExportError", "GitFetchError", "GitImportError",
+    "GitObjectFormatMismatchError", "GitPushError", "HookPoint", "HookRefusal", "Identity",
+    "IdentityContext", "JjError", "NonFastForwardError", "PushContext", "PushUpdate",
+    "PyjjError", "Repo", "RepoIndexError", "RepoInitError", "RepoLoadError", "RevsetEvalError",
+    "RevsetParseError", "TransactionError", "Workflow", "WorkingCopyError",
+    "WorkspaceAddedContext", "WorkspaceInitError", "WorkspaceLoadError", "WriteContext",
+    "after_write", "before_write", "extensions", "fast_forward", "hunk", "identity", "open",
+    "open_async", "post_push", "pre_push", "raw", "view_diff", "workspace_added",
+]
