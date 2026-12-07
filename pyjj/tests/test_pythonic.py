@@ -241,6 +241,20 @@ def test_commits_a_block_returned_still_read_after_it(repo) -> None:
     assert [c.subject for c in described.revs] == ["wired"]
 
 
+@pytest.mark.parametrize("verb", [
+    lambda repo: repo.transaction("inner").__enter__(),
+    lambda repo: repo.snapshot(),
+    lambda repo: repo.reload(),
+    lambda repo: repo.fetch(),
+])
+def test_an_open_block_refuses_what_would_move_the_repo(repo, verb) -> None:
+    with repo.transaction("outer") as tx:
+        tx.describe("@-", "kept")
+        with pytest.raises(pyjj.PyjjError, match="still open"):
+            verb(repo)
+    assert repo["@-"].subject == "kept"
+
+
 @pytest.fixture
 def topics(tmp_path, monkeypatch) -> pyjj.Repo:
     root = tmp_path / "repo"

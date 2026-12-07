@@ -80,6 +80,7 @@ class Repo:
         self._inner = inner
         # Set for a view of a past operation (`at`), which never moves.
         self._at = at
+        self._open: Transaction | None = None
 
     @classmethod
     def from_raw(cls, workspace: Workspace, settings: UserSettings) -> Repo:
@@ -159,6 +160,12 @@ class Repo:
             raise _session.PyjjError(
                 f"{verb}: this view is pinned at operation "
                 f"{self.operation.short()}; use the Repo it came from")
+        if self._open is not None:
+            # The block writes on exit against the operation it started
+            # from; moving this repository under it breaks that write.
+            raise _session.PyjjError(
+                f"{verb}: a transaction on this repository is still open; "
+                "do it after the block, or through the block's Transaction")
 
     # ---- commits ----------------------------------------------------------
 
@@ -303,10 +310,12 @@ class Repo:
                                 allow_immutable=allow_immutable,
                                 allow_nonff=allow_nonff) as atomic:
             tx = Transaction(self, atomic)
+            self._open = tx
             try:
                 yield tx
             finally:
                 tx._closed = True
+                self._open = None
 
 
 class Transaction:
