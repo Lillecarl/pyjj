@@ -3,6 +3,7 @@ reach."""
 
 from __future__ import annotations
 
+import subprocess
 import sys
 from pathlib import Path
 
@@ -469,13 +470,17 @@ def test_remote_bookmarks_are_keyed_name_and_remote(repo) -> None:
     assert ("main", "origin") not in repo.remote_bookmarks
 
 
-def test_fetch_imports_a_remote_as_its_own_operation(repo, tmp_path) -> None:
-    import subprocess
+def add_origin(repo: pyjj.Repo, tmp_path: Path) -> None:
+    """A bare clone of `repo`, added as its `origin`."""
     bare = tmp_path / "origin.git"
     subprocess.run(["git", "clone", "--quiet", "--bare", str(repo.root), str(bare)], check=True)
     subprocess.run([sys.executable, "-m", "pyjj_cli", "-R", str(repo.root),
                     "git", "remote", "add", "origin", str(bare)], check=True)
     repo.reload()
+
+
+def test_fetch_imports_a_remote_as_its_own_operation(repo, tmp_path) -> None:
+    add_origin(repo, tmp_path)
     fetched = repo.fetch("origin")
     assert fetched.failed == ()
     assert repo.remote_bookmarks["main", "origin"].target == repo.bookmarks["main"].target
@@ -620,3 +625,12 @@ def test_config_reads_typed_values(repo) -> None:
         repo.config("git.colocate", float)  # type: ignore[call-overload]
 
 
+def test_track_and_untrack_a_remote_bookmark(repo, tmp_path) -> None:
+    add_origin(repo, tmp_path)
+    repo.fetch("origin")
+    with repo.transaction("t", allow_nonff=True) as tx:
+        tx.untrack("main", "origin")
+    assert not repo.remote_bookmarks["main", "origin"].tracked
+    with repo.transaction("t", allow_nonff=True) as tx:
+        tx.track("main", "origin")
+    assert repo.remote_bookmarks["main", "origin"].tracked

@@ -478,6 +478,17 @@ class Transaction:
         """Local tags as of now, set and deleted like `bookmarks`."""
         return MutableTags(self)
 
+    def track(self, name: str, remote: str) -> None:
+        """`jj bookmark track NAME --remote REMOTE`: the local bookmark
+        follows ``name@remote`` from the next fetch on, and push compares
+        against it. Tracking can move the local bookmark, so a block
+        that tracks a published trunk may need `allow_nonff`."""
+        self.raw.git_track_remote_bookmark(remote, name)
+
+    def untrack(self, name: str, remote: str) -> None:
+        """`jj bookmark untrack NAME --remote REMOTE`."""
+        self.raw.git_untrack_remote_bookmark(remote, name)
+
     # ---- argument handling ------------------------------------------------
 
     def _check_open(self) -> None:
