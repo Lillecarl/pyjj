@@ -522,15 +522,21 @@ class Transaction:
         self._atomic._finish(written)
         return self._done(written)[0]
 
-    def split(self, revision: RevsetLike = "@", paths: Sequence[str] = (), *,
+    def split(self, revision: RevsetLike = "@", *, paths: Sequence[str] | None = None,
               hunks: Iterable[Hunk] | None = None,
               message: str | None = None, parallel: bool = False) -> tuple[Commit, Commit]:
         """`jj split -r REVISION PATHS`: what `paths` and `hunks` select
-        into the first commit, the rest into the second. Returns both."""
+        into the first commit, the rest into the second. Returns both.
+
+        Name at least one of `paths` and `hunks`: jj's split without
+        either is interactive, and there is no editor here.
+        """
+        if paths is None and hunks is None:
+            raise _session.PyjjError("split needs paths or hunks to select the first commit")
         target = self._resolve(revision)
         if hunks is None:
             first, second = self._atomic.split(
-                target.raw, paths=list(paths) or None, message=message, parallel=parallel)
+                target.raw, paths=paths, message=message, parallel=parallel)
             one, two = self._done([first, second])
             return one, two
         self._atomic._guard([target.raw])
@@ -582,7 +588,7 @@ class Transaction:
             into = _text(self._resolve_all(into))
         stats = self.raw.absorb(
             self.settings, source.raw, None if into is None else _text(into),
-            list(paths) if paths else None,
+            None if paths is None else list(paths),
             check_immutable=not self._atomic._allow_immutable)
         self.raw.rebase_descendants()
         # The binding reports no source both when jj abandoned it and
@@ -646,7 +652,7 @@ class Transaction:
         """`jj restore --from FROM_ --into INTO [PATHS]`. `from_`
         defaults to the parents of `into`."""
         written = self._atomic.restore(
-            list(paths) if paths else None, into=self._resolve(into).raw,
+            None if paths is None else list(paths), into=self._resolve(into).raw,
             from_revision=None if from_ is None else self._resolve(from_).raw)
         return self._done(written)[0]
 
@@ -682,7 +688,7 @@ class Transaction:
                       for path, text in contents.items()}
             builder = self.raw.resolve_conflicts(target.raw, edited)
         else:
-            chosen = (list(paths) if paths
+            chosen = (list(paths) if paths is not None
                       else [path for path, *_ in target.raw.conflicted_paths()])
             builder = self.raw.pick_conflict_sides(
                 target.raw, chosen, 0 if take == "ours" else 1)

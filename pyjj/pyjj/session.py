@@ -512,7 +512,7 @@ class Atomic:
                 "parents, so name the destination with `into`.")
         self._guard([source, destination])
         builder = self._tx.squash(source, destination,
-                                  list(paths) if paths else None,
+                                  None if paths is None else list(paths),
                                   hunks, keep_emptied=keep_emptied)
         if builder is None:
             raise PyjjError(
@@ -537,7 +537,7 @@ class Atomic:
         target = self._commit(revision)
         self._guard([target])
         first_builder = self._tx.split_selected(
-            target, list(paths) if paths else None, hunks)
+            target, None if paths is None else list(paths), hunks)
         if first_builder is None:
             raise PyjjError(
                 f"split {revision!r}: the paths or hunks named no change, "
@@ -640,7 +640,7 @@ class Atomic:
         """
         source = self._commit(revision)
         stats = self._tx.absorb(self._repo.settings, source, into,
-                                list(paths) if paths else None,
+                                None if paths is None else list(paths),
                                 check_immutable=not self._allow_immutable)
         self._tx.rebase_descendants()
         return stats
@@ -658,7 +658,7 @@ class Atomic:
             else None
         self._guard([target])
         builder = self._tx.restore(source, target,
-                                   list(paths) if paths else None)
+                                   None if paths is None else list(paths))
         written = builder.write(self._repo._repo)
         self._finish(written)
         return written

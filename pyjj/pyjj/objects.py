@@ -415,7 +415,7 @@ class Commit:
         """
         repo = self._view._raw_repo
         changed = [entry.path for entry in
-                   self._raw.diff_from_parents(repo, list(paths) if paths else None)]
+                   self._raw.diff_from_parents(repo, None if paths is None else list(paths))]
         before_all = self._raw.parent_contents(repo, changed)
         for path in changed:
             if self._raw.file_kind(path).endswith("conflict"):

@@ -148,6 +148,22 @@ def test_rebase_refuses_to_rewrite_an_immutable_follower(repo, where) -> None:
     assert repo.reload()["v1"].id == before
 
 
+def test_an_empty_path_list_selects_nothing(repo) -> None:
+    """`[]` is a selection of no paths, never "every path"."""
+    lexer = repo["subject('add lexer')"]
+    with repo.transaction("t") as tx:
+        assert tx.restore([], into=lexer).tree == lexer.tree
+        with pytest.raises(pyjj.PyjjError, match="nothing to move"):
+            tx.squash(lexer, paths=[])
+        assert tx.absorb("subject('wire them up')", paths=[]).into == ()
+
+
+def test_split_needs_a_selection(repo) -> None:
+    with (pytest.raises(pyjj.PyjjError, match="needs paths or hunks"),
+          repo.transaction("t") as tx):
+        tx.split("@-")
+
+
 def test_rebase_needs_exactly_one_of_each(repo) -> None:
     with (pytest.raises(pyjj.PyjjError, match="onto, after or before; got none"),
           repo.transaction("t") as tx):
@@ -299,7 +315,7 @@ def test_squash_hunks_read_before_a_rewrite_still_select(repo) -> None:
 def test_paths_and_hunks_select_together(repo) -> None:
     readme = next(h for h in repo["@-"].hunks() if h.path == "README.md")
     with repo.transaction("t") as tx:
-        first, second = tx.split("@-", ["src/main.py"], hunks=[readme])
+        first, second = tx.split("@-", paths=["src/main.py"], hunks=[readme])
     assert {c.path for c in first.diff()} == {"README.md", "src/main.py"}
     assert second.is_empty
 
