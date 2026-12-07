@@ -334,6 +334,10 @@ class Transaction:
     names the current version of that change, so passing back what a
     verb returned does what it reads as. Following fails when the change
     became divergent or was abandoned.
+
+    **`paths` are files or directories**, repository-relative, matched
+    as prefixes -- not jj filesets, and not relative to the current
+    directory. `None` means every path and `[]` means none.
     """
 
     def __init__(self, repo: Repo, atomic: _session.Atomic) -> None:
@@ -469,8 +473,9 @@ class Transaction:
 
     # ---- verbs --------------------------------------------------------------
 
-    def describe(self, revision: RevsetLike = "@", message: str = "") -> Commit:
-        """`jj describe -r REVISION -m MESSAGE`."""
+    def describe(self, revision: RevsetLike, message: str) -> Commit:
+        """`jj describe -r REVISION -m MESSAGE`. Both are required, so
+        clearing a description is the explicit ``describe(rev, "")``."""
         return self._done(self._atomic.describe(self._resolve(revision).raw, message=message))[0]
 
     def new(self, parents: RevsetLike = "@", message: str | None = None, *,
