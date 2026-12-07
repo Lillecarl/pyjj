@@ -8,7 +8,9 @@ description = "Pythonic API for Jujutsu VCS, built on pyjj-bindings"
 requires-python = ">=3.11"
 version = "0.48.0"  # tracks the jj release; pyjj-cli/pyjjui version independently
 license = { text = "Apache-2.0" }
-dependencies = ["pyjj-bindings", "anyio>=4", "pydantic>=2", "pyyaml>=6"]
+# typing-extensions: `override` (typing has it from 3.12; this targets 3.11).
+dependencies = ["pyjj-bindings", "anyio>=4", "pydantic>=2", "pyyaml>=6",
+                "typing-extensions>=4.4"]
 
 [project.optional-dependencies]
 # pyjj.graph_dot only; pygraphviz needs the graphviz C library.

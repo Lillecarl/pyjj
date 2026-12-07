@@ -20,6 +20,7 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, Final, Protocol
 
 import pyjj_bindings as _bindings
+from typing_extensions import override
 
 from . import hunk as _hunk
 from .session import RevisionError
@@ -235,13 +236,16 @@ class _View(Protocol):
     def revs(self, revisions: RevsetLike = ...) -> Revset: ...
 
 
+_ABSENT: Final = frozenset({"absent", "dir"})
+
+
 class Tree(Mapping[str, bytes]):
     """A commit's files, as a read-only mapping from path to content.
 
     `tree["a.txt"]` reads a file, `"a.txt" in tree` checks for it, and
     iterating yields every path. Paths are repository-relative with
-    `/` separators. Reading a conflicted path raises `pyjj.JjError`;
-    `Commit.raw.materialize_conflict` renders it with markers instead.
+    `/` separators. A conflicted path is present, but reading it raises
+    `ValueError`: `Commit.conflicts()` gives its marker text and sides.
     """
 
     __slots__ = ("_commit",)
@@ -250,9 +254,18 @@ class Tree(Mapping[str, bytes]):
         self._commit = commit
 
     def __getitem__(self, path: str) -> bytes:
-        if not self._commit.file_exists(path):
+        kind = self._commit.file_kind(path)
+        if kind in _ABSENT:
             raise KeyError(path)
+        if kind.endswith("conflict"):
+            raise ValueError(f"{path} is conflicted; read it through Commit.conflicts()")
         return self._commit.read_file(path)
+
+    @override
+    def __contains__(self, path: object) -> bool:
+        # Asks the tree for the entry's kind; reading the file to find
+        # out would cost its whole content.
+        return isinstance(path, str) and self._commit.file_kind(path) not in _ABSENT
 
     def __iter__(self) -> Iterator[str]:
         return iter(self._commit.list_files())

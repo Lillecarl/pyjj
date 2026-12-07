@@ -502,6 +502,14 @@ def test_conflicts_carry_jj_markers(conflicted) -> None:
     assert conflict.markers.startswith("# calc\n<<<<<<<")
 
 
+def test_a_conflicted_path_is_present_but_not_readable(conflicted) -> None:
+    tree = conflicted["@"].tree
+    assert "README.md" in tree
+    assert "src" not in tree
+    with pytest.raises(ValueError, match="conflicts"):
+        tree["README.md"]
+
+
 def test_resolve_with_edited_text(conflicted) -> None:
     with conflicted.transaction("t") as tx:
         settled = tx.resolve("@", {"README.md": "# calc\n\nB\n"})
