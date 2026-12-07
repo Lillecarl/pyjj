@@ -1,6 +1,6 @@
 ---
 name: pyjj
-description: Version control in jj (Jujutsu) and colocated jj/git repositories through the pyjj CLI — the working-copy model, committing and splitting, moving changes between commits, rebasing and merging, revsets and filesets, bookmarks and remotes, workspaces, conflicts, undo; plus pyjj's Python session API, DOT-graph reshapes, and the octopus workflow for forks kept as topic branches under one merge. Load before any VCS command in such a repository. Never rewrites history unless explicitly asked.
+description: Version control in jj (Jujutsu) and colocated jj/git repositories through the pyjj CLI — the working-copy model, committing and splitting, moving changes between commits, rebasing and merging, revsets and filesets, bookmarks and remotes, workspaces, conflicts, undo; plus pyjj's Python API, DOT-graph reshapes, and the octopus workflow for forks kept as topic branches under one merge. Load before any VCS command in such a repository. Never rewrites history unless explicitly asked.
 ---
 
 # pyjj

@@ -2,32 +2,45 @@
 
 jj has none of these.
 
-## Session API and `pyjj python`
+## Python API and `pyjj python`
 
 `pyjj python [-c cmds | script.py | -]` runs Python with `pyjj`,
-`pyjj_bindings` and `repo` bound (`repo` is open on `-R`; `--no-repo` leaves
-it `None`). Arguments after the script name reach it as `sys.argv[1:]`,
-option-shaped ones too.
+`pyjj_bindings` and `repo` bound. `repo` is a `pyjj.Repo` open on `-R`, not
+snapshotted (`repo.snapshot()` does it); `--no-repo` leaves it `None`.
+Arguments after the script name reach it as `sys.argv[1:]`, option-shaped
+ones too. Outside `pyjj python`: `pyjj.open(path)` (snapshots).
 
-- `pyjj.session.open()` + `repo.atomic("msg")`: one block is one transaction. A clean
-  exit commits it as one operation; any exception discards it, nothing
-  written. Verbs use jj's names: `squash`, `describe`, `new`, `commit`,
-  `split`, `rebase(..., destination|after|before)`, `abandon`, `duplicate`,
-  `absorb`, `restore`, `revert`, `bookmark`.
-- Revisions inside a block resolve through the transaction, which sees the
-  block's own writes; `repo` itself still answers from the starting state.
-- `atomic(..., allow_conflicts=, allow_immutable=, allow_nonff=)`: without
-  them, a block that introduces a conflict, touches an immutable commit or
-  moves a published trunk backwards is discarded.
+- Reads: `repo["@-"]` one `Commit` (`RevisionError` if none or several),
+  `repo.get(rev)` or `None`, `repo.revs("trunk()..@")` a lazy `Revset`
+  (iterate, `.count()`, `.one()`, `.graph()`, `|`/`&`/`-`), `repo.bookmarks`,
+  `repo.tags`, `repo.operations()`, `repo.at(op)`.
+- `Commit`: `id`, `change_id`, `subject`, `description`, `author`,
+  `parents`/`parent`, `is_empty`, `has_conflict`, `tree` (a mapping of path
+  to bytes; `.text(path)`), `diff()`, `hunks()`, `conflicts()`.
+- `repo.transaction("msg")`: one block is one transaction. A clean exit
+  commits it as one operation and reloads `repo`; any exception discards
+  it, nothing written. Verbs use jj's names: `squash(rev, into=)`,
+  `describe`, `new`, `commit`, `split`, `rebase(..., destination|after|before)`,
+  `abandon`, `duplicate`, `absorb`, `restore`, `revert`, `resolve`, `edit`,
+  `track`/`untrack`; bookmarks: `tx.bookmarks["main"] = rev`, `del`.
+- Revisions inside a block resolve through the transaction (`tx["@-"]`,
+  `tx.revs(...)`), which sees the block's own writes.
+- `transaction(..., allow_conflicts=, allow_immutable=, allow_nonff=)`:
+  without them, a block that introduces a conflict, touches an immutable
+  commit or moves a published trunk backwards is discarded.
 - `tx.restore(...)` rewrites in place, `tx.revert(...)` appends.
+- Details the API lacks: `.raw` on `Repo`, `Commit` and `Transaction` gives
+  the binding object; `pyjj.Repo.from_raw(workspace, settings)` goes back up.
+- Async: `pyjj.open_async()`; same names, awaited (`await commit.parent`),
+  `async with repo.transaction(...)`.
 
 Prefer one block over several CLI calls when several rewrites belong together,
 and prefer scripting over templates for structural questions (walk
-`repo.log()`, read `commit.list_files()` / `read_file()`).
+`repo.revs(...).graph()`, read `commit.tree`).
 
 ```
 pyjj python - <<'EOF'
-with repo.atomic("tidy the stack") as tx:
+with repo.transaction("tidy the stack") as tx:
     tx.squash("@", into="@-")
     tx.describe("@-", message="the whole change")
 EOF
@@ -71,7 +84,7 @@ single run.
   Rewrites keep a commit's author; new commits, committer and signature use
   the hook's answer. No hook on `git init`/`clone`.
 - `class X(pyjj.Workflow)`: `name`, `help`, `add_arguments(parser)`,
-  `run(repo, args) -> int | None`; `self.pyjj(repo, *argv)` runs a pyjj
+  `run(repo, args) -> int | None` (`repo` a snapshotted `pyjj.Repo`); `self.pyjj(repo, *argv)` runs a pyjj
   command in-process. `pyjj wf` lists them, `pyjj wf NAME ...` runs one.
   Metavars `REVSET`/`BOOKMARK`/`REMOTE` complete like pyjj's own.
 
@@ -79,18 +92,18 @@ single run.
 
 Decorators (or plain calls on a lambda). Each `fn(ctx)`; every `ctx` has
 `settings`, `workspace`, `workspace_root`, `workspace_name`, `repo_path`,
-`remotes`, `command` (argv list; `None` inside `repo.atomic()`).
+`remotes`, `command` (argv list; `None` inside `repo.transaction()`).
 
 | hook | runs | may refuse | ctx extras |
 | --- | --- | --- | --- |
-| `pyjj.before_write` | before every CLI write and `repo.atomic()` commit | yes | `description`, `base`, `after` (transaction), `bookmark_changes`, `written`, `hidden`, `refusable` |
+| `pyjj.before_write` | before every CLI write and `repo.transaction()` commit | yes | `description`, `base`, `after` (transaction), `bookmark_changes`, `written`, `hidden`, `refusable` |
 | `pyjj.after_write` | after the operation is written | no | same; `after` is the new repo |
 | `pyjj.pre_push` | `git push`, before sending (also under `--dry-run`) | yes | `repo`, `remote`, `updates` (`PushUpdate(name, old, new)` hex or `None`), `dry_run` |
 | `pyjj.post_push` | after the push | no | same, plus `pushed`, `rejected` (ref names) |
 | `pyjj.workspace_added` | after `workspace add` checked out | no | new workspace's fields, `source_root` |
 
 - Refuse: return a string. The command fails with `Refused by extension
-  hook NAME: ...`, nothing written; `repo.atomic()` raises
+  hook NAME: ...`, nothing written; `repo.transaction()` raises
   `pyjj.HookRefusal`. `None` passes.
 - A raising hook fails the command. After a post hook, the operation
   stays written.
