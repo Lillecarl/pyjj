@@ -574,7 +574,6 @@ class Atomic:
                 "rebase takes exactly one of destination, after or before"
                 + (f", got {', '.join(given)}" if given else ""))
         targets = self._commits(revisions)
-        self._guard(targets)
         ids = [commit.id for commit in targets]
         moving = set(ids)
         parents: list[CommitId] = []
@@ -597,6 +596,9 @@ class Atomic:
             parents = list(dict.fromkeys(
                 parent for c in anchors for parent in c.parent_ids
                 if parent not in moving))
+        # -A/-B rebase whatever followed the insertion point, so jj
+        # checks those followers as well as the targets.
+        self._guard(targets + [self._repo._repo.get_commit(c) for c in children])
         self._tx.move_commits(target_commit_ids=[] if whole_branch else ids,
                               target_root_ids=ids if whole_branch else [],
                               new_parent_ids=parents, new_child_ids=children)

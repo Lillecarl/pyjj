@@ -607,7 +607,6 @@ class Transaction:
         if what[0] == "branch":
             moving = self._evaluate(
                 f"roots(({_text(anchors)})..({_text(moving)}))")
-        self._atomic._guard([c.raw for c in moving])
         ids = self._ids(moving)
         moving_set = {c.id for c in moving}
         parents: list[_bindings.CommitId] = []
@@ -623,6 +622,10 @@ class Transaction:
             parents = list(dict.fromkeys(
                 p for c in anchors for p in c.raw.parent_ids
                 if p.hex() not in moving_set))
+        # -A/-B rebase whatever followed the insertion point, so jj
+        # checks those followers as well as the commits that move.
+        followers = [self._raw_repo.get_commit(i) for i in children]
+        self._atomic._guard([c.raw for c in moving] + followers)
         whole = what[0] != "revisions"
         self.raw.move_commits(target_commit_ids=[] if whole else ids,
                               target_root_ids=ids if whole else [],

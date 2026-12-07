@@ -135,6 +135,19 @@ def test_rebase_before_inserts(repo) -> None:
     assert subjects(repo.revs("main..@-")) == ["add lexer", "add parser", "wire them up"]
 
 
+@pytest.mark.parametrize("where", [{"after": "main"}, {"before": "subject('add parser')"}])
+def test_rebase_refuses_to_rewrite_an_immutable_follower(repo, where) -> None:
+    """-A and -B rebase the commits after the insertion point, so a
+    tagged one there refuses the block, as in jj."""
+    with repo.transaction("tag") as tx:
+        tx.tags["v1"] = "subject('add parser')"
+    before = repo["v1"].id
+    with (pytest.raises(pyjj.JjError, match="is immutable"),
+          repo.transaction("t") as tx):
+        tx.rebase(revisions="subject('wire them up')", **where)
+    assert repo.reload()["v1"].id == before
+
+
 def test_rebase_needs_exactly_one_of_each(repo) -> None:
     with (pytest.raises(pyjj.PyjjError, match="onto, after or before; got none"),
           repo.transaction("t") as tx):
