@@ -179,6 +179,17 @@ class GraphRow:
 
 
 @dataclass(frozen=True, slots=True)
+class Fetched:
+    """What `Repo.fetch` imported. `failed` names refs Git could not
+    update; the rest of the fetch still happened."""
+
+    remote: str
+    failed: tuple[str, ...]
+    abandoned: int
+    rewritten: int
+
+
+@dataclass(frozen=True, slots=True)
 class Absorbed:
     """What `Transaction.absorb` moved.
 
@@ -391,29 +402,62 @@ class Commit:
 
 
 @dataclass(frozen=True, slots=True)
-class Bookmark:
-    """A local bookmark and where it points.
+class _Ref:
+    """A name pointing at commits.
 
-    `targets` holds more than one commit only while the bookmark is
-    conflicted, which `target` refuses to guess about.
+    `targets` holds more than one commit only while the name is
+    conflicted -- moved differently by concurrent operations -- which
+    `target` refuses to guess about.
     """
 
     name: str
     targets: tuple[Commit, ...]
-    raw: _bindings.Bookmark
-
-    @property
-    def is_conflicted(self) -> bool:
-        return self.raw.has_conflict
+    is_conflicted: bool
 
     @property
     def target(self) -> Commit:
-        """Where the bookmark points. Raises `ValueError` when it is
+        """Where the name points. Raises `ValueError` when it is
         conflicted."""
-        if self.raw.has_conflict or len(self.targets) != 1:
-            raise ValueError(
-                f"bookmark {self.name!r} is conflicted: {len(self.targets)} targets")
+        if self.is_conflicted or len(self.targets) != 1:
+            raise ValueError(f"{self} is conflicted: {len(self.targets)} targets")
         return self.targets[0]
+
+
+@dataclass(frozen=True, slots=True)
+class Bookmark(_Ref):
+    """A local bookmark and where it points."""
+
+    raw: _bindings.Bookmark
+
+    def __str__(self) -> str:
+        return self.name
+
+
+@dataclass(frozen=True, slots=True)
+class Tag(_Ref):
+    """A local tag and where it points."""
+
+    raw: _bindings.Tag
+
+    def __str__(self) -> str:
+        return self.name
+
+
+@dataclass(frozen=True, slots=True)
+class RemoteBookmark(_Ref):
+    """A bookmark as a remote last had it: jj's ``name@remote``.
+
+    `tracked` is whether the local bookmark of the same name follows it,
+    which is what `jj git fetch` updates and `jj git push` compares
+    against.
+    """
+
+    remote: str
+    tracked: bool
+    raw: _bindings.RemoteBookmark
+
+    def __str__(self) -> str:
+        return self.raw.symbol
 
 
 @dataclass(frozen=True, slots=True)

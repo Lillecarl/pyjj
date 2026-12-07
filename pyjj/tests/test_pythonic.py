@@ -325,3 +325,64 @@ def test_graph_rows_carry_edge_kinds(repo) -> None:
 def test_a_graph_is_drawn_from_a_repo_not_a_block(repo) -> None:
     with pytest.raises(TypeError, match="after the block"), repo.transaction("t") as tx:
         list(tx.revs("@").graph())
+
+
+# ---- refs, fetch, past operations -----------------------------------------
+
+def test_tags_set_read_and_delete(repo) -> None:
+    with repo.transaction("t") as tx:
+        tx.tags["v1"] = "@-"
+    assert repo.tags["v1"].target == repo["@-"]
+    assert str(repo.tags["v1"]) == "v1"
+    with repo.transaction("t") as tx:
+        del tx.tags["v1"]
+    assert "v1" not in repo.tags
+
+
+def test_a_held_mapping_answers_after_reload(repo) -> None:
+    marks = repo.bookmarks
+    with repo.transaction("t") as tx:
+        tx.bookmarks["topic"] = "@-"
+    assert "topic" in marks
+
+
+def test_remote_bookmarks_are_keyed_name_and_remote(repo) -> None:
+    """A colocated repository mirrors exported bookmarks to `git`."""
+    mirrored = repo.remote_bookmarks["main", "git"]
+    assert mirrored.target == repo.bookmarks["main"].target
+    assert str(mirrored) == "main@git"
+    assert set(repo.remote_bookmarks.on("git")) == {"main"}
+    assert ("main", "origin") not in repo.remote_bookmarks
+
+
+def test_fetch_imports_a_remote_as_its_own_operation(repo, tmp_path) -> None:
+    import subprocess
+    bare = tmp_path / "origin.git"
+    subprocess.run(["git", "clone", "--quiet", "--bare", str(repo.root), str(bare)], check=True)
+    subprocess.run([sys.executable, "-m", "pyjj_cli", "-R", str(repo.root),
+                    "git", "remote", "add", "origin", str(bare)], check=True)
+    repo.reload()
+    fetched = repo.fetch("origin")
+    assert fetched.failed == ()
+    assert repo.remote_bookmarks["main", "origin"].target == repo.bookmarks["main"].target
+    assert repo.operation.description == "fetch from git remote(s) origin"
+
+
+def test_at_reads_a_past_operation_and_refuses_to_write(repo) -> None:
+    before = repo.operation
+    with repo.transaction("t") as tx:
+        tx.describe("@-", "renamed")
+    old = repo.at(before)
+    assert old["@-"].subject == "wire them up"
+    assert repo["@-"].subject == "renamed"
+    assert repo.at(before.id).operation == before
+    with pytest.raises(pyjj.PyjjError, match="pinned"):
+        old.transaction("t").__enter__()
+
+
+def test_get_is_none_only_when_nothing_is_named(repo) -> None:
+    assert repo.get("nosuchthing") is None
+    assert repo.get(pyjj.bookmark("nosuchthing")) is None
+    assert repo.get("main") == repo.bookmarks["main"].target
+    with pytest.raises(pyjj.PyjjError, match="names 3"):
+        repo.get("main..@-")

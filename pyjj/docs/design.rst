@@ -272,10 +272,40 @@ what `pyjj.session` had is here: `Transaction.absorb`, ``hunks=`` on
 ``restore_descendants=`` on `Transaction.abandon`, and
 `Revset.graph` for `jj log`'s rows. pyjjui uses `pyjj.session` too.
 
-Beyond that, these are not covered: remote bookmarks and tags, the
-operation log as a place to read from (``repo.at(operation)``),
-conflicts, fetch and push. Each will get the same treatment: a real
+Beyond that, these are not covered: conflicts (reading the sides,
+resolving), remote tags, and push. Each will get the same treatment: a real
 script first, then the shape it asks for.
+
+Refs, remotes and the past
+--------------------------
+
+**Bookmarks and tags are mappings; remote bookmarks are keyed by a
+pair.** ``repo.remote_bookmarks["main", "origin"]`` is jj's
+``main@origin``. A pair keeps the two halves apart without parsing a
+``name@remote`` string, which a name containing ``@`` would make
+ambiguous; `RemoteBookmarks.on` gives one remote's bookmarks by name,
+and `str()` of a remote bookmark is jj's spelling. A mapping read from
+a `Repo` asks the repository on each use, so one held across
+`Repo.reload` answers from the newer operation.
+
+**`Repo.get` is `None` only when nothing is named.** A revision that
+names several commits, an ambiguous id prefix and a revset that does
+not parse still raise: those are mistakes, not absences. jj reports an
+unknown symbol as an error rather than an empty set, and its message
+is the only way to tell that case from an ambiguous prefix, so `get`
+reads the message.
+
+**`Repo.fetch` is its own operation, not a transaction verb.** `jj git
+fetch` is one, and a fetch may move or rewrite what a remote holds, so
+the conflict and fast-forward refusals that guard a block do not apply
+to it. It loads a fresh workspace first: the binding caches a
+workspace's Git remotes for its lifetime, so a remote added after
+`open()` was invisible to the old one. Pushing stays with ``pyjj git
+push``, which runs the ``pre_push`` hooks.
+
+**`Repo.at` is a pinned view.** It reads the repository as an earlier
+operation left it, jj's ``--at-op``, and refuses every verb that would
+move it or write through it.
 
 Hunks
 -----

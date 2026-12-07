@@ -71,6 +71,15 @@ Values
 
 .. autoclass:: Bookmark
    :members:
+   :inherited-members:
+
+.. autoclass:: Tag
+   :members:
+   :inherited-members:
+
+.. autoclass:: RemoteBookmark
+   :members:
+   :inherited-members:
 
 .. autoclass:: Operation
    :members:
@@ -83,7 +92,17 @@ Changing
 
 .. autoclass:: Bookmarks
 
+.. autoclass:: Tags
+
+.. autoclass:: RemoteBookmarks
+   :members: on
+
+.. autoclass:: Fetched
+   :members:
+
 .. autoclass:: MutableBookmarks
+
+.. autoclass:: MutableTags
 
 .. autoclass:: Absorbed
    :members:

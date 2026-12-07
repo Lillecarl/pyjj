@@ -21,7 +21,7 @@ from __future__ import annotations
 from collections.abc import Iterator, Mapping, MutableMapping
 from contextlib import contextmanager
 from pathlib import Path
-from typing import TYPE_CHECKING, overload
+from typing import TYPE_CHECKING, Generic, TypeVar, overload
 
 import pyjj_bindings as _bindings
 
@@ -34,14 +34,17 @@ from .objects import (
     CommitId,
     Edge,
     EdgeKind,
+    Fetched,
     GraphRow,
     Hunk,
     Operation,
+    RemoteBookmark,
+    Tag,
 )
 from .revset import Revset, _text
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Sequence
+    from collections.abc import Callable, Iterable, Sequence
 
     from pyjj_bindings import ReadonlyRepo, UserSettings, Workspace
 
@@ -72,8 +75,10 @@ class Repo:
     `with repo.transaction(...)` block includes the block's work.
     """
 
-    def __init__(self, inner: _session.Repo) -> None:
+    def __init__(self, inner: _session.Repo, *, at: ReadonlyRepo | None = None) -> None:
         self._inner = inner
+        # Set for a view of a past operation (`at`), which never moves.
+        self._at = at
 
     @classmethod
     def from_raw(cls, workspace: Workspace, settings: UserSettings) -> Repo:
@@ -82,6 +87,8 @@ class Repo:
         return cls(_session.Repo(workspace, settings))
 
     def __repr__(self) -> str:
+        if self._at is not None:
+            return f"<pyjj.Repo {self.root} at {self.operation.short()}>"
         return f"<pyjj.Repo {self.root}>"
 
     # ---- down-casts ---------------------------------------------------
@@ -89,7 +96,7 @@ class Repo:
     @property
     def raw(self) -> ReadonlyRepo:
         """The binding `ReadonlyRepo` at this repository's operation."""
-        return self._inner._repo
+        return self._inner._repo if self._at is None else self._at
 
     @property
     def workspace(self) -> Workspace:
@@ -103,7 +110,7 @@ class Repo:
 
     @property
     def _raw_repo(self) -> ReadonlyRepo:
-        return self._inner._repo
+        return self.raw
 
     # ---- where ----------------------------------------------------------
 
@@ -123,14 +130,34 @@ class Repo:
 
     def reload(self) -> Repo:
         """Read at the newest operation."""
+        self._check_live("reload")
         self._inner.reload()
         return self
 
     def snapshot(self) -> Repo:
         """Take the working copy's files into `@`, then read at the
         resulting operation."""
+        self._check_live("snapshot")
         self._inner.snapshot()
         return self
+
+    def at(self, operation: Operation | str) -> Repo:
+        """This repository as it was after `operation`, read-only:
+        jj's ``--at-op``. `operation` is an `Operation` or a full id.
+
+        The view never moves, and refuses `reload`, `snapshot`,
+        `fetch` and `transaction`. Reads are as they were then:
+        `working_copy`, bookmarks, revsets.
+        """
+        raw_op = (operation.raw if isinstance(operation, Operation)
+                  else self.raw.load_operation(operation))
+        return Repo(self._inner, at=self.raw.load_at_operation(raw_op))
+
+    def _check_live(self, verb: str) -> None:
+        if self._at is not None:
+            raise _session.PyjjError(
+                f"{verb}: this view is pinned at operation "
+                f"{self.operation.short()}; use the Repo it came from")
 
     # ---- commits ----------------------------------------------------------
 
@@ -139,7 +166,7 @@ class Repo:
 
     def _evaluate(self, expression: str) -> list[Commit]:
         try:
-            found = self._inner._repo.revset(self.settings, expression)
+            found = self.raw.revset(self.settings, expression)
         except _bindings.JjError as e:
             e.add_note(f"revset {expression!r}")
             raise
@@ -147,7 +174,7 @@ class Repo:
 
     def _graph(self, expression: str, limit: int | None) -> list[GraphRow]:
         try:
-            nodes = self._inner._repo.log_graph(self.settings, expression, limit=limit)
+            nodes = self.raw.log_graph(self.settings, expression, limit=limit)
         except _bindings.JjError as e:
             e.add_note(f"revset {expression!r}")
             raise
@@ -167,10 +194,27 @@ class Repo:
         """
         text = _text(revision)
         try:
-            return self._commit(self._inner._repo.resolve_single(self.settings, text))
+            return self._commit(self.raw.resolve_single(self.settings, text))
         except _bindings.JjError as e:
             e.add_note(f"revision {text!r}")
             raise
+
+    def get(self, revision: RevsetLike) -> Commit | None:
+        """The one commit `revision` names, or `None` when it names
+        none. Several commits, or a revset that does not parse, still
+        raise, as does an ambiguous id prefix."""
+        try:
+            found = self.revs(revision).list()
+        except _bindings.RevsetEvalError as e:
+            # jj's only "names nothing" error that is not a match; the
+            # message is the one way to tell it from an ambiguous prefix.
+            if "doesn't exist" in str(e):
+                return None
+            raise
+        if len(found) > 1:
+            raise _session.PyjjError(
+                f"revision {_text(revision)!r} names {len(found)} commits, not 1")
+        return found[0] if found else None
 
     @property
     def working_copy(self) -> Commit:
@@ -182,6 +226,16 @@ class Repo:
     def bookmarks(self) -> Bookmarks:
         """Local bookmarks, by name."""
         return Bookmarks(self)
+
+    @property
+    def tags(self) -> Tags:
+        """Local tags, by name."""
+        return Tags(self)
+
+    @property
+    def remote_bookmarks(self) -> RemoteBookmarks:
+        """Remote-tracking bookmarks, keyed ``(name, remote)``."""
+        return RemoteBookmarks(self)
 
     @property
     def operation(self) -> Operation:
@@ -209,6 +263,30 @@ class Repo:
 
     # ---- writing ------------------------------------------------------------
 
+    def fetch(self, remote: str = "origin", *, bookmarks: Sequence[str] | None = None,
+              tags: Sequence[str] | None = None, tracked: bool = False) -> Fetched:
+        """`jj git fetch --remote REMOTE`, as its own operation.
+
+        `bookmarks` and `tags` are name patterns (``*`` globs); `tracked`
+        fetches only what this repository tracks. With none of them, the
+        remote's Git refspec decides, as in jj. A remote may move or
+        rewrite what it holds, so neither the conflict nor the
+        fast-forward refusal applies here, as in jj.
+        """
+        self._check_live("fetch")
+        # A Workspace caches the Git config, remotes included, for its
+        # lifetime, so a remote added since `open()` needs a fresh one.
+        fresh = _session.Repo(_bindings.Workspace.load(self.settings, str(self.root)),
+                              self.settings)
+        with fresh.atomic(f"fetch from git remote(s) {remote}",
+                          allow_conflicts=True, allow_nonff=True) as atomic:
+            stats = atomic.transaction.git_fetch(
+                self.settings, remote, None if bookmarks is None else list(bookmarks),
+                None if tags is None else list(tags), tracked=tracked)
+        self.reload()
+        return Fetched(remote, tuple(stats.failed_ref_names),
+                       stats.abandoned_commits, stats.rewritten_commits)
+
     @contextmanager
     def transaction(self, description: str, *,
                     allow_conflicts: bool = False,
@@ -226,6 +304,7 @@ class Repo:
         (`allow_immutable`) or moves a published trunk backwards
         (`allow_nonff`), and when a `before_write` hook refuses it.
         """
+        self._check_live("transaction")
         with self._inner.atomic(description, allow_conflicts=allow_conflicts,
                                 allow_immutable=allow_immutable,
                                 allow_nonff=allow_nonff) as atomic:
@@ -320,6 +399,11 @@ class Transaction:
         """Local bookmarks as of now. Assign a revision to set one,
         `del` to delete it."""
         return MutableBookmarks(self)
+
+    @property
+    def tags(self) -> MutableTags:
+        """Local tags as of now, set and deleted like `bookmarks`."""
+        return MutableTags(self)
 
     # ---- argument handling ------------------------------------------------
 
@@ -565,37 +649,61 @@ class Transaction:
             [c.raw for c in self._resolve_all(revisions)], destination=self._resolve(onto).raw))
 
 
-class Bookmarks(Mapping[str, Bookmark]):
-    """Local bookmarks of a `Repo`, by name."""
+def _targets(view: Repo | Transaction, ids: Sequence[_bindings.CommitId]) -> tuple[Commit, ...]:
+    repo = view._raw_repo
+    return tuple(view._commit(repo.get_commit(i)) for i in ids)
 
-    def __init__(self, view: Repo | Transaction) -> None:
+
+_R = TypeVar("_R")
+_Raw = TypeVar("_Raw", _bindings.Bookmark, _bindings.Tag)
+
+
+class _Refs(Mapping[str, _R], Generic[_R, _Raw]):
+    """Local refs of one kind, by name. A name with no target left (a
+    deleted ref a concurrent operation still records) is absent."""
+
+    # Callables, not values: a mapping held across `Repo.reload()` must
+    # answer from the new operation, so `view.raw` is read on each use.
+    def __init__(self, view: Repo | Transaction, every: Callable[[], list[_Raw]],
+                 one: Callable[[str], _Raw | None], wrap: Callable[[_Raw], _R]) -> None:
         self._view = view
+        self._every = every
+        self._one = one
+        self._wrap = wrap
 
-    def _all(self) -> list[_bindings.Bookmark]:
-        return self._source().bookmarks()
-
-    def _source(self) -> ReadonlyRepo | _bindings.Transaction:
-        return self._view.raw
-
-    def _wrap(self, raw: _bindings.Bookmark) -> Bookmark:
-        repo = self._view._raw_repo
-        targets = tuple(self._view._commit(repo.get_commit(i)) for i in raw.target_ids)
-        return Bookmark(raw.name, targets, raw)
-
-    def __getitem__(self, name: str) -> Bookmark:
-        raw = self._source().get_bookmark(name)
+    def __getitem__(self, name: str) -> _R:
+        raw = self._one(name)
         if raw is None or not raw.target_ids:
             raise KeyError(name)
         return self._wrap(raw)
 
     def __iter__(self) -> Iterator[str]:
-        return iter([raw.name for raw in self._all() if raw.target_ids])
+        return iter([raw.name for raw in self._every() if raw.target_ids])
 
     def __len__(self) -> int:
-        return sum(1 for raw in self._all() if raw.target_ids)
+        return sum(1 for raw in self._every() if raw.target_ids)
 
     def __repr__(self) -> str:
-        return f"Bookmarks({sorted(self)!r})"
+        return f"{type(self).__name__}({sorted(self)!r})"
+
+
+class Bookmarks(_Refs[Bookmark, _bindings.Bookmark]):
+    """Local bookmarks, by name."""
+
+    def __init__(self, view: Repo | Transaction) -> None:
+        super().__init__(
+            view, lambda: view.raw.bookmarks(), lambda name: view.raw.get_bookmark(name),
+            lambda raw: Bookmark(raw.name, _targets(view, raw.target_ids),
+                                 raw.has_conflict, raw))
+
+
+class Tags(_Refs[Tag, _bindings.Tag]):
+    """Local tags, by name."""
+
+    def __init__(self, view: Repo | Transaction) -> None:
+        super().__init__(
+            view, lambda: view.raw.tags(), lambda name: view.raw.get_tag(name),
+            lambda raw: Tag(raw.name, _targets(view, raw.target_ids), raw.has_conflict, raw))
 
 
 class MutableBookmarks(Bookmarks, MutableMapping[str, Bookmark]):
@@ -612,13 +720,68 @@ class MutableBookmarks(Bookmarks, MutableMapping[str, Bookmark]):
 
     def __setitem__(self, name: str, revision: RevsetLike | Bookmark) -> None:  # type: ignore[override]
         target = revision.target if isinstance(revision, Bookmark) else revision
-        commit = self._tx._resolve(target)
-        self._tx.raw.set_bookmark(name, commit.raw.id)
+        self._tx.raw.set_bookmark(name, self._tx._resolve(target).raw.id)
 
     def __delitem__(self, name: str) -> None:
         if name not in self:
             raise KeyError(name)
         self._tx.raw.delete_bookmark(name)
+
+
+class MutableTags(Tags, MutableMapping[str, Tag]):
+    """`Transaction.tags`: ``tx.tags["v1.0"] = "@-"`` is
+    `jj tag set v1.0 -r @-`."""
+
+    def __init__(self, tx: Transaction) -> None:
+        super().__init__(tx)
+        self._tx = tx
+
+    def __setitem__(self, name: str, revision: RevsetLike | Tag) -> None:  # type: ignore[override]
+        target = revision.target if isinstance(revision, Tag) else revision
+        self._tx.raw.set_tag(name, self._tx._resolve(target).raw.id)
+
+    def __delitem__(self, name: str) -> None:
+        if name not in self:
+            raise KeyError(name)
+        self._tx.raw.delete_tag(name)
+
+
+class RemoteBookmarks(Mapping[tuple[str, str], RemoteBookmark]):
+    """Remote-tracking bookmarks, keyed ``(name, remote)``:
+    ``repo.remote_bookmarks["main", "origin"]`` is jj's ``main@origin``.
+
+    A colocated repository has a ``git`` remote that mirrors every
+    exported local bookmark; `on` narrows to one remote.
+    """
+
+    def __init__(self, repo: Repo) -> None:
+        self._repo = repo
+
+    def _wrap(self, raw: _bindings.RemoteBookmark) -> RemoteBookmark:
+        return RemoteBookmark(raw.name, _targets(self._repo, raw.target_ids),
+                              raw.has_conflict, raw.remote, raw.tracked, raw)
+
+    def _all(self) -> list[_bindings.RemoteBookmark]:
+        return [raw for raw in self._repo.raw.remote_bookmarks() if raw.target_ids]
+
+    def __getitem__(self, key: tuple[str, str]) -> RemoteBookmark:
+        for raw in self._all():
+            if (raw.name, raw.remote) == key:
+                return self._wrap(raw)
+        raise KeyError(key)
+
+    def __iter__(self) -> Iterator[tuple[str, str]]:
+        return iter([(raw.name, raw.remote) for raw in self._all()])
+
+    def __len__(self) -> int:
+        return len(self._all())
+
+    def on(self, remote: str) -> dict[str, RemoteBookmark]:
+        """One remote's bookmarks, by name."""
+        return {raw.name: self._wrap(raw) for raw in self._all() if raw.remote == remote}
+
+    def __repr__(self) -> str:
+        return f"RemoteBookmarks({[f'{n}@{r}' for n, r in self]!r})"
 
 
 def _exactly_one(names: str, **given: RevsetLike | None) -> tuple[str, RevsetLike]:
