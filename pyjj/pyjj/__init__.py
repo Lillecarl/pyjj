@@ -11,6 +11,7 @@ from pyjj_bindings import __version__ as __version__
 from . import extensions as extensions
 from . import fast_forward as fast_forward
 from . import hunk as hunk
+from . import raw as raw
 from . import view_diff as view_diff
 from .extensions import HookPoint as HookPoint
 from .extensions import HookRefusal as HookRefusal
@@ -42,5 +43,5 @@ if not TYPE_CHECKING:
                 "HookRefusal", "Identity", "IdentityContext", "NonFastForwardError", "PushContext",
                 "PushUpdate", "PyjjError", "Repo", "Workflow", "WorkspaceAddedContext",
                 "WriteContext", "after_write", "before_write", "extensions", "fast_forward",
-                "hunk", "identity", "open", "open_async", "post_push", "pre_push", "view_diff",
-                "workspace_added"]
+                "hunk", "identity", "open", "open_async", "post_push", "pre_push", "raw",
+                "view_diff", "workspace_added"]
