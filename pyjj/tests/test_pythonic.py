@@ -77,6 +77,12 @@ def test_a_verb_names_the_count_with_the_same_error(repo) -> None:
         tx.describe("main..@-", "x")
 
 
+def test_open_finds_the_workspace_from_a_subdirectory(repo, monkeypatch) -> None:
+    monkeypatch.chdir(repo.root / "src")
+    assert pyjj.open().root == repo.root
+    assert pyjj.open(repo.root / "src").root == repo.root
+
+
 def test_refs_and_string_lists_are_revisions(repo) -> None:
     main = repo.bookmarks["main"]
     assert repo[main] == main.target

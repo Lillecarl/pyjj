@@ -53,8 +53,8 @@ if TYPE_CHECKING:
 
 
 def open(path: str | Path | None = None, *, snapshot: bool = True) -> Repo:
-    """The repository at `path`, or the one containing the current
-    directory.
+    """The workspace containing `path`, or the current directory: the
+    nearest one at or above it, as jj finds it.
 
     Settings carry the user, repo and workspace config layers, and the
     identity extension hooks, as a `pyjj` command's do. `snapshot`

@@ -48,6 +48,7 @@ import threading
 import traceback
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Concatenate, Generic, ParamSpec, TypeVar
 
 import anyio
@@ -137,7 +138,7 @@ def open(path: str | None = None) -> Repo:
     `immutable_heads()` set with `jj config set --repo` means here what
     it means to `jj`.
     """
-    root = path or os.getcwd()
+    root = _workspace_root(path or os.getcwd())
     settings = _bindings.UserSettings()
     try:
         workspace = _bindings.Workspace.load(settings, root)
@@ -152,6 +153,17 @@ def open(path: str | None = None) -> Repo:
     # Reloaded under the full settings, the way the CLI does it.
     workspace = _bindings.Workspace.load(settings, root)
     return Repo(workspace, settings)
+
+
+def _workspace_root(start: str) -> str:
+    """The nearest directory at or above `start` holding a `.jj`, as jj
+    finds it (`find_workspace_dir`); `start` itself when none does, so
+    the load fails with jj's "no repo here"."""
+    here = Path(start).resolve()
+    for candidate in (here, *here.parents):
+        if (candidate / ".jj").is_dir():
+            return str(candidate)
+    return start
 
 
 open_async = _in_thread(open)
