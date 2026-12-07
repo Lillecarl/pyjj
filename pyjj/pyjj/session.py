@@ -261,6 +261,7 @@ class Repo:
         allow_conflicts: bool = False,
         allow_immutable: bool = False,
         allow_nonff: bool = False,
+        refusable: bool = True,
     ) -> AsyncIterator[AsyncAtomic]:
         """`atomic`, for a coroutine: the same block, all or nothing.
 
@@ -271,7 +272,8 @@ class Repo:
         """
         pinned = _PinnedThread()
         block = self.atomic(description, allow_conflicts=allow_conflicts,
-                            allow_immutable=allow_immutable, allow_nonff=allow_nonff)
+                            allow_immutable=allow_immutable, allow_nonff=allow_nonff,
+                            refusable=refusable)
         try:
             handle = AsyncAtomic(await pinned.call(block.__enter__), pinned)
             try:
@@ -297,6 +299,7 @@ class Repo:
         allow_conflicts: bool = False,
         allow_immutable: bool = False,
         allow_nonff: bool = False,
+        refusable: bool = True,
     ) -> Iterator[Atomic]:
         """Everything in the block, or nothing.
 
@@ -313,6 +316,9 @@ class Repo:
         the conflicted commits are named. `allow_nonff` lets the block
         move a published trunk (`pyjj.fast_forward`) backwards, sideways
         or away; without it that raises `NonFastForwardError`.
+        `refusable=False` turns a `before_write` hook's refusal into a
+        warning, for a write that records a remote's state, as the CLI's
+        fetch does.
         """
         self.snapshot()
         transaction = self._repo.start_transaction(self._settings)
@@ -330,7 +336,7 @@ class Repo:
             if extensions.has_hooks(extensions.HookPoint.BEFORE_WRITE, self._settings):
                 extensions.run_hooks(extensions.HookPoint.BEFORE_WRITE, extensions.WriteContext(
                     self._settings, self._workspace, None, description=description,
-                    base=self._repo, after=transaction, refusable=True))
+                    base=self._repo, after=transaction, refusable=refusable))
             self._export_git_refs(transaction)
         except BaseException as e:
             # Deliberately broad: an unpredicted error is exactly when a

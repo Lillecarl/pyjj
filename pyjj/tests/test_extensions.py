@@ -248,6 +248,24 @@ def test_before_write_runs_inside_repo_atomic(repo):
     assert _op_ids(repo) == before
 
 
+def test_before_write_cannot_refuse_a_fetch(repo, tmp_path):
+    """A fetch records what a remote holds, so a refusal is a warning,
+    as for the CLI's own fetch."""
+    assert repo.run("commit", "-m", "base").returncode == 0
+    assert repo.run("bookmark", "create", "main", "-r", "@-").returncode == 0
+    bare = tmp_path / "local.git"
+    subprocess.run(["git", "clone", "--quiet", "--bare", str(repo.path), str(bare)], check=True)
+    assert repo.run("git", "remote", "add", "local", str(bare)).returncode == 0
+    repo.extension("import pyjj\npyjj.before_write(lambda ctx: 'no')\n")
+    result = repo.run("python", "-c", textwrap.dedent("""
+        r = pyjj.open()
+        r.fetch("local")
+        print(r.operation.description)
+    """), cwd=str(repo.path))
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "fetch from git remote(s) local"
+
+
 def test_after_write_sees_the_operation_and_does_not_recurse(repo, tmp_path):
     record = tmp_path / "after.log"
     repo.extension(f"""

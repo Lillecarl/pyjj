@@ -272,7 +272,8 @@ class Repo:
         fetches only what this repository tracks. With none of them, the
         remote's Git refspec decides, as in jj. A remote may move or
         rewrite what it holds, so neither the conflict nor the
-        fast-forward refusal applies here, as in jj.
+        fast-forward refusal applies here, as in jj, and a `before_write`
+        hook's refusal is only a warning.
         """
         self._check_live("fetch")
         # A Workspace caches the Git config, remotes included, for its
@@ -280,7 +281,7 @@ class Repo:
         fresh = _session.Repo(_bindings.Workspace.load(self.settings, str(self.root)),
                               self.settings)
         with fresh.atomic(f"fetch from git remote(s) {remote}",
-                          allow_conflicts=True, allow_nonff=True) as atomic:
+                          allow_conflicts=True, allow_nonff=True, refusable=False) as atomic:
             stats = atomic.transaction.git_fetch(
                 self.settings, remote, None if bookmarks is None else list(bookmarks),
                 None if tags is None else list(tags), tracked=tracked)
