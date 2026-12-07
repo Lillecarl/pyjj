@@ -4,7 +4,7 @@ Splits an undescribed (or described) commit's changes and moves each hunk
 into the closest ancestor where the corresponding lines were last modified,
 based on the same annotate/blame machinery Commit.annotate() uses.
 
-Uses `pyjj.UserSettings()` (real config loaded) rather than the usual
+Uses `pyjj.raw.UserSettings()` (real config loaded) rather than the usual
 `load_config=False` `settings` fixture, since the default `destinations`
 ("mutable()") is one of jj's bundled `revsets.toml` aliases -- same
 constraint as test_revset.py's
@@ -31,10 +31,10 @@ def _new_child(repo, settings, ws, parent):
 
 
 def _setup(tmp_path):
-    settings = pyjj.UserSettings()
+    settings = pyjj.raw.UserSettings()
     workspace_root = tmp_path / "repo"
     workspace_root.mkdir()
-    ws, repo = pyjj.Workspace.init_internal_git(settings, str(workspace_root))
+    ws, repo = pyjj.raw.Workspace.init_internal_git(settings, str(workspace_root))
 
     path = Path(workspace_root, "a.txt")
     path.write_text("line1\nline2\nline3\n")
@@ -104,10 +104,10 @@ def test_absorb_keeps_a_described_source_even_when_fully_absorbed(tmp_path):
 
 
 def test_absorb_respects_a_paths_filter(tmp_path):
-    settings = pyjj.UserSettings()
+    settings = pyjj.raw.UserSettings()
     workspace_root = tmp_path / "repo"
     workspace_root.mkdir()
-    ws, repo = pyjj.Workspace.init_internal_git(settings, str(workspace_root))
+    ws, repo = pyjj.raw.Workspace.init_internal_git(settings, str(workspace_root))
 
     (workspace_root / "a.txt").write_text("a1\n")
     (workspace_root / "b.txt").write_text("b1\n")

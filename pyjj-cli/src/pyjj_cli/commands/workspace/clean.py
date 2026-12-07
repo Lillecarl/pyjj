@@ -58,7 +58,7 @@ def unmerged_revset(name: str) -> str:
     return f'(::{wc} ~ ::trunk()) ~ ({wc} & empty() & description(exact:""))'
 
 
-def changes_in_trunk(repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings, name: str) -> bool:
+def changes_in_trunk(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, name: str) -> bool:
     """Whether trunk() holds every change the workspace makes since it
     forked, as other commits: a squash- or rebase-merge. One tree merge,
     costing the paths the work changed, however many commits it spans."""
@@ -73,7 +73,7 @@ def changes_in_trunk(repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings, name:
     return repo.contains_changes(trunk, forks[0], tip)
 
 
-def decide(repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings, ws: pyjj.Workspace,
+def decide(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace,
            name: str, cutoff_millis: int | None, grace_millis: int) -> Decision:
     """What `clean` does with workspace `name`. Writes nothing."""
     if name == ws.workspace_name:
@@ -95,7 +95,7 @@ def decide(repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings, ws: pyjj.Worksp
             return Decision(name, path, Action.KEEP, "unrecorded changes")
     except (Refused, pyjj.JjError) as e:
         return Decision(name, path, Action.KEEP, getattr(e, "message", str(e)), failed=True)
-    stamp = repo.get_commit(pyjj.CommitId(repo.view()[name])).committer.timestamp
+    stamp = repo.get_commit(pyjj.raw.CommitId(repo.view()[name])).committer.timestamp
     if stamp.millis_since_epoch > grace_millis:
         return Decision(name, path, Action.KEEP,
                         f"active since {_format_timestamp(stamp)}, within --grace")
@@ -176,7 +176,7 @@ def workspace_clean(args: argparse.Namespace) -> int:
     settings = settings_for(args)
     # No snapshot: the current workspace is never a candidate, and
     # nothing is written until --force.
-    ws = pyjj.Workspace.load(settings, _workspace_path(args))
+    ws = pyjj.raw.Workspace.load(settings, _workspace_path(args))
     repo = ws.load_at_head()
     now = time.time()
     older_than: timedelta | None = getattr(args, "older_than", None)

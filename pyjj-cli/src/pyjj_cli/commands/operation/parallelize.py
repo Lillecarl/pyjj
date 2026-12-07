@@ -76,7 +76,7 @@ def parallelize(args: argparse.Namespace) -> int:
         return 0
 
 
-def _reconnect(args: argparse.Namespace, settings: pyjj.UserSettings,
+def _reconnect(args: argparse.Namespace, settings: pyjj.raw.UserSettings,
                target_changes: Sequence[str], follower_changes: Sequence[str]):
     """Put every follower on all of the now-parallel targets."""
     ws, repo = _reload(settings, args)
@@ -92,8 +92,8 @@ def _reconnect(args: argparse.Namespace, settings: pyjj.UserSettings,
     _finish(tx, "parallelize: reconnect descendants", settings, ws, repo)
 
 
-def _by_change_id(repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings, change_hexes: Iterable[str]):
-    commits: list[pyjj.Commit] = []
+def _by_change_id(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, change_hexes: Iterable[str]):
+    commits: list[pyjj.raw.Commit] = []
     for change_hex in change_hexes:
         commits.extend(repo.revset(settings, change_hex))
     return commits

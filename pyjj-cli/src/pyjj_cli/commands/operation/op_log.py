@@ -42,7 +42,7 @@ _SHAPES = {
 }
 
 
-def _shape(settings: pyjj.UserSettings, ws: pyjj.Workspace, args: argparse.Namespace, name: str):
+def _shape(settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace, args: argparse.Namespace, name: str):
     """Either one of jj's builtin shapes, or a Jinja template.
 
     A builtin name wins over the Jinja path wherever it appears, on the
@@ -59,7 +59,7 @@ def _shape(settings: pyjj.UserSettings, ws: pyjj.Workspace, args: argparse.Names
     return None, _resolve_template(settings, ws, args, name)
 
 
-def _fields(op: pyjj.Operation) -> list[tuple[str, str | Iterable[str]]]:
+def _fields(op: pyjj.raw.Operation) -> list[tuple[str, str | Iterable[str]]]:
     """The header fields of an operation, jj's `format_operation` shape.
 
     jj joins these with `separate(" ", ...)`, which drops the empty
@@ -83,7 +83,7 @@ def _fields(op: pyjj.Operation) -> list[tuple[str, str | Iterable[str]]]:
 
 
 def _op_lines(
-    op: pyjj.Operation, shape: str | None,
+    op: pyjj.raw.Operation, shape: str | None,
 ) -> list[list[tuple[str, str | Iterable[str]]]]:
     """One operation's lines, as labelled spans, without the graph."""
     if not op.parent_ids:
@@ -105,7 +105,7 @@ def _op_lines(
     return lines
 
 
-def _jinja_lines(op: pyjj.Operation, current: bool, template: Template):
+def _jinja_lines(op: pyjj.raw.Operation, current: bool, template: Template):
     """A user template's output, as one unlabelled span per line."""
     attributes = "\n".join(f"{key}: {value}" for key, value in op.attributes)
     root = not op.parent_ids
@@ -139,7 +139,7 @@ def _jinja_lines(op: pyjj.Operation, current: bool, template: Template):
     return [[(line, ())] for line in lines or [""]]
 
 
-def render_operation(op: pyjj.Operation, current: bool, shape: str | None, template: Template | None, prefix: str,
+def render_operation(op: pyjj.raw.Operation, current: bool, shape: str | None, template: Template | None, prefix: str,
                      coloured: bool) -> str:
     """One operation's block, ready to print or to hand to the graph.
 
@@ -171,7 +171,7 @@ def render_node(current: bool, prefix: str, coloured: bool) -> str:
     return render_block([line], (prefix, "operation", "node"), coloured)
 
 
-def _op_diff_text(args: argparse.Namespace, settings: pyjj.UserSettings, ws: pyjj.Workspace, repo: pyjj.ReadonlyRepo, op: pyjj.Operation) -> str:
+def _op_diff_text(args: argparse.Namespace, settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace, repo: pyjj.raw.ReadonlyRepo, op: pyjj.raw.Operation) -> str:
     """One operation's own diff, as the text that sits under its row.
 
     `jj op log --op-diff` shows what each operation changed, compared
@@ -207,7 +207,7 @@ _DOT_CATALOGUE = (
 _DOT_DEFAULT = ("id", "user", "time_ago", "subject", "attributes")
 
 
-def _dot_attributes(op: pyjj.Operation, current: bool, fields: Iterable[str]) -> dict[str, str]:
+def _dot_attributes(op: pyjj.raw.Operation, current: bool, fields: Iterable[str]) -> dict[str, str]:
     """One operation's selected fields, as DOT node attributes."""
     values = {
         "id": op.id,
@@ -287,7 +287,7 @@ def op_log(args: argparse.Namespace) -> int:
                 sys.stdout.write(body(op_id))
             return 0
 
-        renderer = pyjj.GraphRenderer()
+        renderer = pyjj.raw.GraphRenderer()
         for op_id, edges in items:
             # An edge to an operation outside the set is not drawn: under
             # `--limit` the oldest row shown still has a parent, and jj

@@ -38,7 +38,7 @@ def git_colocation(args: argparse.Namespace) -> int:
         return handler(settings, ws, repo)
 
 
-def _status(settings: pyjj.UserSettings, ws: pyjj.Workspace, repo: pyjj.ReadonlyRepo) -> int:
+def _status(settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace, repo: pyjj.raw.ReadonlyRepo) -> int:
     # The faithful detector, not the mere presence of a `.git` entry (an
     # unrelated repo's file there would lie).
     is_colocated = ws.is_colocated()
@@ -60,7 +60,7 @@ def _status(settings: pyjj.UserSettings, ws: pyjj.Workspace, repo: pyjj.Readonly
     return 0
 
 
-def _enable(settings: pyjj.UserSettings, ws: pyjj.Workspace, repo: pyjj.ReadonlyRepo) -> int:
+def _enable(settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace, repo: pyjj.raw.ReadonlyRepo) -> int:
     if ws.is_colocated():
         print("Workspace is already colocated with Git.", file=sys.stderr)
         return 0
@@ -101,7 +101,7 @@ def _enable(settings: pyjj.UserSettings, ws: pyjj.Workspace, repo: pyjj.Readonly
     return 0
 
 
-def _disable(settings: pyjj.UserSettings, ws: pyjj.Workspace, repo: pyjj.ReadonlyRepo) -> int:
+def _disable(settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace, repo: pyjj.raw.ReadonlyRepo) -> int:
     if not ws.is_colocated():
         print("Workspace is already not colocated with Git.", file=sys.stderr)
         return 0
@@ -128,7 +128,7 @@ def _disable(settings: pyjj.UserSettings, ws: pyjj.Workspace, repo: pyjj.Readonl
     return 0
 
 
-def _is_child_workspace(ws: pyjj.Workspace) -> bool:
+def _is_child_workspace(ws: pyjj.raw.Workspace) -> bool:
     """A secondary workspace: its `.jj/repo` is a file naming the main
     repo, not the repo itself."""
     return Path(ws.workspace_root, ".jj", "repo").is_file()
@@ -139,10 +139,10 @@ def _set_bare(git_dir: Path, bare: bool) -> None:
                     "core.bare", "true" if bare else "false"], check=True)
 
 
-def _reload(settings: pyjj.UserSettings, root: Path):
+def _reload(settings: pyjj.raw.UserSettings, root: Path):
     """The workspace again, so it sees the Git repository at its new
     place."""
-    ws = pyjj.Workspace.load(settings, str(root))
+    ws = pyjj.raw.Workspace.load(settings, str(root))
     return ws, ws.load_at_head()
 
 

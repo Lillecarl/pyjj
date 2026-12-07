@@ -40,7 +40,7 @@ class Preview(VerticalScroll):
     def compose(self):
         yield self._body
 
-    def show_commit(self, commit: pyjj.Commit, repo: pyjj.ReadonlyRepo) -> None:
+    def show_commit(self, commit: pyjj.raw.Commit, repo: pyjj.raw.ReadonlyRepo) -> None:
         header = Text()
         header.append(f"{commit.change_id.hex()[:12]} ", style="bold cyan")
         header.append(f"{commit.id.hex()[:12]}\n", style="dim")

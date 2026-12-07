@@ -108,7 +108,7 @@ _DOT_DEFAULT = ("change_id", "commit_id", "author", "datetime",
                 "subject", "bookmarks", "unpushed_bookmarks")
 
 
-def _log_revset(settings: pyjj.UserSettings, revisions: str | None, paths: Sequence[str] | None) -> str:
+def _log_revset(settings: pyjj.raw.UserSettings, revisions: str | None, paths: Sequence[str] | None) -> str:
     """Which commits `jj log` walks, given what was asked for.
 
     The configured `revsets.log` applies only when neither a revision
@@ -142,9 +142,9 @@ def _fileset_literal(path: str) -> str:
 
 
 def _dot_keys(
-    repo: pyjj.ReadonlyRepo,
+    repo: pyjj.raw.ReadonlyRepo,
     items: Sequence[tuple[str, Sequence[tuple[str, str]]]],
-    by_id: Mapping[str, pyjj.GraphNode],
+    by_id: Mapping[str, pyjj.raw.GraphNode],
 ) -> dict[str, str]:
     """`{commit hex: change id}` for every node the graph names.
 
@@ -167,7 +167,7 @@ def _dot_keys(
         for target, _edge_type in parents:
             if target not in keys and target not in by_id:
                 keys[target] = repo.get_commit(
-                    pyjj.CommitId(target)).change_id.reverse_hex()
+                    pyjj.raw.CommitId(target)).change_id.reverse_hex()
 
     by_change: dict[str, list[str]] = {}
     for hex_id, change in keys.items():
@@ -193,7 +193,7 @@ def _rekey(
             for hex_id, parents in items]
 
 
-def _dot_attributes(repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings, args: argparse.Namespace, ws: pyjj.Workspace, commit: pyjj.Commit, context: Mapping[str, object], fields: Iterable[str], paths: Sequence[str] | None,
+def _dot_attributes(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, args: argparse.Namespace, ws: pyjj.raw.Workspace, commit: pyjj.raw.Commit, context: Mapping[str, object], fields: Iterable[str], paths: Sequence[str] | None,
                     names: Sequence[str], remotes: RemoteState):
     """One row's selected fields, as DOT node attributes.
 
@@ -238,7 +238,7 @@ def _write(text: str) -> None:
     sys.stdout.buffer.write(text.encode("utf-8", "surrogateescape"))
 
 
-def _local(timestamp: pyjj.Timestamp, fmt: str) -> str:
+def _local(timestamp: pyjj.raw.Timestamp, fmt: str) -> str:
     """A timestamp in the zone it was stamped in."""
     tz = datetime.timezone(
         datetime.timedelta(minutes=timestamp.tz_offset_minutes))
@@ -246,7 +246,7 @@ def _local(timestamp: pyjj.Timestamp, fmt: str) -> str:
         timestamp.millis_since_epoch / 1000, tz=tz).strftime(fmt)
 
 
-def _spans_millennia(nodes: Iterable[pyjj.GraphNode]) -> bool:
+def _spans_millennia(nodes: Iterable[pyjj.raw.GraphNode]) -> bool:
     """Whether two rows sit in different millennia.
 
     The default row prints a two-digit year, which reads as `26` for
@@ -350,7 +350,7 @@ def log(args: argparse.Namespace) -> int:
                                                  _BUILTINS))
         short_year = not _spans_millennia(nodes)
 
-        renderer = None if (no_graph or dot) else pyjj.GraphRenderer()
+        renderer = None if (no_graph or dot) else pyjj.raw.GraphRenderer()
         dot_labels: dict[str, str] = {}
         dot_attrs: dict[str, dict[str, str]] = {}
         # One pass over the remote refs, not one per row.
@@ -456,7 +456,7 @@ def log(args: argparse.Namespace) -> int:
         return 0
 
 
-def _default_lines(repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings, commit: pyjj.Commit, kind: str, names: Sequence[str], root: bool,
+def _default_lines(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, commit: pyjj.raw.Commit, kind: str, names: Sequence[str], root: bool,
                    short_year: bool) -> list[Line]:
     """pyjj-cli's own row: the author's name, and a two-digit year.
 
@@ -498,7 +498,7 @@ def _default_lines(repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings, commit:
     ]
 
 
-def _context(repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings, commit: pyjj.Commit, names: Sequence[str], short_year: bool, is_wc: bool,
+def _context(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, commit: pyjj.raw.Commit, names: Sequence[str], short_year: bool, is_wc: bool,
              is_current_wc: bool) -> dict[str, object]:
     """What a user's own Jinja template can name.
 

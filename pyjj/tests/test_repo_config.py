@@ -71,10 +71,10 @@ def test_for_repo_loads_the_layer_the_constructor_skips(repo_with_topics,
     _run(root, "config", "set", "--repo",
          'revset-aliases."immutable_heads()"', "a", home=home, check=True)
 
-    plain = pyjj.UserSettings()
-    workspace = pyjj.Workspace.load(plain, str(root))
+    plain = pyjj.raw.UserSettings()
+    workspace = pyjj.raw.Workspace.load(plain, str(root))
     repo = workspace.load_at_head()
-    full = pyjj.UserSettings.for_repo(workspace.repo_path,
+    full = pyjj.raw.UserSettings.for_repo(workspace.repo_path,
                                       workspace.workspace_root)
 
     assert len(repo.revset(plain, "immutable()")) == 1, "only root()"
@@ -103,7 +103,7 @@ def test_a_written_config_directory_carries_its_metadata(repo_with_topics):
         "without this jj treats the directory as absent")
 
     import pyjj
-    recorded = pyjj.repo_config_repo_path(str(dirs[0]))
+    recorded = pyjj.raw.repo_config_repo_path(str(dirs[0]))
     assert recorded == str(root / ".jj" / "repo")
 
 

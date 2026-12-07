@@ -31,7 +31,7 @@ def util_snapshot(args: argparse.Namespace) -> int:
         # layer can carry, `snapshot.max-new-file-size` among them, and
         # without that layer a file the limit forbids went in silently.
         settings = settings_for(args)
-        ws = pyjj.Workspace.load(settings, _workspace_path(args))
+        ws = pyjj.raw.Workspace.load(settings, _workspace_path(args))
         _repo, stats = ws.snapshot(settings, _operation_args())
     except (pyjj.JjError, pyjj.WorkspaceLoadError, pyjj.RepoLoadError,
             CommandError) as e:

@@ -53,7 +53,7 @@ def simplify_parents(args: argparse.Namespace) -> int:
         return 0
 
 
-def _essential_parents(repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings, commit: pyjj.Commit):
+def _essential_parents(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, commit: pyjj.raw.Commit):
     """The parents worth keeping, or `None` when none can be dropped."""
     parents = list(commit.parent_ids)
     if len(parents) < 2:

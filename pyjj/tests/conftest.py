@@ -17,13 +17,13 @@ def settings():
     config by default (see AGENTS.md), so tests that want hermeticity must
     opt out explicitly.
     """
-    return pyjj.UserSettings(load_config=False)
+    return pyjj.raw.UserSettings(load_config=False)
 
 
 @pytest.fixture
 def workspace_and_repo(tmp_path, settings):
     """A freshly-initialized internal-git workspace and its repo."""
-    return pyjj.Workspace.init_internal_git(settings, str(tmp_path))
+    return pyjj.raw.Workspace.init_internal_git(settings, str(tmp_path))
 
 
 @pytest.fixture
@@ -43,7 +43,7 @@ def wc_commit(repo):
     """The initial (empty) working-copy commit."""
     view = repo.view()
     wc_hex = next(iter(view.values()))
-    return repo.get_commit(pyjj.CommitId(wc_hex))
+    return repo.get_commit(pyjj.raw.CommitId(wc_hex))
 
 
 # -- CLI coverage marks ---------------------------------------------------

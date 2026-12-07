@@ -29,6 +29,6 @@ def version(args: argparse.Namespace) -> int:
     rev = build_rev()
     # jj appends its commit id the same way: `jj 0.47.1-d16ee1fc...`.
     print(f"pyjj-cli v0.1.0-{rev}" if rev else "pyjj-cli v0.1.0")
-    print(f"  pyjj (Rust bindings): v{pyjj.VERSION}")
+    print(f"  pyjj (Rust bindings): v{pyjj.raw.VERSION}")
     print(f"  Python: {sys.version}")
     return 0

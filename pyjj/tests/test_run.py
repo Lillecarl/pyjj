@@ -23,12 +23,12 @@ def committed(workspace, repo, settings, wc_commit):
     repo, _stats = workspace.snapshot(settings)
     view = repo.view()
     wc_hex = next(iter(view.values()))
-    return repo, repo.get_commit(pyjj.CommitId(wc_hex))
+    return repo, repo.get_commit(pyjj.raw.CommitId(wc_hex))
 
 
 def test_slot_checks_the_commit_tree_out(workspace, settings, committed):
     _repo, commit = committed
-    pool = pyjj.RunPool(workspace.repo_path, 1)
+    pool = pyjj.raw.RunPool(workspace.repo_path, 1)
     slot = pool.acquire(commit)
     try:
         root = Path(slot.working_copy_dir)
@@ -41,7 +41,7 @@ def test_slot_checks_the_commit_tree_out(workspace, settings, committed):
 def test_slot_lives_under_the_run_directory(workspace, settings, committed):
     """Slots go in `.jj/run/default/<n>`, never inside `.jj/repo`."""
     _repo, commit = committed
-    pool = pyjj.RunPool(workspace.repo_path, 1)
+    pool = pyjj.raw.RunPool(workspace.repo_path, 1)
     slot = pool.acquire(commit)
     try:
         expected = os.path.join(
@@ -54,7 +54,7 @@ def test_slot_lives_under_the_run_directory(workspace, settings, committed):
 
 def test_finish_reports_an_untouched_tree_as_clean(workspace, settings, committed):
     _repo, commit = committed
-    pool = pyjj.RunPool(workspace.repo_path, 1)
+    pool = pyjj.raw.RunPool(workspace.repo_path, 1)
     slot = pool.acquire(commit)
     dirty, tree_id = slot.finish(True)
     assert dirty is False
@@ -63,7 +63,7 @@ def test_finish_reports_an_untouched_tree_as_clean(workspace, settings, committe
 
 def test_finish_returns_the_tree_the_edit_produced(workspace, settings, committed):
     _repo, commit = committed
-    pool = pyjj.RunPool(workspace.repo_path, 1)
+    pool = pyjj.raw.RunPool(workspace.repo_path, 1)
     slot = pool.acquire(commit)
     (Path(slot.working_copy_dir) / "a.txt").write_bytes(b"edited\n")
     dirty, tree_id = slot.finish(True)
@@ -75,7 +75,7 @@ def test_a_failed_command_gets_no_tree(workspace, settings, committed):
     """`success=False` is how the caller says the command failed. Its
     output must not reach a commit, so no tree comes back."""
     _repo, commit = committed
-    pool = pyjj.RunPool(workspace.repo_path, 1)
+    pool = pyjj.raw.RunPool(workspace.repo_path, 1)
     slot = pool.acquire(commit)
     (Path(slot.working_copy_dir) / "a.txt").write_bytes(b"edited\n")
     _dirty, tree_id = slot.finish(False)
@@ -84,7 +84,7 @@ def test_a_failed_command_gets_no_tree(workspace, settings, committed):
 
 def test_a_released_slot_cannot_be_finished_again(workspace, settings, committed):
     _repo, commit = committed
-    pool = pyjj.RunPool(workspace.repo_path, 1)
+    pool = pyjj.raw.RunPool(workspace.repo_path, 1)
     slot = pool.acquire(commit)
     slot.discard()
     with pytest.raises(pyjj.JjError):
@@ -95,7 +95,7 @@ def test_the_pool_reuses_a_slot_after_release(workspace, settings, committed):
     """One slot serves every commit in turn, which is what makes a build
     tree survive from one revision to the next."""
     _repo, commit = committed
-    pool = pyjj.RunPool(workspace.repo_path, 1)
+    pool = pyjj.raw.RunPool(workspace.repo_path, 1)
     first = pool.acquire(commit)
     path = first.working_copy_dir
     first.discard()
@@ -110,13 +110,13 @@ def test_clean_wipes_files_the_last_job_left(workspace, settings, committed):
     """A file the last job left survives a normal acquisition, because
     the slot is reused, and does not survive a `clean` one."""
     _repo, commit = committed
-    pool = pyjj.RunPool(workspace.repo_path, 1)
+    pool = pyjj.raw.RunPool(workspace.repo_path, 1)
     slot = pool.acquire(commit)
     artifact = Path(slot.working_copy_dir) / "artifact.o"
     artifact.write_bytes(b"built\n")
     slot.finish(True)
 
-    clean_pool = pyjj.RunPool(workspace.repo_path, 1, clean=True)
+    clean_pool = pyjj.raw.RunPool(workspace.repo_path, 1, clean=True)
     slot = clean_pool.acquire(commit)
     try:
         assert not artifact.exists()
@@ -126,13 +126,13 @@ def test_clean_wipes_files_the_last_job_left(workspace, settings, committed):
 
 def test_pool_size_must_be_positive(workspace):
     with pytest.raises(pyjj.JjError):
-        pyjj.RunPool(workspace.repo_path, 0)
+        pyjj.raw.RunPool(workspace.repo_path, 0)
 
 
 def test_run_rewrite_puts_the_tree_on_the_commit(workspace, settings, committed):
     """The whole loop: check out, edit, snapshot, write it back."""
     repo, commit = committed
-    pool = pyjj.RunPool(workspace.repo_path, 1)
+    pool = pyjj.raw.RunPool(workspace.repo_path, 1)
     slot = pool.acquire(commit)
     (Path(slot.working_copy_dir) / "a.txt").write_bytes(b"edited\n")
     _dirty, tree_id = slot.finish(True)
@@ -144,7 +144,7 @@ def test_run_rewrite_puts_the_tree_on_the_commit(workspace, settings, committed)
     repo = tx.commit("run: rewrite 1 commits")
 
     view = repo.view()
-    rewritten = repo.get_commit(pyjj.CommitId(next(iter(view.values()))))
+    rewritten = repo.get_commit(pyjj.raw.CommitId(next(iter(view.values()))))
     assert rewritten.id.hex() != commit.id.hex()
     assert rewritten.change_id.hex() == commit.change_id.hex()
 
@@ -160,11 +160,11 @@ def test_run_rewrite_rejects_an_unreadable_commit_id(workspace, settings, commit
     repo, commit = committed
     tx = repo.start_transaction(settings)
     with pytest.raises(pyjj.JjError):
-        tx.run_rewrite([commit.id], {"nothex": pyjj.TreeId("00" * 20)})
+        tx.run_rewrite([commit.id], {"nothex": pyjj.raw.TreeId("00" * 20)})
 
 
 def test_acquire_on_a_full_pool_times_out(workspace, wc_commit):
-    pool = pyjj.RunPool(workspace.repo_path, 1)
+    pool = pyjj.raw.RunPool(workspace.repo_path, 1)
     held = pool.acquire(wc_commit)
     with pytest.raises(TimeoutError):
         pool.acquire(wc_commit, timeout=0.2)

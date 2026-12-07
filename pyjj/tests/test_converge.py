@@ -1,7 +1,7 @@
 """Tests for the `jj_lib::converge` bindings: find_divergent_changes,
 TruncatedEvolutionGraph.converge, Transaction.apply_converge_solution.
 
-Uses real `pyjj.UserSettings()` rather than the usual `load_config=False`
+Uses real `pyjj.raw.UserSettings()` rather than the usual `load_config=False`
 `settings` fixture, since the search space (`mutable() & divergent()`,
 jj's own `revsets.converge` default) is built from bundled
 `revsets.toml` aliases -- same constraint as test_absorb.py.
@@ -22,10 +22,10 @@ SEARCH = "mutable() & divergent()"
 
 
 def _setup(tmp_path):
-    settings = pyjj.UserSettings()
+    settings = pyjj.raw.UserSettings()
     workspace_root = tmp_path / "repo"
     workspace_root.mkdir()
-    ws, repo = pyjj.Workspace.init_internal_git(settings, str(workspace_root))
+    ws, repo = pyjj.raw.Workspace.init_internal_git(settings, str(workspace_root))
     return settings, ws, repo
 
 
@@ -40,7 +40,7 @@ def _commit_with_file(repo, settings, ws, parent_id, name, content, message):
     Path(ws.workspace_root, name).write_text(content)
     repo, _ = ws.snapshot(settings)
     tx = repo.start_transaction(settings)
-    head = repo.get_commit(pyjj.CommitId(repo.view()["default"]))
+    head = repo.get_commit(pyjj.raw.CommitId(repo.view()["default"]))
     tx.rewrite_commit(settings, head).set_description(message).write(repo)
     tx.rebase_descendants()
     return tx.commit(f"describe {name}")
@@ -62,7 +62,7 @@ def _twin(repo, settings, source, description=None):
 def test_no_divergence_finds_nothing(tmp_path):
     settings, ws, repo = _setup(tmp_path)
     wc = repo.view()["default"]
-    _commit_with_file(repo, settings, ws, pyjj.CommitId(wc),
+    _commit_with_file(repo, settings, ws, pyjj.raw.CommitId(wc),
                       "a.txt", "a\n", "one")
     assert repo.find_divergent_changes(settings, SEARCH) == []
 
@@ -70,9 +70,9 @@ def test_no_divergence_finds_nothing(tmp_path):
 def test_finds_one_group_of_two(tmp_path):
     settings, ws, repo = _setup(tmp_path)
     wc = repo.view()["default"]
-    repo = _commit_with_file(repo, settings, ws, pyjj.CommitId(wc),
+    repo = _commit_with_file(repo, settings, ws, pyjj.raw.CommitId(wc),
                              "a.txt", "a\n", "original")
-    original = repo.get_commit(pyjj.CommitId(repo.view()["default"]))
+    original = repo.get_commit(pyjj.raw.CommitId(repo.view()["default"]))
     repo = _twin(repo, settings, original)
 
     found = repo.find_divergent_changes(settings, SEARCH)
@@ -88,13 +88,13 @@ def test_identical_twins_solve_everything(tmp_path):
     (parents solved means the tree is computable in the first pass)."""
     settings, ws, repo = _setup(tmp_path)
     wc = repo.view()["default"]
-    repo = _commit_with_file(repo, settings, ws, pyjj.CommitId(wc),
+    repo = _commit_with_file(repo, settings, ws, pyjj.raw.CommitId(wc),
                              "a.txt", "a\n", "original")
-    original = repo.get_commit(pyjj.CommitId(repo.view()["default"]))
+    original = repo.get_commit(pyjj.raw.CommitId(repo.view()["default"]))
     repo = _twin(repo, settings, original)
 
     (group,) = repo.find_divergent_changes(settings, SEARCH)
-    graph = pyjj.TruncatedEvolutionGraph(repo, group.commits)
+    graph = pyjj.raw.TruncatedEvolutionGraph(repo, group.commits)
     assert graph.change_id.hex() == original.change_id.hex()
     assert {c.hex() for c in graph.divergent_commit_ids} == {
         c.id.hex() for c in group.commits}
@@ -116,9 +116,9 @@ def test_apply_writes_the_solution_and_rebases_children(tmp_path):
     same one `jj converge` relies on for bookmark following."""
     settings, ws, repo = _setup(tmp_path)
     wc = repo.view()["default"]
-    repo = _commit_with_file(repo, settings, ws, pyjj.CommitId(wc),
+    repo = _commit_with_file(repo, settings, ws, pyjj.raw.CommitId(wc),
                              "a.txt", "a\n", "original")
-    original = repo.get_commit(pyjj.CommitId(repo.view()["default"]))
+    original = repo.get_commit(pyjj.raw.CommitId(repo.view()["default"]))
     # A child on the original, so the apply has something to rebase.
     tx = repo.start_transaction(settings)
     child = tx.new_commit(settings, [original.id]).write(repo)
@@ -128,7 +128,7 @@ def test_apply_writes_the_solution_and_rebases_children(tmp_path):
     repo = _twin(repo, settings, original)
 
     (group,) = repo.find_divergent_changes(settings, SEARCH)
-    result = pyjj.TruncatedEvolutionGraph(repo, group.commits).converge()
+    result = pyjj.raw.TruncatedEvolutionGraph(repo, group.commits).converge()
     assert result.tree is not None
 
     tx = repo.start_transaction(settings)
@@ -142,7 +142,7 @@ def test_apply_writes_the_solution_and_rebases_children(tmp_path):
     assert solution.change_id.hex() == original.change_id.hex()
     assert num_rebased == 1
     assert repo.find_divergent_changes(settings, SEARCH) == []
-    rebased_child = repo.get_commit(pyjj.CommitId(repo.view()["default"]))
+    rebased_child = repo.get_commit(pyjj.raw.CommitId(repo.view()["default"]))
     assert rebased_child.parent_ids[0].hex() == solution.id.hex()
     assert rebased_child.read_file("a.txt") == b"a\n"
 
@@ -154,15 +154,15 @@ def test_three_way_description_split_is_unsolved(tmp_path):
     the description blocks the apply."""
     settings, ws, repo = _setup(tmp_path)
     wc = repo.view()["default"]
-    repo = _commit_with_file(repo, settings, ws, pyjj.CommitId(wc),
+    repo = _commit_with_file(repo, settings, ws, pyjj.raw.CommitId(wc),
                              "a.txt", "a\n", "v1")
-    v1 = repo.get_commit(pyjj.CommitId(repo.view()["default"]))
+    v1 = repo.get_commit(pyjj.raw.CommitId(repo.view()["default"]))
     repo = _twin(repo, settings, v1, description="v2\n")
     repo = _twin(repo, settings, v1, description="v3\n")
 
     (group,) = repo.find_divergent_changes(settings, SEARCH)
     assert len(group.commits) == 3
-    result = pyjj.TruncatedEvolutionGraph(repo, group.commits).converge()
+    result = pyjj.raw.TruncatedEvolutionGraph(repo, group.commits).converge()
     assert result.author.solved
     assert result.parents.solved
     assert result.tree is not None
@@ -180,9 +180,9 @@ def test_distinct_parents_are_unsolved_but_overridable(tmp_path):
     (what the CLI's second pass does once it knows them) computes it."""
     settings, ws, repo = _setup(tmp_path)
     wc = repo.view()["default"]
-    repo = _commit_with_file(repo, settings, ws, pyjj.CommitId(wc),
+    repo = _commit_with_file(repo, settings, ws, pyjj.raw.CommitId(wc),
                              "a.txt", "a\n", "original")
-    original = repo.get_commit(pyjj.CommitId(repo.view()["default"]))
+    original = repo.get_commit(pyjj.raw.CommitId(repo.view()["default"]))
     # Second head on the root: a different parent for the twin.
     root = repo.revset(settings, "root()")[0]
     tx = repo.start_transaction(settings)
@@ -205,7 +205,7 @@ def test_distinct_parents_are_unsolved_but_overridable(tmp_path):
     repo = tx.commit("twin on other parent")
 
     (group,) = repo.find_divergent_changes(settings, SEARCH)
-    graph = pyjj.TruncatedEvolutionGraph(repo, group.commits)
+    graph = pyjj.raw.TruncatedEvolutionGraph(repo, group.commits)
     result = graph.converge()
     assert not result.parents.solved
     assert result.parents.value is None
@@ -221,11 +221,11 @@ def test_graph_needs_multiple_commits_for_one_change(tmp_path):
     than one commit, all sharing a change id."""
     settings, ws, repo = _setup(tmp_path)
     wc = repo.view()["default"]
-    repo = _commit_with_file(repo, settings, ws, pyjj.CommitId(wc),
+    repo = _commit_with_file(repo, settings, ws, pyjj.raw.CommitId(wc),
                              "a.txt", "a\n", "original")
-    original = repo.get_commit(pyjj.CommitId(repo.view()["default"]))
+    original = repo.get_commit(pyjj.raw.CommitId(repo.view()["default"]))
     with pytest.raises(pyjj.JjError, match="multiple divergent commits"):
-        pyjj.TruncatedEvolutionGraph(repo, [original])
+        pyjj.raw.TruncatedEvolutionGraph(repo, [original])
 
     repo = _twin(repo, settings, original)
     twin = next(c for c in repo.revset(settings, "all()")
@@ -233,4 +233,4 @@ def test_graph_needs_multiple_commits_for_one_change(tmp_path):
                 and c.change_id.hex() == original.change_id.hex())
     other = repo.revset(settings, "root()")[0]
     with pytest.raises(pyjj.JjError, match="same change-id"):
-        pyjj.TruncatedEvolutionGraph(repo, [original, other])
+        pyjj.raw.TruncatedEvolutionGraph(repo, [original, other])

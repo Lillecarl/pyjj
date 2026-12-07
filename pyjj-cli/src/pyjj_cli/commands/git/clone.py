@@ -27,7 +27,7 @@ def clone_destination_for_source(source: str) -> str | None:
 
 def git_clone(args: argparse.Namespace) -> int:
     """`jj git clone <source> [destination]` — clone a Git repo."""
-    settings = apply_config_args(pyjj.UserSettings())
+    settings = apply_config_args(pyjj.raw.UserSettings())
     source = args.source
     # Derive destination from source if not provided, like real jj does
     if args.destination:
@@ -50,8 +50,8 @@ def git_clone(args: argparse.Namespace) -> int:
     tags = getattr(args, "tags", None)
     requested_hash = getattr(args, "object_hash", None)
 
-    def clone(object_hash: str | None) -> tuple[pyjj.Workspace, pyjj.ReadonlyRepo, str | None]:
-        return pyjj.Workspace.clone_git(
+    def clone(object_hash: str | None) -> tuple[pyjj.raw.Workspace, pyjj.raw.ReadonlyRepo, str | None]:
+        return pyjj.raw.Workspace.clone_git(
             settings, source, str(dest), remote_name=remote_name,
             colocate=colocate,
             branches=list(branches or []) or None,

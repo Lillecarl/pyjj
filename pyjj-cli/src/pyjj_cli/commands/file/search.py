@@ -73,7 +73,7 @@ def file_search(args: argparse.Namespace) -> int:
 
 
 def _searchable_contents(
-        repo: pyjj.ReadonlyRepo, commit: pyjj.Commit, path: str) -> list[bytes]:
+        repo: pyjj.raw.ReadonlyRepo, commit: pyjj.raw.Commit, path: str) -> list[bytes]:
     """The blobs `jj file search` looks through at `path`.
 
     A plain file reads directly. A file conflict searches each added

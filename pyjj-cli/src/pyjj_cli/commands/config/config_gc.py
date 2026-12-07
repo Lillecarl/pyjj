@@ -33,7 +33,7 @@ def _missing_repo_configs(root: Path) -> list[tuple[Path, Path]]:
         if not entry.is_dir():
             continue
         try:
-            repo_path = pyjj.repo_config_repo_path(str(entry))
+            repo_path = pyjj.raw.repo_config_repo_path(str(entry))
         except pyjj.JjError:
             # jj skips a directory whose metadata it cannot read.
             continue
@@ -51,7 +51,7 @@ def _missing_repo_configs(root: Path) -> list[tuple[Path, Path]]:
 
 
 def config_gc(args: argparse.Namespace) -> int:
-    root = pyjj.repo_configs_root_dir()
+    root = pyjj.raw.repo_configs_root_dir()
     if root is None:
         print("Error: No config directory found", file=sys.stderr)
         return 1
@@ -84,7 +84,7 @@ def config_gc(args: argparse.Namespace) -> int:
     deleted = 0
     for config_dir, _repo_path in missing:
         try:
-            pyjj.remove_repo_config_dir(str(config_dir))
+            pyjj.raw.remove_repo_config_dir(str(config_dir))
         except pyjj.JjError as e:
             print(f"Warning: {getattr(e, 'message', e)}", file=sys.stderr)
         else:

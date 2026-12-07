@@ -83,7 +83,7 @@ def commit(args: argparse.Namespace) -> int:
     return 0
 
 
-def _warn_nothing_selected(repo: pyjj.ReadonlyRepo, wc: pyjj.Commit, kept: pyjj.Commit,
+def _warn_nothing_selected(repo: pyjj.raw.ReadonlyRepo, wc: pyjj.raw.Commit, kept: pyjj.raw.Commit,
                            typed: list[str]) -> None:
     """jj warns when the selected tree equals the parents' tree, naming
     the paths as typed. jj compares against the merged parent tree; this
@@ -95,13 +95,13 @@ def _warn_nothing_selected(repo: pyjj.ReadonlyRepo, wc: pyjj.Commit, kept: pyjj.
               file=sys.stderr)
 
 
-def _remainder(tx: pyjj.Transaction, repo: pyjj.ReadonlyRepo, wc: pyjj.Commit, kept: pyjj.Commit):
+def _remainder(tx: pyjj.raw.Transaction, repo: pyjj.raw.ReadonlyRepo, wc: pyjj.raw.Commit, kept: pyjj.raw.Commit):
     """The new working copy. `jj commit` gives it no description --
     unlike `jj split`, which asks for one for each half."""
     return tx.split_remainder(wc, kept).set_description("").write(repo)
 
 
-def _description(args: argparse.Namespace, settings: pyjj.UserSettings, wc: pyjj.Commit) -> str:
+def _description(args: argparse.Namespace, settings: pyjj.raw.UserSettings, wc: pyjj.raw.Commit) -> str:
     """`-m` alone means no editor. `--editor` opens one anyway, seeded
     with whatever `-m` gave, and no `-m` at all opens one seeded with
     the commit's own description."""
@@ -113,7 +113,7 @@ def _description(args: argparse.Namespace, settings: pyjj.UserSettings, wc: pyjj
     return text
 
 
-def _selected(repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings, tool: str, wc: pyjj.Commit):
+def _selected(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, tool: str, wc: pyjj.raw.Commit):
     """What the diff editor chose to keep in the commit, per path."""
     parent = repo.get_commit(wc.parent_ids[0])
     before, after = _split_changed(_changed_files(repo, settings, parent, wc))

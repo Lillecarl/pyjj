@@ -66,7 +66,7 @@ def python_repl(args: argparse.Namespace) -> int:
         try:
             # Not `pyjj.open()`: it cannot see `--config`/`--config-file`.
             settings = settings_for(args)
-            workspace = pyjj.Workspace.load(settings, _workspace_path(args))
+            workspace = pyjj.raw.Workspace.load(settings, _workspace_path(args))
             namespace["repo"] = pyjj.Repo(workspace, settings)
         except ConfigArgsError:
             raise

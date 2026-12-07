@@ -9,7 +9,7 @@ loaded/created with (`jj_lib::repo::MutableRepo::rewrite_commit` reads
 `self.base_repo.settings()`, fixed at load time, not the settings handed to
 any of these calls). To change the effective commit-authoring identity or
 `debug.commit-timestamp` mid-session, reload the workspace with new
-settings (`pyjj.Workspace.load(new_settings, path)` + `.load_at_head()`)
+settings (`pyjj.raw.Workspace.load(new_settings, path)` + `.load_at_head()`)
 rather than just passing different settings into `start_transaction()`.
 """
 
@@ -29,7 +29,7 @@ commit-timestamp = "{timestamp}"
     monkeypatch.setenv("JJ_CONFIG", str(config_file))
     monkeypatch.delenv("JJ_USER", raising=False)
     monkeypatch.delenv("JJ_EMAIL", raising=False)
-    return pyjj.UserSettings()
+    return pyjj.raw.UserSettings()
 
 
 def test_rewrite_resets_author_timestamp_only_while_discardable(tmp_path, monkeypatch):
@@ -37,11 +37,11 @@ def test_rewrite_resets_author_timestamp_only_while_discardable(tmp_path, monkey
     workspace_root.mkdir()
 
     s1 = _settings_at(tmp_path, monkeypatch, "2001-02-03T04:05:06+07:00", 1)
-    ws, repo = pyjj.Workspace.init_internal_git(s1, str(workspace_root))
+    ws, repo = pyjj.raw.Workspace.init_internal_git(s1, str(workspace_root))
 
     # An empty, undescribed ("discardable") commit off the root.
     tx = repo.start_transaction(s1)
-    seed = tx.new_commit(s1, [pyjj.CommitId("0" * 40)])
+    seed = tx.new_commit(s1, [pyjj.raw.CommitId("0" * 40)])
     initial = seed.write(repo)
     tx.rebase_descendants()
     repo = tx.commit("initial")
@@ -50,7 +50,7 @@ def test_rewrite_resets_author_timestamp_only_while_discardable(tmp_path, monkey
     # Reload bound to s2 -- changing settings requires a fresh load, not
     # just a different `start_transaction()` argument.
     s2 = _settings_at(tmp_path, monkeypatch, "2002-03-04T05:06:07+08:00", 2)
-    ws2 = pyjj.Workspace.load(s2, str(workspace_root))
+    ws2 = pyjj.raw.Workspace.load(s2, str(workspace_root))
     repo2 = ws2.load_at_head()
     initial = repo2.get_commit(initial.id)
     tx = repo2.start_transaction(s2)
@@ -68,7 +68,7 @@ def test_rewrite_resets_author_timestamp_only_while_discardable(tmp_path, monkey
     # Reload bound to s3 and rewrite the now-described (non-discardable)
     # commit again.
     s3 = _settings_at(tmp_path, monkeypatch, "2003-04-05T06:07:08+09:00", 3)
-    ws3 = pyjj.Workspace.load(s3, str(workspace_root))
+    ws3 = pyjj.raw.Workspace.load(s3, str(workspace_root))
     repo3 = ws3.load_at_head()
     rewritten1 = repo3.get_commit(rewritten1.id)
     tx = repo3.start_transaction(s3)

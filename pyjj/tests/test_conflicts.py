@@ -201,11 +201,11 @@ conflict-marker-style = "{style}"
         monkeypatch.setenv("JJ_CONFIG", str(config_file))
         monkeypatch.delenv("JJ_USER", raising=False)
         monkeypatch.delenv("JJ_EMAIL", raising=False)
-        settings = pyjj.UserSettings()
+        settings = pyjj.raw.UserSettings()
 
         workspace_root = tmp_path / f"repo-{style}"
         workspace_root.mkdir()
-        ws, repo = pyjj.Workspace.init_internal_git(settings, str(workspace_root))
+        ws, repo = pyjj.raw.Workspace.init_internal_git(settings, str(workspace_root))
         _write(ws, "a.txt", "line1\nline2\nline3\n")
         repo, _ = ws.snapshot(settings)
         base = repo.resolve_single(settings, "@")

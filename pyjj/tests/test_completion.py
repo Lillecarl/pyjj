@@ -68,10 +68,10 @@ def repo_dir(tmp_path, settings):
     """A workspace holding one bookmark, so a name has something to find."""
     root = tmp_path / "repo"
     root.mkdir()
-    ws, repo = pyjj.Workspace.init_internal_git(settings, str(root))
+    ws, repo = pyjj.raw.Workspace.init_internal_git(settings, str(root))
     wc_hex = next(iter(repo.view().values()))
     tx = repo.start_transaction(settings)
-    tx.set_bookmark("feature", pyjj.CommitId(wc_hex))
+    tx.set_bookmark("feature", pyjj.raw.CommitId(wc_hex))
     tx.commit("add bookmark")
     return root
 

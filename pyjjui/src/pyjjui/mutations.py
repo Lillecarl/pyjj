@@ -15,7 +15,7 @@ from .arrange_plan import ArrangeState, PlanEntry, resolve_parents
 
 
 def _sync_working_copy(
-    workspace: pyjj.Workspace, repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings
+    workspace: pyjj.raw.Workspace, repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings
 ) -> None:
     """`Transaction.edit()`/`set_wc_commit()` only update the repo's *view*
     of which commit is checked out; the on-disk files need a separate
@@ -25,11 +25,11 @@ def _sync_working_copy(
 
 
 def new_child(
-    workspace: pyjj.Workspace,
-    repo: pyjj.ReadonlyRepo,
-    settings: pyjj.UserSettings,
-    parents: list[pyjj.Commit],
-) -> pyjj.ReadonlyRepo:
+    workspace: pyjj.raw.Workspace,
+    repo: pyjj.raw.ReadonlyRepo,
+    settings: pyjj.raw.UserSettings,
+    parents: list[pyjj.raw.Commit],
+) -> pyjj.raw.ReadonlyRepo:
     """`jj new <parent>...` equivalent: create and check out a new child
     commit. Two or more parents makes it a merge commit -- LogView.selection
     is how the UI feeds multiple marked commits in here at once.
@@ -46,11 +46,11 @@ def new_child(
 
 
 def edit(
-    workspace: pyjj.Workspace,
-    repo: pyjj.ReadonlyRepo,
-    settings: pyjj.UserSettings,
-    commit: pyjj.Commit,
-) -> pyjj.ReadonlyRepo:
+    workspace: pyjj.raw.Workspace,
+    repo: pyjj.raw.ReadonlyRepo,
+    settings: pyjj.raw.UserSettings,
+    commit: pyjj.raw.Commit,
+) -> pyjj.raw.ReadonlyRepo:
     """`jj edit <commit>` equivalent: check out an existing commit directly."""
     tx = repo.start_transaction(settings)
     tx.edit(workspace.workspace_name, commit)
@@ -61,12 +61,12 @@ def edit(
 
 
 def describe(
-    workspace: pyjj.Workspace,
-    repo: pyjj.ReadonlyRepo,
-    settings: pyjj.UserSettings,
-    commit: pyjj.Commit,
+    workspace: pyjj.raw.Workspace,
+    repo: pyjj.raw.ReadonlyRepo,
+    settings: pyjj.raw.UserSettings,
+    commit: pyjj.raw.Commit,
     text: str,
-) -> pyjj.ReadonlyRepo:
+) -> pyjj.raw.ReadonlyRepo:
     """`jj describe <commit>` equivalent: rewrite a commit's description."""
     was_wc = commit.id == repo.resolve_single(settings, "@").id
     tx = repo.start_transaction(settings)
@@ -82,11 +82,11 @@ def describe(
 
 
 def abandon(
-    workspace: pyjj.Workspace,
-    repo: pyjj.ReadonlyRepo,
-    settings: pyjj.UserSettings,
-    commits: list[pyjj.Commit],
-) -> pyjj.ReadonlyRepo:
+    workspace: pyjj.raw.Workspace,
+    repo: pyjj.raw.ReadonlyRepo,
+    settings: pyjj.raw.UserSettings,
+    commits: list[pyjj.raw.Commit],
+) -> pyjj.raw.ReadonlyRepo:
     """`jj abandon <commit>...` equivalent -- one transaction for the whole
     batch, not one per commit, so it's a single undo-able operation.
     """
@@ -104,14 +104,14 @@ def abandon(
 
 
 def rebase(
-    workspace: pyjj.Workspace,
-    repo: pyjj.ReadonlyRepo,
-    settings: pyjj.UserSettings,
-    sources: list[pyjj.Commit],
-    destination: pyjj.Commit,
+    workspace: pyjj.raw.Workspace,
+    repo: pyjj.raw.ReadonlyRepo,
+    settings: pyjj.raw.UserSettings,
+    sources: list[pyjj.raw.Commit],
+    destination: pyjj.raw.Commit,
     mode: str,
     include_descendants: bool,
-) -> pyjj.ReadonlyRepo:
+) -> pyjj.raw.ReadonlyRepo:
     """`jj rebase` equivalent covering every destination mode in one
     function: `mode="onto"` is `-d <destination>`, `"after"` is `-A
     <destination>` (splices in as a child of destination, taking over its
@@ -132,15 +132,15 @@ def rebase(
     tx = repo.start_transaction(settings)
 
     if include_descendants:
-        target_commit_ids: list[pyjj.CommitId] = []
+        target_commit_ids: list[pyjj.raw.CommitId] = []
         target_root_ids = [sources[0].id]
     else:
         target_commit_ids = [c.id for c in sources]
-        target_root_ids: list[pyjj.CommitId] = []
+        target_root_ids: list[pyjj.raw.CommitId] = []
 
     if mode == "onto":
         new_parent_ids = [destination.id]
-        new_child_ids: list[pyjj.CommitId] = []
+        new_child_ids: list[pyjj.raw.CommitId] = []
     elif mode == "after":
         children = repo.revset(settings, f"children({destination.id.hex()})")
         new_parent_ids, new_child_ids = [destination.id], [c.id for c in children]
@@ -167,12 +167,12 @@ def rebase(
 
 
 def squash(
-    workspace: pyjj.Workspace,
-    repo: pyjj.ReadonlyRepo,
-    settings: pyjj.UserSettings,
-    source: pyjj.Commit,
+    workspace: pyjj.raw.Workspace,
+    repo: pyjj.raw.ReadonlyRepo,
+    settings: pyjj.raw.UserSettings,
+    source: pyjj.raw.Commit,
     use_destination_message: bool,
-) -> pyjj.ReadonlyRepo:
+) -> pyjj.raw.ReadonlyRepo:
     """`jj squash` equivalent: moves `source` into its own single parent,
     always -- squash is inherently one source into one destination, so
     unlike `new_child`/`abandon`/`rebase` this never takes a list. Raises
@@ -202,11 +202,11 @@ def squash(
 
 
 def duplicate(
-    workspace: pyjj.Workspace,
-    repo: pyjj.ReadonlyRepo,
-    settings: pyjj.UserSettings,
-    commits: list[pyjj.Commit],
-) -> pyjj.ReadonlyRepo:
+    workspace: pyjj.raw.Workspace,
+    repo: pyjj.raw.ReadonlyRepo,
+    settings: pyjj.raw.UserSettings,
+    commits: list[pyjj.raw.Commit],
+) -> pyjj.raw.ReadonlyRepo:
     """`jj duplicate` equivalent: copies onto each commit's own original
     parents, leaving the originals (and the working copy) untouched --
     no `rebase_descendants()`/`_sync_working_copy()` needed.
@@ -221,12 +221,12 @@ def duplicate(
 
 
 def split(
-    workspace: pyjj.Workspace,
-    repo: pyjj.ReadonlyRepo,
-    settings: pyjj.UserSettings,
-    target: pyjj.Commit,
+    workspace: pyjj.raw.Workspace,
+    repo: pyjj.raw.ReadonlyRepo,
+    settings: pyjj.raw.UserSettings,
+    target: pyjj.raw.Commit,
     paths: list[str],
-) -> pyjj.ReadonlyRepo:
+) -> pyjj.raw.ReadonlyRepo:
     """`jj split <paths>...` equivalent: `paths` (and everything under any
     of them) goes into a first commit keeping `target`'s original change
     id; everything else becomes a second commit, a child of the first with
@@ -254,12 +254,12 @@ def split(
 
 
 def restore_files(
-    workspace: pyjj.Workspace,
-    repo: pyjj.ReadonlyRepo,
-    settings: pyjj.UserSettings,
-    from_commit: pyjj.Commit,
+    workspace: pyjj.raw.Workspace,
+    repo: pyjj.raw.ReadonlyRepo,
+    settings: pyjj.raw.UserSettings,
+    from_commit: pyjj.raw.Commit,
     paths: list[str],
-) -> pyjj.ReadonlyRepo:
+) -> pyjj.raw.ReadonlyRepo:
     """`jj restore --from <from_commit> <paths>...` equivalent: overwrites
     `paths` in the working copy with their content from `from_commit`,
     leaving `from_commit` untouched -- one transaction for the whole
@@ -284,11 +284,11 @@ def restore_files(
 
 
 def restore_operation(
-    workspace: pyjj.Workspace,
-    repo: pyjj.ReadonlyRepo,
-    settings: pyjj.UserSettings,
-    target_op: pyjj.Operation,
-) -> pyjj.ReadonlyRepo:
+    workspace: pyjj.raw.Workspace,
+    repo: pyjj.raw.ReadonlyRepo,
+    settings: pyjj.raw.UserSettings,
+    target_op: pyjj.raw.Operation,
+) -> pyjj.raw.ReadonlyRepo:
     """`jj op restore <target_op>` equivalent: makes the repo's view
     (bookmarks, heads, working copy, remote-tracking state) exactly
     `target_op`'s -- both portions, unlike `Transaction.restore_operation`'s
@@ -303,12 +303,12 @@ def restore_operation(
 
 
 def set_bookmark(
-    workspace: pyjj.Workspace,
-    repo: pyjj.ReadonlyRepo,
-    settings: pyjj.UserSettings,
-    commit: pyjj.Commit,
+    workspace: pyjj.raw.Workspace,
+    repo: pyjj.raw.ReadonlyRepo,
+    settings: pyjj.raw.UserSettings,
+    commit: pyjj.raw.Commit,
     name: str,
-) -> pyjj.ReadonlyRepo:
+) -> pyjj.raw.ReadonlyRepo:
     """`jj bookmark set <name> -r <commit>` equivalent: point a (possibly
     new) local bookmark at `commit`. No working-copy sync needed -- this
     never touches the wc commit or registers a rewrite.
@@ -319,8 +319,8 @@ def set_bookmark(
 
 
 def undo(
-    workspace: pyjj.Workspace, repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings
-) -> pyjj.ReadonlyRepo:
+    workspace: pyjj.raw.Workspace, repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings
+) -> pyjj.raw.ReadonlyRepo:
     """`jj undo` equivalent."""
     tx = repo.start_transaction(settings)
     _undone_op, _restored_op, description = tx.undo()
@@ -330,8 +330,8 @@ def undo(
 
 
 def redo(
-    workspace: pyjj.Workspace, repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings
-) -> pyjj.ReadonlyRepo:
+    workspace: pyjj.raw.Workspace, repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings
+) -> pyjj.raw.ReadonlyRepo:
     """`jj redo` equivalent, the complement of `undo()`."""
     tx = repo.start_transaction(settings)
     _undone_op, _restored_op, description = tx.redo()
@@ -341,11 +341,11 @@ def redo(
 
 
 def arrange(
-    workspace: pyjj.Workspace,
-    repo: pyjj.ReadonlyRepo,
-    settings: pyjj.UserSettings,
+    workspace: pyjj.raw.Workspace,
+    repo: pyjj.raw.ReadonlyRepo,
+    settings: pyjj.raw.UserSettings,
     plan: list[PlanEntry],
-) -> pyjj.ReadonlyRepo:
+) -> pyjj.raw.ReadonlyRepo:
     """Execute an arrange plan (`jj arrange`'s confirm step): reorder
     and/or abandon the planned commits, then rebase everything below
     them onto the result -- one transaction, undo-able as one
@@ -378,10 +378,10 @@ class ArrangeRefused(Exception):
 
 
 def arrange_targets(
-    repo: pyjj.ReadonlyRepo,
-    settings: pyjj.UserSettings,
+    repo: pyjj.raw.ReadonlyRepo,
+    settings: pyjj.raw.UserSettings,
     revset: str,
-) -> tuple[ArrangeState, dict[str, pyjj.Commit], list[pyjj.Commit]] | None:
+) -> tuple[ArrangeState, dict[str, pyjj.raw.Commit], list[pyjj.raw.Commit]] | None:
     """`cmd_arrange`'s setup before the TUI opens: the target set, its
     external parents and children, and the heads. `None` when the set
     is empty. Raises `ArrangeRefused` for a set with gaps; a revset
@@ -414,7 +414,7 @@ def arrange_targets(
         external.add(hex)
     for hex in sorted(external):
         if hex not in commits:
-            commits[hex] = repo.get_commit(pyjj.CommitId(hex))
+            commits[hex] = repo.get_commit(pyjj.raw.CommitId(hex))
             parents[hex] = [p.hex() for p in commits[hex].parent_ids]
     child_of = set()
     for ps in parents.values():
@@ -424,15 +424,15 @@ def arrange_targets(
 
 
 def apply_arrange_plan(
-    tx: pyjj.Transaction,
-    repo: pyjj.ReadonlyRepo,
-    settings: pyjj.UserSettings,
+    tx: pyjj.raw.Transaction,
+    repo: pyjj.raw.ReadonlyRepo,
+    settings: pyjj.raw.UserSettings,
     plan: list[PlanEntry],
 ) -> None:
     """`RewritePlan::execute`: abandon or reparent each entry in plan
     order. The caller rebases descendants and commits."""
     originals = {
-        entry.id: repo.get_commit(pyjj.CommitId(entry.id)) for entry in plan
+        entry.id: repo.get_commit(pyjj.raw.CommitId(entry.id)) for entry in plan
     }
     rewritten: dict[str, str] = {}
     abandoned: dict[str, list[str]] = {}
@@ -448,7 +448,7 @@ def apply_arrange_plan(
             continue
         new_commit = (
             tx.rewrite_commit(settings, original)
-            .set_parents([pyjj.CommitId(hex) for hex in mapped])
+            .set_parents([pyjj.raw.CommitId(hex) for hex in mapped])
             .write(repo)
         )
         rewritten[entry.id] = new_commit.id.hex()

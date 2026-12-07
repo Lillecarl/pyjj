@@ -175,7 +175,7 @@ def test_check_out_does_not_write_through_a_directory_symlink_escaping_the_works
     commit_with_files = repo.resolve_single(settings, "@")
 
     # Clear the working copy back to empty so `parent/` is removed from disk.
-    root_id = pyjj.CommitId("0" * 40)
+    root_id = pyjj.raw.CommitId("0" * 40)
     tx = repo.start_transaction(settings)
     builder = tx.new_commit(settings, [root_id])
     empty = builder.write(repo)
@@ -232,7 +232,7 @@ def test_check_out_writes_target_commits_tree_to_disk(workspace, repo, settings,
     new_repo = tx.commit("advance wc")
 
     stats = workspace.check_out(new_repo, child)
-    assert isinstance(stats, pyjj.CheckoutStats)
+    assert isinstance(stats, pyjj.raw.CheckoutStats)
     assert new_repo.resolve_single(settings, "@").id == child.id
 
 
@@ -322,7 +322,7 @@ def test_snapshot_honours_git_info_exclude(workspace, settings):
 
 
 def test_snapshot_honours_auto_track(workspace):
-    settings = pyjj.UserSettings(load_config=False).with_command_args(
+    settings = pyjj.raw.UserSettings(load_config=False).with_command_args(
         [("config", 'snapshot.auto-track="glob:*.txt"')])
     root = Path(workspace.workspace_root)
     (root / "a.txt").write_text("a\n")
@@ -333,7 +333,7 @@ def test_snapshot_honours_auto_track(workspace):
 
 
 def test_snapshot_puts_a_new_commit_on_an_immutable_wc(workspace, wc_commit):
-    settings = pyjj.UserSettings(load_config=False).with_command_args(
+    settings = pyjj.raw.UserSettings(load_config=False).with_command_args(
         [("config", 'revset-aliases."immutable()"="@"')])
     Path(workspace.workspace_root, "new.txt").write_text("new\n")
 

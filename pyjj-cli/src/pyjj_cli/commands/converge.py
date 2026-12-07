@@ -36,12 +36,12 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
 
-def _short_change(repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings, change_id: pyjj.ChangeId) -> str:
+def _short_change(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, change_id: pyjj.raw.ChangeId) -> str:
     n = repo.shortest_change_id_prefix_len(change_id, settings)
     return change_id.hex()[:n]
 
 
-def _report(found: Sequence[pyjj.DivergentChange]) -> None:
+def _report(found: Sequence[pyjj.raw.DivergentChange]) -> None:
     """`Found N divergent change(s)...`, jj's shape, on stderr."""
     print(f"Found {len(found)} divergent change(s) in the specified "
           f"revset:", file=sys.stderr)
@@ -97,7 +97,7 @@ def converge(args: argparse.Namespace) -> int:
 
             print(f"Attempting to converge change {change.change_id.hex()}...\n",
                   file=sys.stderr)
-            graph = pyjj.TruncatedEvolutionGraph(repo, change.commits)
+            graph = pyjj.raw.TruncatedEvolutionGraph(repo, change.commits)
             result = graph.converge()
 
             missing = []

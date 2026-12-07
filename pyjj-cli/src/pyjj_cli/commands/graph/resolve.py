@@ -34,7 +34,7 @@ def read_graph(path: str) -> str:
         raise CommandError(f"cannot read {path}: {e.strerror}") from e
 
 
-def resolve_one(repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings, key: str):
+def resolve_one(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, key: str):
     """The commit a node names, by change id or commit id.
 
     A divergent change names several commits and jj refuses to resolve
@@ -48,7 +48,7 @@ def resolve_one(repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings, key: str):
             f"node {key!r}: {getattr(e, 'message', e)}") from e
 
 
-def resolve(repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings, text: str):
+def resolve(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, text: str):
     """`(steps, abandons, commits)` -- the reshape, and every commit it
     names.
 

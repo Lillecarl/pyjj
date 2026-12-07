@@ -63,14 +63,14 @@ class DiffPane(VerticalScroll):
     def compose(self) -> ComposeResult:
         yield self._body
 
-    def show_diff(self, header: str, after: pyjj.Commit, before: pyjj.Commit) -> None:
+    def show_diff(self, header: str, after: pyjj.raw.Commit, before: pyjj.raw.Commit) -> None:
         self._body.update(Group(Text(header, style="bold"), Text(), render_commit_diff(after, before)))
 
     def action_focus_table(self) -> None:
         self.screen.query_one(_OpTable).focus()
 
 
-class OpLogScreen(ModalScreen[pyjj.Operation | None]):
+class OpLogScreen(ModalScreen[pyjj.raw.Operation | None]):
     """Dismisses with the selected `Operation` to restore to, or `None`."""
 
     DEFAULT_CSS = """
@@ -109,9 +109,9 @@ class OpLogScreen(ModalScreen[pyjj.Operation | None]):
 
     def __init__(
         self,
-        repo: pyjj.ReadonlyRepo,
-        settings: pyjj.UserSettings,
-        operations: list[pyjj.Operation],
+        repo: pyjj.raw.ReadonlyRepo,
+        settings: pyjj.raw.UserSettings,
+        operations: list[pyjj.raw.Operation],
     ) -> None:
         super().__init__()
         self._repo = repo
@@ -197,6 +197,6 @@ class OpLogScreen(ModalScreen[pyjj.Operation | None]):
         self.query_one(DiffPane).show_diff(header, after, before)
 
 
-def _format_time(op: pyjj.Operation) -> str:
+def _format_time(op: pyjj.raw.Operation) -> str:
     when = datetime.fromtimestamp(op.end_time.millis_since_epoch / 1000, tz=timezone.utc)
     return when.strftime("%Y-%m-%d %H:%M:%S")

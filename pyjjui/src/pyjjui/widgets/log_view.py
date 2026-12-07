@@ -37,7 +37,7 @@ class LogView(DataTable[Text]):
     class CommitSelected(Message):
         """Posted when the highlighted row changes to a new commit."""
 
-        def __init__(self, commit: pyjj.Commit) -> None:
+        def __init__(self, commit: pyjj.raw.Commit) -> None:
             self.commit = commit
             super().__init__()
 
@@ -51,14 +51,14 @@ class LogView(DataTable[Text]):
 
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(cursor_type="row", show_header=False, zebra_stripes=False, **kwargs)
-        self._commits: list[pyjj.Commit] = []
+        self._commits: list[pyjj.raw.Commit] = []
         self._row_keys: list[RowKey] = []
-        self._marked: set[pyjj.CommitId] = set()
+        self._marked: set[pyjj.raw.CommitId] = set()
         # Cached from the last update_nodes() call so toggling a mark can
         # redraw without re-querying jj -- rendering is pure given these.
         self._rows: list[GraphRow] = []
-        self._wc_commit_id: pyjj.CommitId | None = None
-        self._bookmarks_by_commit: dict[pyjj.CommitId, list[str]] = {}
+        self._wc_commit_id: pyjj.raw.CommitId | None = None
+        self._bookmarks_by_commit: dict[pyjj.raw.CommitId, list[str]] = {}
 
     @override
     def on_mount(self) -> None:
@@ -67,9 +67,9 @@ class LogView(DataTable[Text]):
 
     def update_nodes(
         self,
-        nodes: list[pyjj.GraphNode],
-        wc_commit_id: pyjj.CommitId | None,
-        bookmarks: list[pyjj.Bookmark],
+        nodes: list[pyjj.raw.GraphNode],
+        wc_commit_id: pyjj.raw.CommitId | None,
+        bookmarks: list[pyjj.raw.Bookmark],
     ) -> None:
         """Recompute lane layout and redraw every row from scratch."""
         previous_change_id = (
@@ -136,13 +136,13 @@ class LogView(DataTable[Text]):
         )
 
     @property
-    def selected_commit(self) -> pyjj.Commit | None:
+    def selected_commit(self) -> pyjj.raw.Commit | None:
         if self._commits and 0 <= self.cursor_row < len(self._commits):
             return self._commits[self.cursor_row]
         return None
 
     @property
-    def marked_commits(self) -> list[pyjj.Commit]:
+    def marked_commits(self) -> list[pyjj.raw.Commit]:
         """Just the marked commits, display order, empty if none -- unlike
         `selection`, which falls back to the cursor commit. Rebase needs
         that distinction: the cursor picks the *destination*, so it can't
@@ -152,7 +152,7 @@ class LogView(DataTable[Text]):
         return [c for c in self._commits if c.id in self._marked]
 
     @property
-    def selection(self) -> list[pyjj.Commit]:
+    def selection(self) -> list[pyjj.raw.Commit]:
         """The marked commits, in the log's display order, or -- if nothing
         is marked -- just the commit under the cursor. This is what bulk
         actions (abandon, new-commit-as-merge) should read instead of
@@ -223,7 +223,7 @@ def _render_glyphs(row: GraphRow, is_wc: bool) -> Text:
 
 
 def _render_summary(
-    commit: pyjj.Commit, is_wc: bool, is_marked: bool, bookmark_names: list[str]
+    commit: pyjj.raw.Commit, is_wc: bool, is_marked: bool, bookmark_names: list[str]
 ) -> Text:
     text = Text()
     text.append("✓ " if is_marked else "  ", style="bold yellow")

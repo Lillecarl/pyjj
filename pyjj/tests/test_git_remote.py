@@ -3,7 +3,7 @@
 Uses a local bare Git repo as the "remote" so these run without network
 access. Note the caveat documented in AGENTS.md: the Git backend caches
 remote config for the lifetime of a `Workspace` object, so tests reload via
-a fresh `pyjj.Workspace.load()` after any `git_add_remote()`/
+a fresh `pyjj.raw.Workspace.load()` after any `git_add_remote()`/
 `git_remove_remote()` before relying on the new state.
 """
 
@@ -51,7 +51,7 @@ def test_add_and_remove_remote(workspace, repo, settings, bare_remote_with_commi
     tx.git_add_remote("origin", str(bare_remote_with_commit))
     tx.commit("add remote")
 
-    fresh = pyjj.Workspace.load(settings, workspace.workspace_root)
+    fresh = pyjj.raw.Workspace.load(settings, workspace.workspace_root)
     fresh_repo = fresh.load_at_head()
     assert fresh_repo.git_remotes() == ["origin"]
 
@@ -59,7 +59,7 @@ def test_add_and_remove_remote(workspace, repo, settings, bare_remote_with_commi
     tx2.git_remove_remote("origin")
     tx2.commit("remove remote")
 
-    fresh2 = pyjj.Workspace.load(settings, workspace.workspace_root)
+    fresh2 = pyjj.raw.Workspace.load(settings, workspace.workspace_root)
     assert fresh2.load_at_head().git_remotes() == []
 
 
@@ -68,7 +68,7 @@ def test_adding_duplicate_remote_raises(workspace, repo, settings, bare_remote_w
     tx.git_add_remote("origin", str(bare_remote_with_commit))
     tx.commit("add remote")
 
-    fresh_repo = pyjj.Workspace.load(settings, workspace.workspace_root).load_at_head()
+    fresh_repo = pyjj.raw.Workspace.load(settings, workspace.workspace_root).load_at_head()
     tx2 = fresh_repo.start_transaction(settings)
     with pytest.raises(pyjj.JjError):
         tx2.git_add_remote("origin", str(bare_remote_with_commit))
@@ -79,12 +79,12 @@ def test_rename_remote_updates_remote_list(workspace, repo, settings, bare_remot
     tx.git_add_remote("origin", str(bare_remote_with_commit))
     repo = tx.commit("add remote")
 
-    fresh_repo = pyjj.Workspace.load(settings, workspace.workspace_root).load_at_head()
+    fresh_repo = pyjj.raw.Workspace.load(settings, workspace.workspace_root).load_at_head()
     tx2 = fresh_repo.start_transaction(settings)
     tx2.git_rename_remote("origin", "upstream")
     tx2.commit("rename remote")
 
-    fresh2 = pyjj.Workspace.load(settings, workspace.workspace_root).load_at_head()
+    fresh2 = pyjj.raw.Workspace.load(settings, workspace.workspace_root).load_at_head()
     assert fresh2.git_remotes() == ["upstream"]
 
 
@@ -100,7 +100,7 @@ def test_rename_remote_to_existing_name_raises(workspace, repo, settings, bare_r
     tx.git_add_remote("other", str(bare_remote_with_commit))
     tx.commit("add remotes")
 
-    fresh_repo = pyjj.Workspace.load(settings, workspace.workspace_root).load_at_head()
+    fresh_repo = pyjj.raw.Workspace.load(settings, workspace.workspace_root).load_at_head()
     tx2 = fresh_repo.start_transaction(settings)
     with pytest.raises(pyjj.JjError):
         tx2.git_rename_remote("origin", "other")
@@ -113,7 +113,7 @@ def test_set_remote_urls_changes_fetch_url_and_is_a_noop_by_default(
     tx.git_add_remote("origin", str(bare_remote_with_commit))
     tx.commit("add remote")
 
-    fresh_repo = pyjj.Workspace.load(settings, workspace.workspace_root).load_at_head()
+    fresh_repo = pyjj.raw.Workspace.load(settings, workspace.workspace_root).load_at_head()
     tx2 = fresh_repo.start_transaction(settings)
     # Passing neither url nor push_url is a documented no-op, not an error.
     tx2.git_set_remote_urls("origin")
@@ -133,7 +133,7 @@ def repo_with_remote(workspace, repo, settings, bare_remote_with_commit):
     tx = repo.start_transaction(settings)
     tx.git_add_remote("origin", str(bare_remote_with_commit))
     tx.commit("add remote")
-    return pyjj.Workspace.load(settings, workspace.workspace_root).load_at_head()
+    return pyjj.raw.Workspace.load(settings, workspace.workspace_root).load_at_head()
 
 
 def test_fetch_imports_remote_bookmark(repo_with_remote, settings):

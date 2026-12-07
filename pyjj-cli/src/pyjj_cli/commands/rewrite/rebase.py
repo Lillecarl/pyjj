@@ -38,8 +38,8 @@ def rebase(args: argparse.Namespace) -> int:
         if mode_count > 1:
             print("Error: specify only one of -r, -s, -b", file=sys.stderr)
             return 2
-        target_commit_ids: list[pyjj.CommitId]
-        target_root_ids: list[pyjj.CommitId]
+        target_commit_ids: list[pyjj.raw.CommitId]
+        target_root_ids: list[pyjj.raw.CommitId]
         if revisions:
             targets = _resolve_all(repo, settings, revisions)
             target_commit_ids = [c.id for c in targets]
@@ -63,8 +63,8 @@ def rebase(args: argparse.Namespace) -> int:
         befores = getattr(args, "insert_befores", None) or []
 
         # Expand -o as alias for -d
-        new_parent_ids: list[pyjj.CommitId] = []
-        new_child_ids: list[pyjj.CommitId] = []
+        new_parent_ids: list[pyjj.raw.CommitId] = []
+        new_child_ids: list[pyjj.raw.CommitId] = []
 
         # Collect plain destinations (-d / -o)
         plain_dests = list(dests) + list(ontos)
@@ -90,7 +90,7 @@ def rebase(args: argparse.Namespace) -> int:
             # -B: insert before -> new children = before, new parents = parents(before)
             before_commits = _resolve_in_arg_order(repo, settings, befores)
             new_child_ids = [c.id for c in before_commits]
-            parents_set: dict[str, pyjj.Commit] = {}
+            parents_set: dict[str, pyjj.raw.Commit] = {}
             for c in before_commits:
                 for pid in c.parent_ids:
                     try:
@@ -127,8 +127,8 @@ def rebase(args: argparse.Namespace) -> int:
         return 0
 
 
-def _branch_roots(repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings,
-                  branches: Iterable[str], new_parent_ids: Iterable[pyjj.CommitId]):
+def _branch_roots(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings,
+                  branches: Iterable[str], new_parent_ids: Iterable[pyjj.raw.CommitId]):
     """`roots(destination..branch)`: the commits `jj rebase -b` moves.
 
     A branch commit that is already an ancestor of the destination stays

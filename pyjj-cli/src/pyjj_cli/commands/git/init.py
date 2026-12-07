@@ -28,7 +28,7 @@ def git_init(args: argparse.Namespace) -> int:
     `--no-colocate` turns it off for one repo; `--colocate` only matters
     when the config already turned it off.
     """
-    settings = apply_config_args(pyjj.UserSettings())
+    settings = apply_config_args(pyjj.raw.UserSettings())
     if getattr(args, "colocate", False) and getattr(args, "no_colocate", False):
         print("Error: --colocate cannot be used with --no-colocate",
               file=sys.stderr)
@@ -66,7 +66,7 @@ def git_init(args: argparse.Namespace) -> int:
         candidate = destination / ".git"
     try:
         if candidate is not None:
-            ws, repo = pyjj.Workspace.init_external_git(
+            ws, repo = pyjj.raw.Workspace.init_external_git(
                 settings, str(destination), str(candidate))
             colocated = ws.is_colocated()
             # Import its branches and tags, the way real init does.
@@ -79,7 +79,7 @@ def git_init(args: argparse.Namespace) -> int:
             repo = tx.commit("import git refs")
             if colocated:
                 # The snapshot imports git's HEAD, putting `@` on it.
-                repo, _stats = pyjj.Workspace.load(settings, str(destination)).snapshot(
+                repo, _stats = pyjj.raw.Workspace.load(settings, str(destination)).snapshot(
                     settings, _operation_args())
             else:
                 repo = _check_out_git_head(
@@ -90,8 +90,8 @@ def git_init(args: argparse.Namespace) -> int:
                       "Hint: To add a workspace to an existing repository, use "
                       "`jj workspace add` instead.", file=sys.stderr)
         else:
-            init = (pyjj.Workspace.init_colocated_git if colocate
-                    else pyjj.Workspace.init_internal_git)
+            init = (pyjj.raw.Workspace.init_colocated_git if colocate
+                    else pyjj.raw.Workspace.init_internal_git)
             ws, repo = init(settings, str(destination),
                             getattr(args, "object_hash", None))
     except pyjj.WorkspaceInitError as e:
@@ -106,7 +106,7 @@ def git_init(args: argparse.Namespace) -> int:
     return 0
 
 
-def _set_trunk_alias(git_dir: Path, ws: pyjj.Workspace) -> None:
+def _set_trunk_alias(git_dir: Path, ws: pyjj.raw.Workspace) -> None:
     """jj's `maybe_set_repository_level_trunk_alias`: the first of
     `upstream` and `origin` that has a `HEAD` decides, and only a HEAD
     naming one of its branches sets `trunk()`."""
@@ -124,8 +124,8 @@ def _set_trunk_alias(git_dir: Path, ws: pyjj.Workspace) -> None:
         return
 
 
-def _check_out_git_head(settings: pyjj.UserSettings, workspace_name: str, destination: Path,
-                          git_dir: Path, repo: pyjj.ReadonlyRepo):
+def _check_out_git_head(settings: pyjj.raw.UserSettings, workspace_name: str, destination: Path,
+                          git_dir: Path, repo: pyjj.raw.ReadonlyRepo):
     """Move a fresh external init onto a child of the git HEAD commit,
     returning the repo to print.
 
@@ -156,7 +156,7 @@ def _check_out_git_head(settings: pyjj.UserSettings, workspace_name: str, destin
     tx.edit(workspace_name, child)
     tx.rebase_descendants()
     repo = tx.commit("import git head")
-    fresh = pyjj.Workspace.load(settings, str(destination))
+    fresh = pyjj.raw.Workspace.load(settings, str(destination))
     fresh_repo = fresh.load_at_head()
     fresh.check_out(fresh_repo, fresh_repo.get_commit(child.id))
     return fresh.load_at_head()

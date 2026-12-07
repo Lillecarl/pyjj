@@ -76,6 +76,6 @@ async def test_concurrent_snapshot_async_calls_serialize_safely(workspace, repo,
     assert len(results) == 8
 
     final_repo = workspace.load_at_head()
-    wc = final_repo.get_commit(pyjj.CommitId(final_repo.view()["default"]))
+    wc = final_repo.get_commit(pyjj.raw.CommitId(final_repo.view()["default"]))
     for i in range(8):
         assert wc.file_exists(f"f{i}.txt")

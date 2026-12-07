@@ -12,7 +12,7 @@ import pyjj
 
 @pytest.fixture
 def colocated(tmp_path, settings):
-    ws, repo = pyjj.Workspace.init_colocated_git(settings, str(tmp_path))
+    ws, repo = pyjj.raw.Workspace.init_colocated_git(settings, str(tmp_path))
     return ws, repo
 
 
@@ -67,7 +67,7 @@ def test_export_refs_creates_git_ref_for_jj_bookmark(colocated, settings):
     tx = repo.start_transaction(settings)
 
     view = repo.view()
-    wc_commit_id = pyjj.CommitId(next(iter(view.values())))
+    wc_commit_id = pyjj.raw.CommitId(next(iter(view.values())))
     tx.set_bookmark("exported", wc_commit_id)
     stats = tx.git_export_refs()
     assert stats.failed_bookmarks == []
@@ -84,7 +84,7 @@ def test_export_refs_creates_git_ref_for_jj_bookmark(colocated, settings):
 
 @pytest.mark.parametrize("abandon", [True, False])
 def test_import_honours_abandon_unreachable_commits(colocated, abandon):
-    settings = pyjj.UserSettings(load_config=False).with_command_args(
+    settings = pyjj.raw.UserSettings(load_config=False).with_command_args(
         [("config", f"git.abandon-unreachable-commits={str(abandon).lower()}")])
     ws, repo = colocated
     root = ws.workspace_root

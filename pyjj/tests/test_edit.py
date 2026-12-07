@@ -11,7 +11,7 @@ def test_edit_abandons_previous_wc_if_discardable_and_orphaned(repo, settings, w
     leaves the old wc commit an orphaned, empty, undescribed head -- edit()
     should abandon it, matching jj_lib's own test_edit_previous_empty.
     """
-    root_id = pyjj.CommitId("0" * 40)
+    root_id = pyjj.raw.CommitId("0" * 40)
 
     tx = repo.start_transaction(settings)
     builder = tx.new_commit(settings, [root_id])
@@ -28,7 +28,7 @@ def test_edit_does_not_abandon_previous_wc_if_described(repo, settings, wc_commi
     """Same as above, but the old wc commit has a description -- it's not
     discardable, so it must be kept. Mirrors test_edit_previous_not_empty.
     """
-    root_id = pyjj.CommitId("0" * 40)
+    root_id = pyjj.raw.CommitId("0" * 40)
     tx0 = repo.start_transaction(settings)
     builder0 = tx0.rewrite_commit(settings, wc_commit)
     builder0.set_description("keep me")
@@ -66,7 +66,7 @@ def test_edit_does_not_abandon_when_advancing_to_a_child(repo, settings, wc_comm
 
 
 def test_edit_registers_commit_as_a_repo_head(repo, settings, wc_commit):
-    root_id = pyjj.CommitId("0" * 40)
+    root_id = pyjj.raw.CommitId("0" * 40)
     tx = repo.start_transaction(settings)
     builder = tx.new_commit(settings, [root_id])
     sibling = builder.write(repo)

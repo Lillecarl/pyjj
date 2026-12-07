@@ -323,7 +323,7 @@ class Formatter:
         self.close()
 
 
-def formatter(out: typing.TextIO, settings: pyjj.UserSettings | None = None) -> Formatter:
+def formatter(out: typing.TextIO, settings: pyjj.raw.UserSettings | None = None) -> Formatter:
     """The formatter for this run's stdout.
 
     The import is local: this module is the colour engine and nothing

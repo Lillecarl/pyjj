@@ -100,7 +100,7 @@ def show(args: argparse.Namespace) -> int:
         return 0
 
 
-def _detailed_lines(repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings, commit: pyjj.Commit, names: Sequence[str], remote_names: Sequence[tuple[str, str]], tags: Sequence[str],
+def _detailed_lines(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, commit: pyjj.raw.Commit, names: Sequence[str], remote_names: Sequence[tuple[str, str]], tags: Sequence[str],
                     remote_tags: Sequence[tuple[str, str]]):
     """jj's `builtin_log_detailed`: the block `show` prints above a diff.
 

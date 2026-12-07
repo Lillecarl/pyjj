@@ -7,7 +7,7 @@ a throwaway repo.
 
 import pyjj
 
-FIXED_SIGNATURE = pyjj.Signature("Test User", "test.user@example.com", pyjj.Timestamp(0, 0))
+FIXED_SIGNATURE = pyjj.raw.Signature("Test User", "test.user@example.com", pyjj.raw.Timestamp(0, 0))
 
 
 def write_config(path):

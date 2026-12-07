@@ -66,7 +66,7 @@ def _warn_wc_author(args: argparse.Namespace, value: object, part: str) -> None:
     try:
         with read_repo(args) as (_settings, ws, repo):
             wc_hex = repo.view()[ws.workspace_name]
-            author = repo.get_commit(pyjj.CommitId(wc_hex)).author
+            author = repo.get_commit(pyjj.raw.CommitId(wc_hex)).author
     except Exception:
         return
     current = author.name if part == "name" else author.email

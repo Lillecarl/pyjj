@@ -37,7 +37,7 @@ def file_annotate(args: argparse.Namespace) -> int:
         commit = _resolve_one(repo, settings, args.revision)
         template = _resolve_template(settings, ws, args, "file_annotate")
         lines = commit.annotate(repo, _cli_paths(ws, [args.path])[0])
-        commits: dict[str, pyjj.Commit] = {}
+        commits: dict[str, pyjj.raw.Commit] = {}
         last_key = None
         hunk_count = 0
         for number, ann in enumerate(lines, start=1):

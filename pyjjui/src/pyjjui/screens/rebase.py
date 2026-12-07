@@ -47,7 +47,7 @@ class RebaseScreen(ModalScreen[RebasePlan | None]):
 
     BINDINGS = [("escape", "cancel", "Cancel")]
 
-    def __init__(self, sources: list[pyjj.Commit], destination: pyjj.Commit) -> None:
+    def __init__(self, sources: list[pyjj.raw.Commit], destination: pyjj.raw.Commit) -> None:
         super().__init__()
         self._sources = sources
         self._destination = destination

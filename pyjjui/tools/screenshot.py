@@ -43,30 +43,30 @@ import testutils  # noqa: E402
 from pyjjui.app import PyjjuiApp  # noqa: E402
 
 
-def _build_settings(config_dir: Path) -> pyjj.UserSettings:
+def _build_settings(config_dir: Path) -> pyjj.raw.UserSettings:
     config_dir.mkdir()
     config_file = config_dir / "config.toml"
     testutils.write_config(config_file)
     os.environ["JJ_CONFIG"] = str(config_file)
-    return pyjj.UserSettings()
+    return pyjj.raw.UserSettings()
 
 
-def _scenario_seeded(tmp_path: Path) -> tuple[pyjj.Workspace, pyjj.UserSettings]:
+def _scenario_seeded(tmp_path: Path) -> tuple[pyjj.raw.Workspace, pyjj.raw.UserSettings]:
     """The default demo: two described commits, `A` then `B` (checked out)."""
     settings = _build_settings(tmp_path / "cfg")
     ws_dir = tmp_path / "ws"
     ws_dir.mkdir()
-    workspace, _repo = pyjj.Workspace.init_internal_git(settings, str(ws_dir))
+    workspace, _repo = pyjj.raw.Workspace.init_internal_git(settings, str(ws_dir))
     testutils.seed_repo(workspace, settings)
     return workspace, settings
 
 
-def _scenario_merge(tmp_path: Path) -> tuple[pyjj.Workspace, pyjj.UserSettings]:
+def _scenario_merge(tmp_path: Path) -> tuple[pyjj.raw.Workspace, pyjj.raw.UserSettings]:
     """A diamond merge, for checking the multi-lane graph layout."""
     settings = _build_settings(tmp_path / "cfg")
     ws_dir = tmp_path / "ws"
     ws_dir.mkdir()
-    workspace, repo = pyjj.Workspace.init_internal_git(settings, str(ws_dir))
+    workspace, repo = pyjj.raw.Workspace.init_internal_git(settings, str(ws_dir))
     root = repo.resolve_single(settings, "@")
     repo, a = testutils.new_child(workspace, repo, settings, root, "A")
     repo, b = testutils.new_child(workspace, repo, settings, a, "B (feature)")

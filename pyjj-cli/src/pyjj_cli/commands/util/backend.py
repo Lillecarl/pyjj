@@ -20,8 +20,8 @@ if TYPE_CHECKING:
 
 def util_backend_name(args: argparse.Namespace) -> int:
     try:
-        settings = apply_config_args(pyjj.UserSettings())
-        ws = pyjj.Workspace.load(settings, _workspace_path(args))
+        settings = apply_config_args(pyjj.raw.UserSettings())
+        ws = pyjj.raw.Workspace.load(settings, _workspace_path(args))
         repo = ws.load_at_head()
     except (pyjj.JjError, pyjj.WorkspaceLoadError, pyjj.RepoLoadError,
             CommandError) as e:

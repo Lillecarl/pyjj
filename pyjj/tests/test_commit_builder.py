@@ -20,8 +20,8 @@ def test_setters_are_chainable_and_return_self(repo, settings, wc_commit):
 
 def test_set_author_and_committer(repo, settings, wc_commit):
     _tx, builder = _builder(repo, settings, wc_commit)
-    ts = pyjj.Timestamp(0, 0)
-    sig = pyjj.Signature("Someone Else", "someone@example.com", ts)
+    ts = pyjj.raw.Timestamp(0, 0)
+    sig = pyjj.raw.Signature("Someone Else", "someone@example.com", ts)
     builder.set_author(sig).set_committer(sig)
     written = builder.write(repo)
     assert written.author.email == "someone@example.com"
@@ -29,19 +29,19 @@ def test_set_author_and_committer(repo, settings, wc_commit):
 
 
 def test_timestamp_equality_and_hash():
-    a = pyjj.Timestamp(1000, 60)
-    b = pyjj.Timestamp(1000, 60)
-    c = pyjj.Timestamp(2000, 60)
+    a = pyjj.raw.Timestamp(1000, 60)
+    b = pyjj.raw.Timestamp(1000, 60)
+    c = pyjj.raw.Timestamp(2000, 60)
     assert a == b
     assert a != c
     assert hash(a) == hash(b)
 
 
 def test_signature_equality_and_hash():
-    ts = pyjj.Timestamp(1000, 60)
-    a = pyjj.Signature("Same Person", "same@example.com", ts)
-    b = pyjj.Signature("Same Person", "same@example.com", ts)
-    c = pyjj.Signature("Different Person", "same@example.com", ts)
+    ts = pyjj.raw.Timestamp(1000, 60)
+    a = pyjj.raw.Signature("Same Person", "same@example.com", ts)
+    b = pyjj.raw.Signature("Same Person", "same@example.com", ts)
+    c = pyjj.raw.Signature("Different Person", "same@example.com", ts)
     assert a == b
     assert a != c
     assert hash(a) == hash(b)
@@ -49,7 +49,7 @@ def test_signature_equality_and_hash():
 
 def test_set_change_id(repo, settings, wc_commit):
     _tx, builder = _builder(repo, settings, wc_commit)
-    new_change_id = pyjj.ChangeId("1" * 32)
+    new_change_id = pyjj.raw.ChangeId("1" * 32)
     builder.set_change_id(new_change_id)
     written = builder.write(repo)
     assert written.change_id == new_change_id

@@ -76,9 +76,9 @@ def _repo(parsed_args: argparse.Namespace):
     """
     import pyjj
 
-    settings = pyjj.UserSettings()
+    settings = pyjj.raw.UserSettings()
     path = getattr(parsed_args, "repository", None) or os.getcwd()
-    ws = pyjj.Workspace.load(settings, path)
+    ws = pyjj.raw.Workspace.load(settings, path)
     return settings, ws, ws.load_at_head()
 
 
@@ -100,7 +100,7 @@ def _answering(function: Callable[..., list[str]]) -> Callable[..., list[str]]:
     return answer
 
 
-def _bookmark_names(repo: pyjj.ReadonlyRepo) -> list[str]:
+def _bookmark_names(repo: pyjj.raw.ReadonlyRepo) -> list[str]:
     """Local bookmark names, and remote ones as `name@remote`."""
     names = [bookmark.name for bookmark in repo.bookmarks()]
     names += [f"{bookmark.name}@{bookmark.remote}"

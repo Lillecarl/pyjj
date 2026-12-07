@@ -22,7 +22,7 @@ _STATUS_LABEL = {
 _MAX_PREVIEW_BYTES = 512 * 1024
 
 
-def render_commit_diff(commit: pyjj.Commit, parent: pyjj.Commit) -> Group:
+def render_commit_diff(commit: pyjj.raw.Commit, parent: pyjj.raw.Commit) -> Group:
     """Render `commit`'s diff against `parent` as a series of Rich renderables."""
     entries = commit.diff_with_copies(parent)
     if not entries:
@@ -35,7 +35,7 @@ def render_commit_diff(commit: pyjj.Commit, parent: pyjj.Commit) -> Group:
     return Group(*blocks)
 
 
-def _render_entry_header(entry: pyjj.DiffEntry) -> Text:
+def _render_entry_header(entry: pyjj.raw.DiffEntry) -> Text:
     label = _STATUS_LABEL.get(entry.status, "?")
     header = Text(f"{label} ", style="bold yellow")
     if entry.source_path and entry.source_path != entry.path:
@@ -45,7 +45,7 @@ def _render_entry_header(entry: pyjj.DiffEntry) -> Text:
     return header
 
 
-def _render_entry_body(commit: pyjj.Commit, parent: pyjj.Commit, entry: pyjj.DiffEntry) -> Text:
+def _render_entry_body(commit: pyjj.raw.Commit, parent: pyjj.raw.Commit, entry: pyjj.raw.DiffEntry) -> Text:
     if entry.status not in ("modified", "renamed", "copied"):
         return Text()
 
@@ -58,7 +58,7 @@ def _render_entry_body(commit: pyjj.Commit, parent: pyjj.Commit, entry: pyjj.Dif
     return _render_byte_diff(before, after)
 
 
-def render_file_diff(after: pyjj.Commit, before: pyjj.Commit, path: str) -> Group:
+def render_file_diff(after: pyjj.raw.Commit, before: pyjj.raw.Commit, path: str) -> Group:
     """Diff a single `path` between two arbitrary commits' trees -- unlike
     `render_commit_diff`, `after`/`before` need not be parent/child, and
     the path need not be known to differ ahead of time (used by the file
@@ -76,7 +76,7 @@ def render_file_diff(after: pyjj.Commit, before: pyjj.Commit, path: str) -> Grou
     return Group(_render_byte_diff(before_bytes, after_bytes))
 
 
-def render_files_diff(after: pyjj.Commit, before: pyjj.Commit, paths: list[str]) -> Group:
+def render_files_diff(after: pyjj.raw.Commit, before: pyjj.raw.Commit, paths: list[str]) -> Group:
     """`render_file_diff` for several paths at once, each under its own
     path header -- the file browser's bulk-restore confirm preview.
     """
@@ -89,7 +89,7 @@ def render_files_diff(after: pyjj.Commit, before: pyjj.Commit, paths: list[str])
 
 def _render_byte_diff(before: bytes, after: bytes) -> Text:
     body = Text()
-    for hunk in pyjj.diff_hunks(before, after):
+    for hunk in pyjj.raw.diff_hunks(before, after):
         for line in hunk.before.decode("utf-8", errors="replace").splitlines():
             body.append(f"-{line}\n", style="red")
         for line in hunk.after.decode("utf-8", errors="replace").splitlines():
@@ -97,7 +97,7 @@ def _render_byte_diff(before: bytes, after: bytes) -> Text:
     return body
 
 
-def _read_or_empty(commit: pyjj.Commit, path: str) -> bytes | None:
+def _read_or_empty(commit: pyjj.raw.Commit, path: str) -> bytes | None:
     if not commit.file_exists(path):
         return b""
     try:

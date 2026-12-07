@@ -130,7 +130,7 @@ async def test_workspace_check_out_and_update_stale_async(workspace, repo, setti
     new_repo = tx.commit("advance wc")
 
     stats = await workspace.check_out_async(new_repo, child)
-    assert isinstance(stats, pyjj.CheckoutStats)
+    assert isinstance(stats, pyjj.raw.CheckoutStats)
     assert new_repo.resolve_single(settings, "@").id == child.id
 
     fresh = workspace.load_at_head()
@@ -144,7 +144,7 @@ async def test_workspace_sparse_patterns_async(workspace, settings):
     workspace.snapshot(settings)
 
     stats = await workspace.set_sparse_patterns_async(["dir"])
-    assert isinstance(stats, pyjj.CheckoutStats)
+    assert isinstance(stats, pyjj.raw.CheckoutStats)
     assert workspace.sparse_patterns() == ["dir"]
     await workspace.set_sparse_patterns_async([""])
     assert workspace.sparse_patterns() == [""]
@@ -174,7 +174,7 @@ async def test_workspace_load_at_head_async(workspace):
 
 async def test_workspace_clone_git_async(bare_remote, settings, tmp_path):
     dest_dir = tmp_path / "clone"
-    _ws, cloned_repo, _trunk = await pyjj.Workspace.clone_git_async(
+    _ws, cloned_repo, _trunk = await pyjj.raw.Workspace.clone_git_async(
         settings, str(bare_remote), str(dest_dir)
     )
     assert cloned_repo.git_remotes() == ["origin"]
@@ -218,5 +218,5 @@ async def test_reading_the_workspace_during_a_snapshot_does_not_deadlock(workspa
 
 
 def test_async_siblings_carry_their_own_names():
-    assert pyjj.ReadonlyRepo.revset_async.__name__ == "revset_async"
-    assert pyjj.Workspace.snapshot_async.__qualname__ == "Workspace.snapshot_async"
+    assert pyjj.raw.ReadonlyRepo.revset_async.__name__ == "revset_async"
+    assert pyjj.raw.Workspace.snapshot_async.__qualname__ == "Workspace.snapshot_async"

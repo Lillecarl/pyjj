@@ -5,7 +5,7 @@ import pyjj
 
 def test_repo_has_an_operation(repo):
     op = repo.operation
-    assert isinstance(op, pyjj.Operation)
+    assert isinstance(op, pyjj.raw.Operation)
     assert op.description == "add workspace 'default'"
     assert op.id
     # The `settings` fixture uses load_config=False for test hermeticity,

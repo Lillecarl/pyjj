@@ -2,7 +2,7 @@
 
 Uses jj's real `ssh` signing backend (no GPG required) with a throwaway
 ed25519 keypair generated via `ssh-keygen`, wired up through `JJ_CONFIG` --
-the same mechanism `pyjj.UserSettings(load_config=True)` uses to see real
+the same mechanism `pyjj.raw.UserSettings(load_config=True)` uses to see real
 jj config in production. Skipped if `ssh-keygen` isn't on PATH.
 """
 
@@ -51,20 +51,20 @@ allowed-signers = "{allowed_signers}"
     monkeypatch.setenv("JJ_CONFIG", str(config_file))
     monkeypatch.delenv("JJ_USER", raising=False)
     monkeypatch.delenv("JJ_EMAIL", raising=False)
-    return pyjj.UserSettings()
+    return pyjj.raw.UserSettings()
 
 
 @pytest.fixture
 def ssh_signing_workspace_and_repo(tmp_path, ssh_signing_settings):
     workspace_root = tmp_path / "repo"
     workspace_root.mkdir()
-    return pyjj.Workspace.init_internal_git(ssh_signing_settings, str(workspace_root))
+    return pyjj.raw.Workspace.init_internal_git(ssh_signing_settings, str(workspace_root))
 
 
 def test_own_commits_signed_by_default(ssh_signing_settings, ssh_signing_workspace_and_repo):
     _ws, repo = ssh_signing_workspace_and_repo
     view = repo.view()
-    wc = repo.get_commit(pyjj.CommitId(next(iter(view.values()))))
+    wc = repo.get_commit(pyjj.raw.CommitId(next(iter(view.values()))))
 
     # Created by this same settings.user, so behavior "own" signs it.
     assert wc.is_signed is True
@@ -73,7 +73,7 @@ def test_own_commits_signed_by_default(ssh_signing_settings, ssh_signing_workspa
 def test_set_sign_behavior_force_signs_commit(ssh_signing_settings, ssh_signing_workspace_and_repo):
     _ws, repo = ssh_signing_workspace_and_repo
     view = repo.view()
-    wc = repo.get_commit(pyjj.CommitId(next(iter(view.values()))))
+    wc = repo.get_commit(pyjj.raw.CommitId(next(iter(view.values()))))
 
     tx = repo.start_transaction(ssh_signing_settings)
     builder = tx.new_commit(ssh_signing_settings, [wc.id])
@@ -88,7 +88,7 @@ def test_set_sign_behavior_force_signs_commit(ssh_signing_settings, ssh_signing_
 def test_set_sign_behavior_drop_leaves_commit_unsigned(ssh_signing_settings, ssh_signing_workspace_and_repo):
     _ws, repo = ssh_signing_workspace_and_repo
     view = repo.view()
-    wc = repo.get_commit(pyjj.CommitId(next(iter(view.values()))))
+    wc = repo.get_commit(pyjj.raw.CommitId(next(iter(view.values()))))
 
     tx = repo.start_transaction(ssh_signing_settings)
     builder = tx.new_commit(ssh_signing_settings, [wc.id])
@@ -105,7 +105,7 @@ def test_verification_reports_good_status_key_and_display(
 ):
     _ws, repo = ssh_signing_workspace_and_repo
     view = repo.view()
-    wc = repo.get_commit(pyjj.CommitId(next(iter(view.values()))))
+    wc = repo.get_commit(pyjj.raw.CommitId(next(iter(view.values()))))
 
     v = wc.verification
     assert v is not None
@@ -127,7 +127,7 @@ def test_sign_behavior_keep_preserves_signature_on_rewrite(
 ):
     _ws, repo = ssh_signing_workspace_and_repo
     view = repo.view()
-    wc = repo.get_commit(pyjj.CommitId(next(iter(view.values()))))
+    wc = repo.get_commit(pyjj.raw.CommitId(next(iter(view.values()))))
     assert wc.is_signed is True
 
     tx = repo.start_transaction(ssh_signing_settings)
@@ -147,7 +147,7 @@ def test_sign_behavior_drop_clears_signature_on_rewrite(
 ):
     _ws, repo = ssh_signing_workspace_and_repo
     view = repo.view()
-    wc = repo.get_commit(pyjj.CommitId(next(iter(view.values()))))
+    wc = repo.get_commit(pyjj.raw.CommitId(next(iter(view.values()))))
     assert wc.is_signed is True
 
     tx = repo.start_transaction(ssh_signing_settings)

@@ -36,7 +36,7 @@ def line(repo, settings, wc_commit):
 
 def test_bisector_seeds_heads_as_bad(line, settings):
     repo, ids = line
-    b = pyjj.Bisector(repo, settings, ["root()..@"])
+    b = pyjj.raw.Bisector(repo, settings, ["root()..@"])
     # `Bisector::new` assumes the range's heads are bad.
     assert [c.hex() for c in b.bad_commits] != []
     assert b.good_commits == []
@@ -51,7 +51,7 @@ def test_bisector_finds_the_first_bad_commit(line, settings):
     first_bad = order[6]
     cutoff = order.index(first_bad)
 
-    b = pyjj.Bisector(repo, settings, ["root()..@"])
+    b = pyjj.raw.Bisector(repo, settings, ["root()..@"])
     steps = 0
     while True:
         step = b.next_step()
@@ -70,7 +70,7 @@ def test_bisector_finds_the_first_bad_commit(line, settings):
 
 def test_bisector_reports_remaining_count(line, settings):
     repo, _ids = line
-    b = pyjj.Bisector(repo, settings, ["root()..@"])
+    b = pyjj.raw.Bisector(repo, settings, ["root()..@"])
     lower, upper = b.remaining_count()
     assert lower >= 0
     assert upper is None or upper >= lower
@@ -86,7 +86,7 @@ def test_skipping_everything_falls_back_to_the_seeded_head(line, settings):
     evaluated.
     """
     repo, ids = line
-    b = pyjj.Bisector(repo, settings, ["root()..@"])
+    b = pyjj.raw.Bisector(repo, settings, ["root()..@"])
     for _ in range(50):
         step = b.next_step()
         if step.kind == "done":
@@ -100,7 +100,7 @@ def test_skipping_everything_falls_back_to_the_seeded_head(line, settings):
 def test_empty_range_is_indeterminate(line, settings):
     """`Indeterminate` means the bad set was empty, i.e. no heads."""
     repo, _ids = line
-    b = pyjj.Bisector(repo, settings, ["none()"])
+    b = pyjj.raw.Bisector(repo, settings, ["none()"])
     assert b.bad_commits == []
     step = b.next_step()
     assert step.kind == "done"
@@ -109,7 +109,7 @@ def test_empty_range_is_indeterminate(line, settings):
 
 def test_bisector_abort(line, settings):
     repo, _ids = line
-    b = pyjj.Bisector(repo, settings, ["root()..@"])
+    b = pyjj.raw.Bisector(repo, settings, ["root()..@"])
     step = b.next_step()
     assert step.kind == "evaluate"
     b.mark(step.commit.id, "abort")
@@ -132,7 +132,7 @@ def test_marking_a_seeded_head_good_raises(line, settings):
     a panic.
     """
     repo, _ids = line
-    b = pyjj.Bisector(repo, settings, ["root()..@"])
+    b = pyjj.raw.Bisector(repo, settings, ["root()..@"])
     head = b.bad_commits[0]
     with pytest.raises(ValueError, match="already marked bad"):
         b.mark(head, "good")
@@ -140,7 +140,7 @@ def test_marking_a_seeded_head_good_raises(line, settings):
 
 def test_conflicting_marks_raise(line, settings):
     repo, _ids = line
-    b = pyjj.Bisector(repo, settings, ["root()..@"])
+    b = pyjj.raw.Bisector(repo, settings, ["root()..@"])
     step = b.next_step()
     target = step.commit.id
     b.mark(target, "good")
@@ -154,20 +154,20 @@ def test_conflicting_marks_raise(line, settings):
 
 def test_unknown_evaluation_name_raises(line, settings):
     repo, _ids = line
-    b = pyjj.Bisector(repo, settings, ["root()..@"])
+    b = pyjj.raw.Bisector(repo, settings, ["root()..@"])
     with pytest.raises(ValueError, match="unknown evaluation"):
         b.mark(b.bad_commits[0], "maybe")
 
 
 def test_invert_matches_find_good(line, settings):
     """`--find-good` swaps good and bad, and leaves the rest alone."""
-    assert pyjj.Bisector.invert("good") == "bad"
-    assert pyjj.Bisector.invert("bad") == "good"
-    assert pyjj.Bisector.invert("skip") == "skip"
-    assert pyjj.Bisector.invert("abort") == "abort"
+    assert pyjj.raw.Bisector.invert("good") == "bad"
+    assert pyjj.raw.Bisector.invert("bad") == "good"
+    assert pyjj.raw.Bisector.invert("skip") == "skip"
+    assert pyjj.raw.Bisector.invert("abort") == "abort"
 
 
 def test_empty_range_rejected(line, settings):
     repo, _ids = line
     with pytest.raises(ValueError, match="at least one range"):
-        pyjj.Bisector(repo, settings, [])
+        pyjj.raw.Bisector(repo, settings, [])

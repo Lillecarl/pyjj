@@ -73,7 +73,7 @@ class PyjjuiApp(App[None]):
     ]
 
     def __init__(
-        self, workspace: pyjj.Workspace, settings: pyjj.UserSettings, revset: str
+        self, workspace: pyjj.raw.Workspace, settings: pyjj.raw.UserSettings, revset: str
     ) -> None:
         super().__init__()
         repo = workspace.load_at_head()
@@ -108,7 +108,7 @@ class PyjjuiApp(App[None]):
         return True
 
     async def _run_mutation(
-        self, fn: Callable[..., pyjj.ReadonlyRepo], *args: object,
+        self, fn: Callable[..., pyjj.raw.ReadonlyRepo], *args: object,
     ) -> bool:
         """Run a mutation, notifying and swallowing failure instead of
         crashing the whole app -- jj operations fail for user-reachable

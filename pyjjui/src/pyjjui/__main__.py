@@ -26,8 +26,8 @@ def main() -> int:
         print(f"pyjjui (pyjj {pyjj.__version__})")
         return 0
 
-    settings = pyjj.UserSettings()
-    workspace = pyjj.Workspace.load(settings, args.repo)
+    settings = pyjj.raw.UserSettings()
+    workspace = pyjj.raw.Workspace.load(settings, args.repo)
 
     from .app import PyjjuiApp
 

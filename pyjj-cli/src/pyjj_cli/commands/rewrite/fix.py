@@ -103,7 +103,7 @@ def fix(args: argparse.Namespace) -> int:
                     # what the previous one left, same as real jj's fold.
                     # -a passes no base, which reads as the whole file.
                     base = None if all_lines else f.base_content
-                    ranges = pyjj.changed_line_ranges(base, cur)
+                    ranges = pyjj.raw.changed_line_ranges(base, cur)
                     if not ranges and not run_if_zero:
                         continue
                     extra_args = [

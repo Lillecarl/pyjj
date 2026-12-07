@@ -23,14 +23,14 @@ max-new-file-size = "{max_size}"
     monkeypatch.setenv("JJ_CONFIG", str(config_file))
     monkeypatch.delenv("JJ_USER", raising=False)
     monkeypatch.delenv("JJ_EMAIL", raising=False)
-    return pyjj.UserSettings()
+    return pyjj.raw.UserSettings()
 
 
 def test_files_over_the_configured_limit_are_not_tracked(tmp_path, monkeypatch):
     settings = _settings_with_max_size(tmp_path, monkeypatch, "10B")
     workspace_root = tmp_path / "repo"
     workspace_root.mkdir()
-    ws, repo = pyjj.Workspace.init_internal_git(settings, str(workspace_root))
+    ws, repo = pyjj.raw.Workspace.init_internal_git(settings, str(workspace_root))
 
     (workspace_root / "big.txt").write_text("x" * 100)
     (workspace_root / "small.txt").write_text("ok")
@@ -46,7 +46,7 @@ def test_zero_means_unlimited(tmp_path, monkeypatch):
     settings = _settings_with_max_size(tmp_path, monkeypatch, "0B")
     workspace_root = tmp_path / "repo"
     workspace_root.mkdir()
-    ws, repo = pyjj.Workspace.init_internal_git(settings, str(workspace_root))
+    ws, repo = pyjj.raw.Workspace.init_internal_git(settings, str(workspace_root))
 
     (workspace_root / "big.txt").write_text("x" * 100)
 

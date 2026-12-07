@@ -29,7 +29,7 @@ def workspace_update_stale(args: argparse.Namespace) -> int:
     survive, then checks out the fresh working-copy commit.
     """
     settings = settings_for(args)
-    ws = pyjj.Workspace.load(settings, _workspace_path(args))
+    ws = pyjj.raw.Workspace.load(settings, _workspace_path(args))
     _repo, checked_out = ws.recover_stale(settings, _operation_args())
     if checked_out is None:
         print("Attempted recovery, but the working copy is not stale.",

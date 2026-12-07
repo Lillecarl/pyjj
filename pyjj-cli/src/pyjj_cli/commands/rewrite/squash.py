@@ -141,7 +141,7 @@ def squash(args: argparse.Namespace) -> int:
     return 0
 
 
-def _selected(repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings, tool: str, source: pyjj.Commit):
+def _selected(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, tool: str, source: pyjj.raw.Commit):
     """What a diff editor chose to move, per path.
 
     The tool edits the source's own diff: left is the source's parent,
@@ -153,7 +153,7 @@ def _selected(repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings, tool: str, s
     return _run_diff_tool(settings, tool, before, after)
 
 
-def _sources_and_destination(args: argparse.Namespace, repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings, inserting: bool):
+def _sources_and_destination(args: argparse.Namespace, repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, inserting: bool):
     """The commits to squash from, and the one to squash into.
 
     The destination is `None` when a placement flag asks for a commit
@@ -177,14 +177,14 @@ def _sources_and_destination(args: argparse.Namespace, repo: pyjj.ReadonlyRepo, 
     return [source], repo.get_commit(source.parent_ids[0])
 
 
-def _oldest_first(sources: Sequence[pyjj.Commit]) -> list[pyjj.Commit]:
+def _oldest_first(sources: Sequence[pyjj.raw.Commit]) -> list[pyjj.raw.Commit]:
     """jj applies the oldest source first, which avoids building a
     conflict that the next source would only resolve again."""
     return list(reversed(sources))
 
 
-def _description(args: argparse.Namespace, settings: pyjj.UserSettings,
-                 abandoned: Sequence[pyjj.Commit], dest: pyjj.Commit,
+def _description(args: argparse.Namespace, settings: pyjj.raw.UserSettings,
+                 abandoned: Sequence[pyjj.raw.Commit], dest: pyjj.raw.Commit,
                  inserting: bool) -> str:
     """The description the squashed commit ends up with.
 
@@ -215,8 +215,8 @@ def _description(args: argparse.Namespace, settings: pyjj.UserSettings,
     return text
 
 
-def _place_new_commit(tx: pyjj.Transaction, repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings,
-                      source: pyjj.Commit, ontos: Sequence[str], afters: Sequence[str],
+def _place_new_commit(tx: pyjj.raw.Transaction, repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings,
+                      source: pyjj.raw.Commit, ontos: Sequence[str], afters: Sequence[str],
                       befores: Sequence[str]):
     """The empty commit `-o`/`-A`/`-B` squash into, and the source as it
     stands once that commit is in the graph.

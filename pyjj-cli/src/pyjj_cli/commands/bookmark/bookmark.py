@@ -71,7 +71,7 @@ def bookmark(args: argparse.Namespace) -> int:
                 backwards = []
                 for name in names:
                     existing = repo.get_bookmark(name)
-                    targets: list[pyjj.CommitId] = list(existing.target_ids) if existing else []
+                    targets: list[pyjj.raw.CommitId] = list(existing.target_ids) if existing else []
                     if not _is_fast_forward(repo, settings, targets, target.id):
                         backwards.append(name)
                 _warn_backwards(backwards)
@@ -224,8 +224,8 @@ def _warn_backwards(names: Sequence[str]) -> None:
               f"{', '.join(names)}", file=sys.stderr)
 
 
-def _is_fast_forward(repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings,
-    old_ids: Sequence[pyjj.CommitId], new_id: pyjj.CommitId,
+def _is_fast_forward(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings,
+    old_ids: Sequence[pyjj.raw.CommitId], new_id: pyjj.raw.CommitId,
 ) -> bool:
     """Whether moving a bookmark from `old_ids` to `new_id` only goes
     forward.

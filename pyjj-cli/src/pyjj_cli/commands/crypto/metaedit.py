@@ -93,7 +93,7 @@ def _requested_edits(args: argparse.Namespace) -> bool:
     ))
 
 
-def _new_author(settings: pyjj.UserSettings, commit: pyjj.Commit, args: argparse.Namespace):
+def _new_author(settings: pyjj.raw.UserSettings, commit: pyjj.raw.Commit, args: argparse.Namespace):
     """The commit's new author signature, or `None` to leave it alone."""
     old = commit.author
     name, email, timestamp = old.name, old.email, old.timestamp
@@ -114,7 +114,7 @@ def _new_author(settings: pyjj.UserSettings, commit: pyjj.Commit, args: argparse
         changed = True
     if not changed:
         return None
-    author = pyjj.Signature(name, email, timestamp)
+    author = pyjj.raw.Signature(name, email, timestamp)
     return author if author != old else None
 
 
@@ -138,4 +138,4 @@ def _parse_timestamp(text: str):
     if offset is None:
         raise CommandError(f'Timestamp "{text}" has no UTC offset')
     offset_minutes = int(offset.total_seconds() // 60)
-    return pyjj.Timestamp(int(moment.timestamp() * 1000), offset_minutes)
+    return pyjj.raw.Timestamp(int(moment.timestamp() * 1000), offset_minutes)

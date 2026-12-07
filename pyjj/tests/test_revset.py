@@ -13,17 +13,17 @@ def test_at_symbol_resolves_to_wc_commit(repo, settings, wc_commit):
 def test_root_resolves_to_root_commit(repo, settings):
     commits = repo.revset(settings, "root()")
     assert len(commits) == 1
-    assert commits[0].id == pyjj.CommitId("0" * 40)
+    assert commits[0].id == pyjj.raw.CommitId("0" * 40)
 
 
 def test_union_of_root_and_wc(repo, settings, wc_commit):
     commits = repo.revset(settings, "root() | @")
-    assert {c.id for c in commits} == {pyjj.CommitId("0" * 40), wc_commit.id}
+    assert {c.id for c in commits} == {pyjj.raw.CommitId("0" * 40), wc_commit.id}
 
 
 def test_ancestors_of_wc_includes_root(repo, settings, wc_commit):
     commits = repo.revset(settings, "ancestors(@)")
-    assert {c.id for c in commits} == {pyjj.CommitId("0" * 40), wc_commit.id}
+    assert {c.id for c in commits} == {pyjj.raw.CommitId("0" * 40), wc_commit.id}
 
 
 def test_none_resolves_to_empty(repo, settings):
@@ -66,11 +66,11 @@ def test_immutable_and_mutable_via_bundled_revset_aliases(tmp_path):
     `test_check_rewritable.py`; it exists to intersect lazily and to name
     the offending commit, not because the aliases were out of reach.
     """
-    settings = pyjj.UserSettings()  # load_config=True (default) loads revsets.toml
+    settings = pyjj.raw.UserSettings()  # load_config=True (default) loads revsets.toml
     workspace_root = tmp_path / "repo"
     workspace_root.mkdir()
-    _ws, repo = pyjj.Workspace.init_internal_git(settings, str(workspace_root))
-    wc = repo.get_commit(pyjj.CommitId(next(iter(repo.view().values()))))
+    _ws, repo = pyjj.raw.Workspace.init_internal_git(settings, str(workspace_root))
+    wc = repo.get_commit(pyjj.raw.CommitId(next(iter(repo.view().values()))))
 
     assert repo.revset(settings, "root() & immutable()") != []
     assert repo.revset(settings, f"{wc.id.hex()} & immutable()") == []

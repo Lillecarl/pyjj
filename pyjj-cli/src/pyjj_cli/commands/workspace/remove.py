@@ -38,11 +38,11 @@ class Refused(Exception):
 @dataclass(frozen=True, slots=True)
 class Target:
     name: str
-    workspace: pyjj.Workspace
+    workspace: pyjj.raw.Workspace
     root: Path
 
 
-def holds_repository(ws: pyjj.Workspace, name: str) -> bool:
+def holds_repository(ws: pyjj.raw.Workspace, name: str) -> bool:
     recorded = ws.workspace_path(name)
     if recorded is None:
         return False
@@ -50,7 +50,7 @@ def holds_repository(ws: pyjj.Workspace, name: str) -> bool:
         Path(os.path.realpath(recorded)))
 
 
-def removal_target(settings: pyjj.UserSettings, ws: pyjj.Workspace, name: str) -> Target:
+def removal_target(settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace, name: str) -> Target:
     """Load workspace `name` for removal, or raise `Refused`."""
     repo_path = Path(os.path.realpath(ws.repo_path))
     recorded = ws.workspace_path(name)
@@ -65,7 +65,7 @@ def removal_target(settings: pyjj.UserSettings, ws: pyjj.Workspace, name: str) -
         raise Refused(f"Cannot remove workspace '{name}' because it "
                       "contains the repository")
     try:
-        other = pyjj.Workspace.load(settings, str(canon))
+        other = pyjj.raw.Workspace.load(settings, str(canon))
     except (pyjj.WorkspaceLoadError, pyjj.RepoLoadError, pyjj.JjError) as e:
         raise Refused(getattr(e, "message", str(e))) from e
     if Path(os.path.realpath(other.repo_path)) != repo_path:
@@ -74,7 +74,7 @@ def removal_target(settings: pyjj.UserSettings, ws: pyjj.Workspace, name: str) -
     return Target(name, other, canon)
 
 
-def snapshot_targets(settings: pyjj.UserSettings, targets: Sequence[Target]) -> list[pyjj.CommitId]:
+def snapshot_targets(settings: pyjj.raw.UserSettings, targets: Sequence[Target]) -> list[pyjj.raw.CommitId]:
     """Snapshot each workspace before its directory goes away, so
     working-copy changes survive as a commit.
 
@@ -91,9 +91,9 @@ def snapshot_targets(settings: pyjj.UserSettings, targets: Sequence[Target]) -> 
     return heads
 
 
-def forget_and_delete(settings: pyjj.UserSettings, ws: pyjj.Workspace,
+def forget_and_delete(settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace,
                       names: Sequence[str], roots: Sequence[Path],
-                      heads: Sequence[pyjj.CommitId] = ()) -> dict[Path, OSError | None]:
+                      heads: Sequence[pyjj.raw.CommitId] = ()) -> dict[Path, OSError | None]:
     """Forget `names` in one operation, then delete `roots`.
 
     The description starts with `remove workspace`, which is what `undo`
@@ -127,8 +127,8 @@ def report_deleted(deleted: dict[Path, OSError | None]) -> None:
             print(f"Error: {error}", file=sys.stderr)
 
 
-def remove_targets(settings: pyjj.UserSettings, ws: pyjj.Workspace, targets: Sequence[Target],
-                   heads: Sequence[pyjj.CommitId] = ()) -> None:
+def remove_targets(settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace, targets: Sequence[Target],
+                   heads: Sequence[pyjj.raw.CommitId] = ()) -> None:
     report_deleted(forget_and_delete(settings, ws, [target.name for target in targets],
                                      [target.root for target in targets], heads))
 

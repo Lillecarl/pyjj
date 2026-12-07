@@ -41,7 +41,7 @@ def status(args: argparse.Namespace) -> int:
         entries = wc.diff_from_parents(repo, paths or None)
         bookmarks = _bookmarks_by_commit(repo)
 
-        def summary(commit: pyjj.Commit, working_copy: bool):
+        def summary(commit: pyjj.raw.Commit, working_copy: bool):
             """One commit, under the labels jj gives a bare summary."""
             base = "commit working_copy" if working_copy else "commit"
             return [(text, f"{base} {labels}".strip()) for text, labels

@@ -50,10 +50,10 @@ def _discover(argv: Sequence[str]):
     for arg in kept:
         if arg.startswith("--repository="):
             repository = arg.partition("=")[2]
-    settings = pyjj.UserSettings()
+    settings = pyjj.raw.UserSettings()
     try:
-        ws = pyjj.Workspace.load(settings, repository or os.getcwd())
-        settings = pyjj.UserSettings.for_repo(ws.repo_path, ws.workspace_root)
+        ws = pyjj.raw.Workspace.load(settings, repository or os.getcwd())
+        settings = pyjj.raw.UserSettings.for_repo(ws.repo_path, ws.workspace_root)
     except Exception:  # noqa: BLE001 -- user config alone still names extensions
         pass
     settings = settings.with_command_args(config_args)

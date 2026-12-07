@@ -11,7 +11,7 @@ if TYPE_CHECKING:
     import pyjj
 
 
-def update_sparse_patterns(ws: pyjj.Workspace, repo: pyjj.ReadonlyRepo, patterns: Iterable[str]) -> None:
+def update_sparse_patterns(ws: pyjj.raw.Workspace, repo: pyjj.raw.ReadonlyRepo, patterns: Iterable[str]) -> None:
     """jj's `update_sparse_patterns_with`: deduplicate and sort, set the
     patterns, then report the checkout like `print_checkout_stats`.
 

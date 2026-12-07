@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 _DEFAULT_REMOTE = "origin"
 
 
-def _configured_remotes(settings: pyjj.UserSettings):
+def _configured_remotes(settings: pyjj.raw.UserSettings):
     """The remotes `git.fetch` names, or `None` when it names none.
 
     jj accepts either a list or a single name there, so both are read.
@@ -35,7 +35,7 @@ def _configured_remotes(settings: pyjj.UserSettings):
     return [name] if name else None
 
 
-def _remotes(repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings, args: argparse.Namespace) -> list[str]:
+def _remotes(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, args: argparse.Namespace) -> list[str]:
     """The remotes this fetch reads, in the order the repository holds them.
 
     `--all-remotes` takes every one. `--remote` takes patterns, so one

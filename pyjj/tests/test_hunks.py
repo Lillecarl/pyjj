@@ -1,4 +1,4 @@
-"""Tests for pyjj.diff_hunks() and hunk-level squash/split."""
+"""Tests for pyjj.raw.diff_hunks() and hunk-level squash/split."""
 
 from pathlib import Path
 
@@ -35,7 +35,7 @@ def base_and_changed(workspace, repo, settings):
 def test_diff_hunks_finds_each_independent_change():
     before = b"line1\nline2\nline3\nline4\n"
     after = b"LINE1\nline2\nLINE3\nline4\nline5\n"
-    hunks = pyjj.diff_hunks(before, after)
+    hunks = pyjj.raw.diff_hunks(before, after)
 
     assert [h.index for h in hunks] == [0, 1, 2]
     assert (hunks[0].before, hunks[0].after) == (b"line1\n", b"LINE1\n")
@@ -44,7 +44,7 @@ def test_diff_hunks_finds_each_independent_change():
 
 
 def test_diff_hunks_no_changes_is_empty():
-    assert pyjj.diff_hunks(b"same\n", b"same\n") == []
+    assert pyjj.raw.diff_hunks(b"same\n", b"same\n") == []
 
 
 def test_split_selected_by_single_hunk(base_and_changed, settings):

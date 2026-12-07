@@ -283,7 +283,7 @@ def check(repo: pyjj.Repo, octopus: str = "octopus") -> Report:
         new = {
             c.hex() for c in sync.revset(settings, f"roots(conflicts()) & ::{octopus}")
         } - before
-        hit = sorted(_label(raw.get_commit(pyjj.CommitId(h))) for h in new)
+        hit = sorted(_label(raw.get_commit(pyjj.raw.CommitId(h))) for h in new)
         if hit:
             report.note(
                 "a sync would start conflicts at: " + "; ".join(hit),

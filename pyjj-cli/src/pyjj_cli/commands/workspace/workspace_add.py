@@ -37,7 +37,7 @@ def workspace_add(args: argparse.Namespace) -> int:
             revision_ids = _default_parents(repo, settings)
             wc_hex = repo.view().get(ws.workspace_name)
             if wc_hex is not None:
-                wc_parents = repo.get_commit(pyjj.CommitId(wc_hex)).parent_ids
+                wc_parents = repo.get_commit(pyjj.raw.CommitId(wc_hex)).parent_ids
                 moved_off_wc_parents = (sorted(i.hex() for i in revision_ids)
                                         != sorted(i.hex() for i in wc_parents))
         name = getattr(args, "name", None)
@@ -75,7 +75,7 @@ def workspace_add(args: argparse.Namespace) -> int:
         return code
 
 
-def _default_parents(repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings) -> list[pyjj.CommitId]:
+def _default_parents(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings) -> list[pyjj.raw.CommitId]:
     """`revsets.workspace-add`, resolved the way jj's
     `resolve_some_revsets` does: an empty set or a missing `@` fails."""
     expression = settings.get_string("revsets.workspace-add") or "heads(::@ & immutable())"
@@ -90,7 +90,7 @@ def _default_parents(repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings) -> li
     return [c.id for c in commits]
 
 
-def _should_colocate(ws: pyjj.Workspace, settings: pyjj.UserSettings, args: argparse.Namespace) -> bool:
+def _should_colocate(ws: pyjj.raw.Workspace, settings: pyjj.raw.UserSettings, args: argparse.Namespace) -> bool:
     """Whether the new workspace gets a Git worktree, mirroring
     `cli/src/commands/workspace/add.rs`: `--colocate` forces one,
     `--no-colocate` refuses one, and otherwise a worktree is created
@@ -106,7 +106,7 @@ def _should_colocate(ws: pyjj.Workspace, settings: pyjj.UserSettings, args: argp
     return settings.get_bool("git.colocate") != False
 
 
-def _sparse_patterns(ws: pyjj.Workspace, args: argparse.Namespace) -> list[str] | None:
+def _sparse_patterns(ws: pyjj.raw.Workspace, args: argparse.Namespace) -> list[str] | None:
     """What the new workspace's sparse patterns start as. `None` is
     `copy`, the binding's default as it is jj's; `[""]` is everything."""
     choice = getattr(args, "sparse_patterns", "copy")

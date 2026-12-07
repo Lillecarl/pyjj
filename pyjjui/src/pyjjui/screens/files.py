@@ -116,7 +116,7 @@ class FilesScreen(ModalScreen[None]):
         Binding("r", "restore_file", "Restore into working copy"),
     ]
 
-    def __init__(self, commit: pyjj.Commit) -> None:
+    def __init__(self, commit: pyjj.raw.Commit) -> None:
         super().__init__()
         self._commit = commit
         self._paths = sorted(commit.list_files())
@@ -230,7 +230,7 @@ class FilesScreen(ModalScreen[None]):
             pane.show(path, Text(_read_text(self._commit, path)))
 
 
-def _read_text(commit: pyjj.Commit, path: str) -> str:
+def _read_text(commit: pyjj.raw.Commit, path: str) -> str:
     try:
         data = commit.read_file(path)
     except pyjj.JjError:

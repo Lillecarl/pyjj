@@ -55,7 +55,7 @@ class ArrangeScreen(ModalScreen[list[PlanEntry] | None]):
     ]
 
     def __init__(
-        self, state: ArrangeState, commits: dict[str, pyjj.Commit]
+        self, state: ArrangeState, commits: dict[str, pyjj.raw.Commit]
     ) -> None:
         super().__init__()
         self._state = state
@@ -179,7 +179,7 @@ class ArrangeScreen(ModalScreen[list[PlanEntry] | None]):
 
 
 def describe_plan(
-    commits: dict[str, pyjj.Commit], plan: list[PlanEntry]
+    commits: dict[str, pyjj.raw.Commit], plan: list[PlanEntry]
 ) -> str:
     """One line per plan entry for the confirm gate: what moves where,
     and what goes. Parent changes read as change-id pairs, so a swap
@@ -197,7 +197,7 @@ def describe_plan(
     return "\n".join(lines)
 
 
-def _change_of(commits: dict[str, pyjj.Commit], id: str) -> str:
+def _change_of(commits: dict[str, pyjj.raw.Commit], id: str) -> str:
     commit = commits.get(id)
     if commit is None:
         return id[:8]

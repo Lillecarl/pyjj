@@ -28,8 +28,8 @@ def util_exec(args: argparse.Namespace) -> int:
 
     env = os.environ.copy()
     try:
-        settings = apply_config_args(pyjj.UserSettings())
-        ws = pyjj.Workspace.load(settings, _workspace_path(args))
+        settings = apply_config_args(pyjj.raw.UserSettings())
+        ws = pyjj.raw.Workspace.load(settings, _workspace_path(args))
     except (pyjj.WorkspaceLoadError, pyjj.RepoLoadError):
         # jj only sets the variable when a workspace is found, and runs
         # the command either way.

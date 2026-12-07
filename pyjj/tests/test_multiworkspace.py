@@ -32,7 +32,7 @@ def test_add_workspace_creates_independent_working_copy(workspace, repo, setting
     view = second_repo.view()
     assert set(view) == {"default", "second"}
 
-    second_wc = second_repo.get_commit(pyjj.CommitId(view["second"]))
+    second_wc = second_repo.get_commit(pyjj.raw.CommitId(view["second"]))
     # No revisions given -> parents of the current (default) workspace's own
     # wc commit's parents, i.e. base's own parents (not base itself).
     assert second_wc.parent_ids == base.parent_ids
@@ -50,7 +50,7 @@ def test_add_workspace_with_explicit_name_and_revisions(workspace, repo, setting
 
     assert third_ws.workspace_name == "custom-name"
     view = third_repo.view()
-    third_wc = third_repo.get_commit(pyjj.CommitId(view["custom-name"]))
+    third_wc = third_repo.get_commit(pyjj.raw.CommitId(view["custom-name"]))
     assert third_wc.parent_ids == [base.id]
 
 

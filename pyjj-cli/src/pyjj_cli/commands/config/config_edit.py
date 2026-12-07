@@ -18,7 +18,7 @@ if TYPE_CHECKING:
     import argparse
 
 
-def _editor_cmd(settings: pyjj.UserSettings):
+def _editor_cmd(settings: pyjj.raw.UserSettings):
     """Which editor to open, same precedence `describe` uses."""
     return (
         settings.get_string("ui.editor")
@@ -54,7 +54,7 @@ def config_edit(args: argparse.Namespace) -> int:
         return 2
     scope = scopes[0]
     try:
-        settings = apply_config_args(pyjj.UserSettings())
+        settings = apply_config_args(pyjj.raw.UserSettings())
         if scope == "file":
             from pathlib import Path
             path = Path(getattr(args, "file"))
@@ -78,5 +78,5 @@ def config_edit(args: argparse.Namespace) -> int:
     return proc.returncode
 
 
-def _editor_argv(settings: pyjj.UserSettings) -> list[str]:
+def _editor_argv(settings: pyjj.raw.UserSettings) -> list[str]:
     return shlex.split(_editor_cmd(settings))

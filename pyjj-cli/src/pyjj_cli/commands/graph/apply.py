@@ -36,7 +36,7 @@ from ..common import (
 from .resolve import read_graph, resolve
 
 
-def _current_id(tx: pyjj.Transaction, settings: pyjj.UserSettings, change_key: str):
+def _current_id(tx: pyjj.raw.Transaction, settings: pyjj.raw.UserSettings, change_key: str):
     """The commit a change id names in the transaction's own view.
 
     Change ids survive rewrites, so this tracks a commit through the

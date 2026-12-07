@@ -28,7 +28,7 @@ def workspace_list(args: argparse.Namespace) -> int:
         bookmarks = _bookmarks_by_commit(repo)
         template = _resolve_template(settings, ws, args, "workspace_list")
         for name, commit_id in sorted(view.items()):
-            commit = repo.get_commit(pyjj.CommitId(commit_id))
+            commit = repo.get_commit(pyjj.raw.CommitId(commit_id))
             refs = bookmarks.get(commit_id, [])
             if template is not None:
                 context = _commit_context(repo, settings, commit, refs)

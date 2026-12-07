@@ -36,7 +36,7 @@ def new(args: argparse.Namespace) -> int:
         parents_given = (list(args.parents_pos)
                          + list(getattr(args, "parents_opt", None) or []))
 
-        children: list[pyjj.CommitId]
+        children: list[pyjj.raw.CommitId]
         if afters or befores:
             parents, children = _commit_location(
                 repo, settings, [], afters, befores)

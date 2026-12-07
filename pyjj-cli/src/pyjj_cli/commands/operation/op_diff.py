@@ -42,7 +42,7 @@ if TYPE_CHECKING:
     from typing import TextIO
 
 
-def _op_summary_spans(op: pyjj.Operation, prefix: str):
+def _op_summary_spans(op: pyjj.raw.Operation, prefix: str):
     """jj's `templates.op_summary`, in labelled pieces.
 
     The id, when the operation ended, and what it did. The root
@@ -100,7 +100,7 @@ def _restore_command(args: argparse.Namespace, which: str) -> int:
         return 0
 
 
-def _summary_spans(repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings, commit: pyjj.Commit,
+def _summary_spans(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, commit: pyjj.raw.Commit,
                    wc_id: str | None, prefix: str):
     """A commit as `op diff` prints it, bookmarks and all.
 
@@ -123,8 +123,8 @@ def _summary_spans(repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings, commit:
             in _commit_summary_spans(repo, settings, commit, bookmarks)]
 
 
-def _target_lines(repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings,
-                  summary: pyjj.RefTargetSummary, added: bool, wc_id: str | None, prefix: str):
+def _target_lines(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings,
+                  summary: pyjj.raw.RefTargetSummary, added: bool, wc_id: str | None, prefix: str):
     """One side of a changed ref, `+` for the new state, `-` for the old.
 
     The sign is labelled `diff added` or `diff removed` on its own,
@@ -152,8 +152,8 @@ def _target_lines(repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings,
             for commit in summary.commits]
 
 
-def _ref_section(fmt: Formatter, repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings, heading: str,
-                 changes: Sequence[pyjj.RefChange], wc_id: str | None,
+def _ref_section(fmt: Formatter, repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, heading: str,
+                 changes: Sequence[pyjj.raw.RefChange], wc_id: str | None,
                  prefix: str) -> None:
     if not changes:
         return
@@ -170,7 +170,7 @@ def _ref_section(fmt: Formatter, repo: pyjj.ReadonlyRepo, settings: pyjj.UserSet
                                         wc_id, prefix))
 
 
-def _change_key(change: pyjj.ModifiedChange):
+def _change_key(change: pyjj.raw.ModifiedChange):
     """The commit id jj keys a modified change by.
 
     A change that still exists is keyed by its new commit; one that was
@@ -180,8 +180,8 @@ def _change_key(change: pyjj.ModifiedChange):
     return commits[0].id
 
 
-def _change_patch_bytes(args: argparse.Namespace, ws: pyjj.Workspace, settings: pyjj.UserSettings, repo: pyjj.ReadonlyRepo,
-                        change: pyjj.ModifiedChange, formats: tuple[str | None, str | None]) -> bytes:
+def _change_patch_bytes(args: argparse.Namespace, ws: pyjj.raw.Workspace, settings: pyjj.raw.UserSettings, repo: pyjj.raw.ReadonlyRepo,
+                        change: pyjj.raw.ModifiedChange, formats: tuple[str | None, str | None]) -> bytes:
     """What `--patch` prints under one changed commit.
 
     A change that still exists is compared with the version it was
@@ -207,12 +207,12 @@ def _change_patch_bytes(args: argparse.Namespace, ws: pyjj.Workspace, settings: 
             + _diff_files_bytes(args, ws, files, settings, formats))
 
 
-def _changed_commits(fmt: Formatter, out: TextIO, repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings,
-                     changes: Sequence[pyjj.ModifiedChange], no_graph: bool, wc_id: str | None,
-                     prefix: str, coloured: bool, args: argparse.Namespace | None = None, ws: pyjj.Workspace | None = None,
+def _changed_commits(fmt: Formatter, out: TextIO, repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings,
+                     changes: Sequence[pyjj.raw.ModifiedChange], no_graph: bool, wc_id: str | None,
+                     prefix: str, coloured: bool, args: argparse.Namespace | None = None, ws: pyjj.raw.Workspace | None = None,
                      formats: tuple[str | None, str | None] = (None, None)) -> None:
     """The `Changed commits:` block, with or without its graph."""
-    def summary_lines(change: pyjj.ModifiedChange):
+    def summary_lines(change: pyjj.raw.ModifiedChange):
         def sign(added: bool) -> list[tuple[str, str]]:
             return [("+" if added else "-",
                      "diff added" if added else "diff removed"),
@@ -226,7 +226,7 @@ def _changed_commits(fmt: Formatter, out: TextIO, repo: pyjj.ReadonlyRepo, setti
                for commit in change.removed]
         )
 
-    def patch(change: pyjj.ModifiedChange) -> str:
+    def patch(change: pyjj.raw.ModifiedChange) -> str:
         if formats == (None, None) or args is None or ws is None:
             return ""
         return _change_patch_bytes(args, ws, settings, repo, change,
@@ -243,7 +243,7 @@ def _changed_commits(fmt: Formatter, out: TextIO, repo: pyjj.ReadonlyRepo, setti
     # renderdag takes a finished string, so each row renders into its
     # own buffer rather than through the stream above.
     by_id = {_change_key(change).hex(): change for change in changes}
-    renderer = pyjj.GraphRenderer()
+    renderer = pyjj.raw.GraphRenderer()
     for node in repo.commits_graph([_change_key(change) for change in changes]):
         node_id = node.commit.id.hex()
         edges = [(edge.target.hex(), edge.edge_type) for edge in node.edges]
@@ -268,8 +268,8 @@ def _elided_count(estimate: tuple[int, int | None]) -> str | None:
     return f"{lower}+"
 
 
-def print_operation_diff(args: argparse.Namespace, settings: pyjj.UserSettings, ws: pyjj.Workspace, repo: pyjj.ReadonlyRepo,
-                         from_ops: Sequence[pyjj.Operation], to_op: pyjj.Operation,
+def print_operation_diff(args: argparse.Namespace, settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace, repo: pyjj.raw.ReadonlyRepo,
+                         from_ops: Sequence[pyjj.raw.Operation], to_op: pyjj.raw.Operation,
                          *, heading: bool = True,
                          prefix: str = "op_diff", out: TextIO | None = None) -> int:
     """What changed between `from_ops` and `to_op`.

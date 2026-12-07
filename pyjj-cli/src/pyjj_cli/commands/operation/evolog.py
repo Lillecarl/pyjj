@@ -63,7 +63,7 @@ _DOT_DEFAULT = ("change_id", "commit_id", "author", "datetime",
                 "operation_description")
 
 
-def _operation_spans(operation: pyjj.Operation):
+def _operation_spans(operation: pyjj.raw.Operation):
     """jj's evolog operation line: `-- operation <id> <what it did>`."""
     first_line = (operation.description.splitlines()[0]
                   if operation.description else "")
@@ -142,7 +142,7 @@ def evolog(args: argparse.Namespace) -> int:
     # The graph is drawn by jj's own renderer, which takes a row's whole
     # text at once. Rows arrive in order and it is stateful, so every
     # row goes through it, including the ones a template renders.
-    renderer = None if (no_graph or dot) else pyjj.GraphRenderer()
+    renderer = None if (no_graph or dot) else pyjj.raw.GraphRenderer()
     dot_labels: dict[str, str] = {}
     dot_attrs: dict[str, dict[str, str]] = {}
     coloured = use_color(settings)
@@ -239,8 +239,8 @@ def _write(text: str) -> None:
     sys.stdout.buffer.write(text.encode("utf-8", "surrogateescape"))
 
 
-def _patch_bytes(args: argparse.Namespace, ws: pyjj.Workspace, settings: pyjj.UserSettings, repo: pyjj.ReadonlyRepo,
-                 entry: pyjj.EvolutionEntry, formats: tuple[str | None, str | None]) -> bytes:
+def _patch_bytes(args: argparse.Namespace, ws: pyjj.raw.Workspace, settings: pyjj.raw.UserSettings, repo: pyjj.raw.ReadonlyRepo,
+                 entry: pyjj.raw.EvolutionEntry, formats: tuple[str | None, str | None]) -> bytes:
     """What `jj evolog --patch` prints under one version.
 
     jj compares the version with the ones it was rewritten from, and
@@ -273,8 +273,8 @@ def _patch_bytes(args: argparse.Namespace, ws: pyjj.Workspace, settings: pyjj.Us
             + _diff_files_bytes(args, ws, files, settings, formats))
 
 
-def _context(repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings, commit: pyjj.Commit,
-             operation: pyjj.Operation | None) -> dict[str, Any]:
+def _context(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, commit: pyjj.raw.Commit,
+             operation: pyjj.raw.Operation | None) -> dict[str, Any]:
     """What a user's own Jinja template can name."""
     change = _short_id(
         commit.change_id.reverse_hex(),

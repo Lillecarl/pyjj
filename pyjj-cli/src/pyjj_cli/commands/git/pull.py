@@ -19,7 +19,7 @@ if TYPE_CHECKING:
     import argparse
 
 
-def _short(commit_id: pyjj.CommitId) -> str:
+def _short(commit_id: pyjj.raw.CommitId) -> str:
     return commit_id.hex()[:12]
 
 
@@ -88,7 +88,7 @@ def git_pull(args: argparse.Namespace) -> int:
                     names = ", ".join(next(iter(targets.values())))
 
         if advance is not None:
-            child = tx.new_commit(settings, [pyjj.CommitId(advance)]).write(repo)
+            child = tx.new_commit(settings, [pyjj.raw.CommitId(advance)]).write(repo)
             # `edit` abandons the old working-copy commit, which is empty
             # and undescribed.
             tx.edit(ws.workspace_name, child)

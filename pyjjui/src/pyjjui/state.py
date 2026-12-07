@@ -15,9 +15,9 @@ from . import config as pyjjui_config
 
 @dataclass
 class AppState:
-    workspace: pyjj.Workspace
-    settings: pyjj.UserSettings
-    repo: pyjj.ReadonlyRepo
+    workspace: pyjj.raw.Workspace
+    settings: pyjj.raw.UserSettings
+    repo: pyjj.raw.ReadonlyRepo
     revset: str
     _skipped_confirmations: set[str] = field(
         default_factory=pyjjui_config.load_skipped_confirmations
@@ -38,16 +38,16 @@ class AppState:
         if scope == "ever":
             pyjjui_config.persist_skip_confirmation(action)
 
-    async def refresh(self) -> list[pyjj.GraphNode]:
+    async def refresh(self) -> list[pyjj.raw.GraphNode]:
         """Reload the repo at head and re-evaluate the current revset."""
         self.repo = await self.workspace.load_at_head_async()
         return await self.repo.log_graph_async(self.settings, self.revset)
 
     async def run_mutation(
         self,
-        fn: Callable[..., pyjj.ReadonlyRepo],
+        fn: Callable[..., pyjj.raw.ReadonlyRepo],
         *args: Any,
-    ) -> pyjj.ReadonlyRepo:
+    ) -> pyjj.raw.ReadonlyRepo:
         """Run one of `mutations.py`'s functions on a worker thread.
 
         `Transaction`/`CommitBuilder` are `unsendable` on the Rust side

@@ -37,12 +37,12 @@ def settings(tmp_path_factory, monkeypatch):
     config_file = config_dir / "config.toml"
     testutils.write_config(config_file)
     monkeypatch.setenv("JJ_CONFIG", str(config_file))
-    return pyjj.UserSettings()
+    return pyjj.raw.UserSettings()
 
 
 @pytest.fixture
 def workspace_and_repo(tmp_path, settings):
-    return pyjj.Workspace.init_internal_git(settings, str(tmp_path))
+    return pyjj.raw.Workspace.init_internal_git(settings, str(tmp_path))
 
 
 @pytest.fixture

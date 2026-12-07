@@ -124,7 +124,7 @@ def git_push(args: argparse.Namespace) -> int:
         return 0
 
 
-def _needs_confirm(settings: pyjj.UserSettings, count: int) -> bool:
+def _needs_confirm(settings: pyjj.raw.UserSettings, count: int) -> bool:
     """`git.confirm-before-push`: `never` (default), `always`, or
     `on-multiple`, which asks only when more than one ref moves."""
     choice = settings.get_string("git.confirm-before-push") or "never"
@@ -134,7 +134,7 @@ def _needs_confirm(settings: pyjj.UserSettings, count: int) -> bool:
     return choice == "always" or (choice == "on-multiple" and count > 1)
 
 
-def _run_git_pre_push(ws: pyjj.Workspace, repo: pyjj.ReadonlyRepo, remote: str,
+def _run_git_pre_push(ws: pyjj.raw.Workspace, repo: pyjj.raw.ReadonlyRepo, remote: str,
                       updates: Sequence[pyjj.PushUpdate]) -> None:
     """Run the repository's git `pre-push` hook, as `git push` does.
 
@@ -167,7 +167,7 @@ def _run_git_pre_push(ws: pyjj.Workspace, repo: pyjj.ReadonlyRepo, remote: str,
         raise CommandError(f"The git pre-push hook refused the push (exit {done.returncode}).")
 
 
-def _print_push_stats(stats: pyjj.GitPushStats) -> None:
+def _print_push_stats(stats: pyjj.raw.GitPushStats) -> None:
     """jj's `print_push_stats`, word for word."""
     for refs, heading, hint in (
         (stats.rejected,
@@ -217,7 +217,7 @@ def _updates_term(updates: Sequence[tuple[str, object, object]]) -> str:
     return "bookmarks " + ", ".join(names)
 
 
-def _remote(args: argparse.Namespace, repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings) -> str:
+def _remote(args: argparse.Namespace, repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings) -> str:
     """`--remote`, else `git.push`, else the only remote, else origin."""
     named = getattr(args, "remote", None)
     if named:
@@ -231,7 +231,7 @@ def _remote(args: argparse.Namespace, repo: pyjj.ReadonlyRepo, settings: pyjj.Us
     return _DEFAULT_REMOTE
 
 
-def _remote_names(repo: pyjj.ReadonlyRepo) -> list[str]:
+def _remote_names(repo: pyjj.raw.ReadonlyRepo) -> list[str]:
     """Every remote the repository knows."""
     try:
         return repo.git_remotes()
@@ -239,7 +239,7 @@ def _remote_names(repo: pyjj.ReadonlyRepo) -> list[str]:
         return []
 
 
-def _update_term(before: pyjj.CommitId | None, after: pyjj.CommitId | None) -> str:
+def _update_term(before: pyjj.raw.CommitId | None, after: pyjj.raw.CommitId | None) -> str:
     if before is None:
         return "Add"
     if after is None:
@@ -247,7 +247,7 @@ def _update_term(before: pyjj.CommitId | None, after: pyjj.CommitId | None) -> s
     return "Move forward"
 
 
-def _updates(args: argparse.Namespace, repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings, remote: str):
+def _updates(args: argparse.Namespace, repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, remote: str):
     """What to push, as `[(name, before, after)]`, and the bookmarks
     `--change` and `--named` have to create first.
 
@@ -256,13 +256,13 @@ def _updates(args: argparse.Namespace, repo: pyjj.ReadonlyRepo, settings: pyjj.U
     selection, which differs per flag in two ways: which names it looks
     at, and whether creating or deleting a remote ref is allowed.
     """
-    local: dict[str, pyjj.Bookmark | _Created] = {b.name: b for b in repo.bookmarks()}
+    local: dict[str, pyjj.raw.Bookmark | _Created] = {b.name: b for b in repo.bookmarks()}
     remotes = {b.name: b for b in repo.remote_bookmarks() if b.remote == remote}
     names = sorted(set(local) | set(remotes))
     deleted = getattr(args, "deleted", False)
     validator = _Validator(args, repo, settings, remote)
-    created: dict[str, pyjj.CommitId] = {}
-    updates: list[tuple[str, pyjj.CommitId | None, pyjj.CommitId | None]] = []
+    created: dict[str, pyjj.raw.CommitId] = {}
+    updates: list[tuple[str, pyjj.raw.CommitId | None, pyjj.raw.CommitId | None]] = []
     seen: set[str] = set()
 
     def take(name: str, allow_new: bool, allow_delete: bool, strict: bool) -> None:
@@ -328,14 +328,14 @@ class _Created:
     from here rather than from the view."""
 
     has_conflict: bool = False
-    removed_ids: Sequence[pyjj.CommitId] = ()
+    removed_ids: Sequence[pyjj.raw.CommitId] = ()
 
-    def __init__(self, name: str, target: pyjj.CommitId):
+    def __init__(self, name: str, target: pyjj.raw.CommitId):
         self.name = name
         self.target_ids = [target]
 
 
-def _by_revisions(args: argparse.Namespace, repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings, remote: str, local: dict[str, pyjj.Bookmark | _Created]) -> list[str]:
+def _by_revisions(args: argparse.Namespace, repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, remote: str, local: dict[str, pyjj.raw.Bookmark | _Created]) -> list[str]:
     """The bookmarks jj adds from `-r`, or from its default revset.
 
     The default is `remote_bookmarks(remote=<remote>)..@`, narrowed to
@@ -364,13 +364,13 @@ def _by_revisions(args: argparse.Namespace, repo: pyjj.ReadonlyRepo, settings: p
             if any(i.hex() in targets for i in bookmark.target_ids)]
 
 
-def _create_bookmarks(args: argparse.Namespace, repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings, local: dict[str, pyjj.Bookmark | _Created], remotes: dict[str, pyjj.RemoteBookmark]):
+def _create_bookmarks(args: argparse.Namespace, repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, local: dict[str, pyjj.raw.Bookmark | _Created], remotes: dict[str, pyjj.raw.RemoteBookmark]):
     """The bookmarks `--change` and `--named` create, name to target.
 
     Neither moves a bookmark that already exists: jj refuses rather
     than guessing which of the two the reader meant.
     """
-    created: dict[str, pyjj.CommitId] = {}
+    created: dict[str, pyjj.raw.CommitId] = {}
     for expression in getattr(args, "changes", None) or []:
         for commit in repo.revset(settings, expression):
             name = (_CHANGE_PREFIX
@@ -386,9 +386,9 @@ def _create_bookmarks(args: argparse.Namespace, repo: pyjj.ReadonlyRepo, setting
 
 def _ensure_new(
     name: str,
-    target: pyjj.CommitId,
-    local: dict[str, pyjj.Bookmark | _Created],
-    remotes: dict[str, pyjj.RemoteBookmark],
+    target: pyjj.raw.CommitId,
+    local: dict[str, pyjj.raw.Bookmark | _Created],
+    remotes: dict[str, pyjj.raw.RemoteBookmark],
     reuse: bool,
 ) -> None:
     """`reuse` is whether an existing bookmark already at `target` is
@@ -405,7 +405,7 @@ def _ensure_new(
             f"Tracked remote bookmarks exist for deleted bookmark: {name}")
 
 
-def _parse_named(spec: str, repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings):
+def _parse_named(spec: str, repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings):
     """`--named NAME=REVISION`, split at the first `=`."""
     name, sep, revision = spec.partition("=")
     if not sep or not name or not revision:
@@ -439,7 +439,7 @@ def _unquote(text: str) -> str:
     return text
 
 
-def _has_tracked_remote(repo: pyjj.ReadonlyRepo, name: str) -> bool:
+def _has_tracked_remote(repo: pyjj.raw.ReadonlyRepo, name: str) -> bool:
     """Whether a real remote tracks this bookmark. jj uses it to decide
     that a `-b` the reader typed may create a remote ref.
 
@@ -454,8 +454,8 @@ def _has_tracked_remote(repo: pyjj.ReadonlyRepo, name: str) -> bool:
 def _classify(
     name: str,
     remote: str,
-    local: pyjj.Bookmark | _Created | None,
-    remote_ref: pyjj.RemoteBookmark | None,
+    local: pyjj.raw.Bookmark | _Created | None,
+    remote_ref: pyjj.raw.RemoteBookmark | None,
     allow_new: bool,
     allow_delete: bool,
 ):
@@ -488,7 +488,7 @@ def _classify(
     return (name, before, after)
 
 
-def _target(ref: pyjj.Bookmark | pyjj.RemoteBookmark | _Created | None):
+def _target(ref: pyjj.raw.Bookmark | pyjj.raw.RemoteBookmark | _Created | None):
     """A ref's whole target, comparable: what it points at and, for a
     conflicted one, what it moved away from."""
     if ref is None:
@@ -508,7 +508,7 @@ class _Validator:
     not walk the same commits again.
     """
 
-    def __init__(self, args: argparse.Namespace, repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings, remote: str):
+    def __init__(self, args: argparse.Namespace, repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, remote: str):
         self.repo = repo
         self.settings = settings
         self.allow_empty = getattr(args, "allow_empty", False)
@@ -518,7 +518,7 @@ class _Validator:
         self.known = [i.hex() for b in [*repo.remote_bookmarks(), *repo.remote_tags()]
                       if b.remote == remote for i in b.target_ids]
 
-    def refusal(self, after: pyjj.CommitId | None):
+    def refusal(self, after: pyjj.raw.CommitId | None):
         """Why this update cannot be pushed, or `None`."""
         if after is None:
             return None

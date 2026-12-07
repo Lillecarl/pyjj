@@ -146,7 +146,7 @@ def test_rebase_descendants_leaves_immutable_descendants_alone(repo, settings, w
     tx.rebase_descendants()
     repo = tx.commit("add child")
 
-    pinned = pyjj.UserSettings(load_config=False).with_command_args(
+    pinned = pyjj.raw.UserSettings(load_config=False).with_command_args(
         [("config", f'revset-aliases."immutable()"="{child.id.hex()}"')])
     tx = repo.start_transaction(pinned)
     tx.rewrite_commit(pinned, wc_commit).set_description("parent edited").write()

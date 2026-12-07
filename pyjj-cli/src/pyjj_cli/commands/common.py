@@ -46,9 +46,9 @@ Tokens = list[tuple[str, bytes]]
 #: `{name: [{remote, tracked, synced, ahead, behind}, ...]}`.
 RemoteState = dict[str, list[dict[str, object]]]
 #: A local bookmark or tag.
-LocalRef = pyjj.Bookmark | pyjj.Tag
+LocalRef = pyjj.raw.Bookmark | pyjj.raw.Tag
 #: A remote-tracking bookmark or tag.
-RemoteRef = pyjj.RemoteBookmark | pyjj.RemoteTag
+RemoteRef = pyjj.raw.RemoteBookmark | pyjj.raw.RemoteTag
 
 
 def complete_newline(s: str) -> str:
@@ -164,7 +164,7 @@ def set_config_args(config_args: Iterable[tuple[str, str]]) -> None:
     _CONFIG_ARGS = list(config_args)
 
 
-def apply_config_args(settings: pyjj.UserSettings, workspace: pyjj.Workspace | None = None) -> pyjj.UserSettings:
+def apply_config_args(settings: pyjj.raw.UserSettings, workspace: pyjj.raw.Workspace | None = None) -> pyjj.raw.UserSettings:
     """Settings with this run's `--config`/`--config-file` layers on top.
 
     With a `workspace`, the identity hooks of `pyjj.extensions` run too,
@@ -276,7 +276,7 @@ def _dot_preamble(
     return False, []
 
 
-def remote_state(repo: pyjj.ReadonlyRepo, kind: str = "bookmark") -> RemoteState:
+def remote_state(repo: pyjj.raw.ReadonlyRepo, kind: str = "bookmark") -> RemoteState:
     """Each local bookmark's remotes: `{name: [{remote, ...}, ...]}`.
 
     Whether a bookmark still needs pushing is *not* a revset question.
@@ -343,7 +343,7 @@ def dot_attribute(value: object) -> str:
     return "" if value is None else str(value)
 
 
-def _run_editor(settings: pyjj.UserSettings, content: str) -> str:
+def _run_editor(settings: pyjj.raw.UserSettings, content: str) -> str:
     """Run $EDITOR (or ui.editor) over `content`, then clean it up exactly
     like the real CLI's description_util::edit_description: strip "JJ:"
     comment lines (stopping at "JJ: ignore-rest"), trim blank edges, and
@@ -360,7 +360,7 @@ def _run_editor(settings: pyjj.UserSettings, content: str) -> str:
 
 
 def _run_bulk_editor(
-        settings: pyjj.UserSettings, sections: Sequence[tuple[str, str | None, str]],
+        settings: pyjj.raw.UserSettings, sections: Sequence[tuple[str, str | None, str]],
 ) -> dict[str, str]:
     """One editor session for several commit descriptions, like jj 0.46's
     `edit_multiple_descriptions` (which `jj split` uses for both halves
@@ -438,7 +438,7 @@ def _run_bulk_editor(
     return descriptions
 
 
-def _run_editor_raw(settings: pyjj.UserSettings, content: str,
+def _run_editor_raw(settings: pyjj.raw.UserSettings, content: str,
                     suffix: str = ".jjdescription") -> str:
     """Run $EDITOR over `content` and return the edited text verbatim --
     `_run_editor` without the description cleanup, for callers (like
@@ -544,7 +544,7 @@ def _workspace_path(args: argparse.Namespace) -> str:
     return str(cwd)
 
 
-def _open(settings: pyjj.UserSettings, args: argparse.Namespace):
+def _open(settings: pyjj.raw.UserSettings, args: argparse.Namespace):
     """The repo this command should act on.
 
     Normally that is the head, snapshotted first like every real jj
@@ -552,7 +552,7 @@ def _open(settings: pyjj.UserSettings, args: argparse.Namespace):
     instead, and jj documents that as implying `--ignore-working-copy`:
     a snapshot would write into a view the command is only visiting.
     """
-    ws = pyjj.Workspace.load(settings, _workspace_path(args))
+    ws = pyjj.raw.Workspace.load(settings, _workspace_path(args))
     at_op = getattr(args, "at_operation", None)
     if at_op:
         repo = ws.load_at_head()
@@ -564,7 +564,7 @@ def _open(settings: pyjj.UserSettings, args: argparse.Namespace):
     return ws, repo
 
 
-def report_git_head(stats: pyjj.SnapshotStats) -> None:
+def report_git_head(stats: pyjj.raw.SnapshotStats) -> None:
     if stats.git_head_reset:
         print("Reset the working copy parent to the new Git HEAD.", file=sys.stderr)
 
@@ -628,7 +628,7 @@ def prompt_yes_no(prompt: str, default: bool | None) -> bool:
             print("unrecognized response", file=sys.stderr)
 
 
-def use_color(settings: pyjj.UserSettings | None = None) -> bool:
+def use_color(settings: pyjj.raw.UserSettings | None = None) -> bool:
     """Whether to write escape sequences, by jj's rule.
 
     `--color` wins, then `ui.color`, then `auto`, which means stdout is
@@ -673,7 +673,7 @@ def _operation_args() -> str:
     return " ".join(parts)
 
 
-def _start_transaction(repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings):
+def _start_transaction(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings):
     """Open a transaction with this run's command line recorded on it.
 
     Every write goes through here rather than through
@@ -719,7 +719,7 @@ def read_repo(args: argparse.Namespace):
     yield settings, ws, repo
 
 
-def report_refused(stats: pyjj.SnapshotStats | None) -> None:
+def report_refused(stats: pyjj.raw.SnapshotStats | None) -> None:
     """jj's warning for the files a snapshot would not take.
 
     A refusal is silent otherwise: the file simply does not appear, and
@@ -744,13 +744,13 @@ def settings_for(args: argparse.Namespace):
     misses the repo layer, which is how `config get` came to report a
     key as unset that `jj config get` printed.
     """
-    settings = apply_config_args(pyjj.UserSettings())
+    settings = apply_config_args(pyjj.raw.UserSettings())
     try:
-        ws = pyjj.Workspace.load(settings, _workspace_path(args))
+        ws = pyjj.raw.Workspace.load(settings, _workspace_path(args))
     except Exception:  # noqa: BLE001 -- no repository is the normal case
         return settings
     return apply_config_args(
-        pyjj.UserSettings.for_repo(ws.repo_path, ws.workspace_root), ws
+        pyjj.raw.UserSettings.for_repo(ws.repo_path, ws.workspace_root), ws
     )
 
 
@@ -765,20 +765,20 @@ def _load(args: argparse.Namespace):
     Skipping the second build is what made `immutable_heads()` set with
     `config set --repo` have no effect here.
     """
-    settings = apply_config_args(pyjj.UserSettings())
+    settings = apply_config_args(pyjj.raw.UserSettings())
     try:
-        probe = pyjj.Workspace.load(settings, _workspace_path(args))
+        probe = pyjj.raw.Workspace.load(settings, _workspace_path(args))
     except (pyjj.WorkspaceLoadError, pyjj.RepoLoadError):
         # No workspace to take config from; let `_open` raise the error
         # the caller is written to report.
         return settings, *_open(settings, args)
     settings = apply_config_args(
-        pyjj.UserSettings.for_repo(probe.repo_path, probe.workspace_root), probe
+        pyjj.raw.UserSettings.for_repo(probe.repo_path, probe.workspace_root), probe
     )
     ws, repo = _open(settings, args)
     return settings, ws, repo
 
-def _reload(settings: pyjj.UserSettings, args: argparse.Namespace):
+def _reload(settings: pyjj.raw.UserSettings, args: argparse.Namespace):
     """Re-open the workspace at its current head, reusing `settings`.
 
     Not `_load()`: that builds a fresh `UserSettings`, and jj_lib seeds a
@@ -790,7 +790,7 @@ def _reload(settings: pyjj.UserSettings, args: argparse.Namespace):
     difference between matching `jj` and not."""
     return _open(settings, args)
 
-def _resolve_all(repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings, expressions: Sequence[str]) -> list[pyjj.Commit]:
+def _resolve_all(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, expressions: Sequence[str]) -> list[pyjj.raw.Commit]:
     """Resolve positional REVSETS the way the real CLI does for target
     SETS (describe/abandon/duplicate/...): as ONE union expression, so
     evaluation order -- which drives seeded change-id draws -- matches
@@ -802,25 +802,25 @@ def _resolve_all(repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings, expressio
     union = " | ".join(f"({expr})" for expr in expressions)
     return repo.revset(settings, union)
 
-def _resolve_in_arg_order(repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings, expressions: Iterable[str]) -> list[pyjj.Commit]:
+def _resolve_in_arg_order(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, expressions: Iterable[str]) -> list[pyjj.raw.Commit]:
     """Resolve expressions where the ARGUMENT ORDER is semantic (parents
     of a new commit, rebases' -d destinations): evaluate each positional
     separately and concatenate, like the real CLI's parent-list handling."""
-    commits: list[pyjj.Commit] = []
+    commits: list[pyjj.raw.Commit] = []
     for expr in expressions:
         commits.extend(repo.revset(settings, expr))
     return commits
 
-def _resolve_one(repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings, expression: str) -> pyjj.Commit:
+def _resolve_one(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, expression: str) -> pyjj.raw.Commit:
     matches = repo.revset(settings, expression)
     if len(matches) != 1:
         raise CommandError(f"revset `{expression}` resolved to {len(matches)} revisions")
     return matches[0]
 
-def _wc_commit(repo: pyjj.ReadonlyRepo, ws: pyjj.Workspace):
-    return repo.get_commit(pyjj.CommitId(repo.view()[ws.workspace_name]))
+def _wc_commit(repo: pyjj.raw.ReadonlyRepo, ws: pyjj.raw.Workspace):
+    return repo.get_commit(pyjj.raw.CommitId(repo.view()[ws.workspace_name]))
 
-def _checkout_if_moved(settings: pyjj.UserSettings, ws: pyjj.Workspace, old_wc_hex: str) -> None:
+def _checkout_if_moved(settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace, old_wc_hex: str) -> None:
     """Mirror the real CLI's transaction-finish behavior: when the current
     view's working-copy commit differs from `old_wc_hex`, update the
     on-disk working copy to match."""
@@ -828,11 +828,11 @@ def _checkout_if_moved(settings: pyjj.UserSettings, ws: pyjj.Workspace, old_wc_h
         # jj's `--ignore-working-copy` is both halves: don't snapshot at
         # the start, and don't update the working copy at the end.
         return
-    fresh_ws = pyjj.Workspace.load(settings, ws.workspace_root)
+    fresh_ws = pyjj.raw.Workspace.load(settings, ws.workspace_root)
     fresh_repo = fresh_ws.load_at_head()
     new_wc_hex = fresh_repo.view()[fresh_ws.workspace_name]
     if new_wc_hex != old_wc_hex:
-        fresh_ws.check_out(fresh_repo, fresh_repo.get_commit(pyjj.CommitId(new_wc_hex)))
+        fresh_ws.check_out(fresh_repo, fresh_repo.get_commit(pyjj.raw.CommitId(new_wc_hex)))
 
 class _DeletedRef:
     """A ref whose local target is gone but whose remotes remain.
@@ -843,10 +843,10 @@ class _DeletedRef:
     """
 
     has_conflict: bool = False
-    removed_ids: tuple[pyjj.CommitId, ...] = ()
-    target_ids: tuple[pyjj.CommitId, ...] = ()
-    removed_targets: tuple[pyjj.CommitId | None, ...] = ()
-    added_targets: tuple[pyjj.CommitId | None, ...] = ()
+    removed_ids: tuple[pyjj.raw.CommitId, ...] = ()
+    target_ids: tuple[pyjj.raw.CommitId, ...] = ()
+    removed_targets: tuple[pyjj.raw.CommitId | None, ...] = ()
+    added_targets: tuple[pyjj.raw.CommitId | None, ...] = ()
 
     def __init__(self, name: str) -> None:
         self.name = name
@@ -856,10 +856,10 @@ class _DeletedRef:
 ListedRef = LocalRef | RemoteRef | _DeletedRef
 #: A listing item: its head, then the tracked remote refs under it with the
 #: local ids each is measured against.
-RefItem = tuple[ListedRef, list[tuple[RemoteRef, list[pyjj.CommitId]]]]
+RefItem = tuple[ListedRef, list[tuple[RemoteRef, list[pyjj.raw.CommitId]]]]
 
 
-def _ref_list_items(repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings, args: argparse.Namespace, kind: str = "bookmark") -> list[RefItem]:
+def _ref_list_items(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, args: argparse.Namespace, kind: str = "bookmark") -> list[RefItem]:
     """The items `jj bookmark list` and `jj tag list` print, in jj's order.
 
     This is `collect_items` from jj's `cli/src/commit_ref_list.rs`,
@@ -958,7 +958,7 @@ def _ref_list_items(repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings, args: 
     return items
 
 
-def _ref_list_targets(repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings, args: argparse.Namespace):
+def _ref_list_targets(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, args: argparse.Namespace):
     """The commits `-r` names, as a set of hex ids, or `None`.
 
     `None` says the listing asked for no revisions, which is what tells
@@ -980,7 +980,7 @@ _SORT_KEYS = (
 )
 
 
-def _sort_ref_items(repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings, items: list[RefItem], args: argparse.Namespace, kind: str = "bookmark") -> list[RefItem]:
+def _sort_ref_items(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, items: list[RefItem], args: argparse.Namespace, kind: str = "bookmark") -> list[RefItem]:
     """Sort listing items by `--sort`, or by the setting that defaults it.
 
     jj sorts one key at a time from the least significant, which its
@@ -1005,7 +1005,7 @@ def _sort_ref_items(repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings, items:
     return items
 
 
-def _sort_value(repo: pyjj.ReadonlyRepo, ref: ListedRef, key: str) -> tuple[object, ...]:
+def _sort_value(repo: pyjj.raw.ReadonlyRepo, ref: ListedRef, key: str) -> tuple[object, ...]:
     """One item's value under one sort key.
 
     A ref with no target has no commit to read, and jj sorts it before
@@ -1104,7 +1104,7 @@ def _track_remote(args: argparse.Namespace, kind: str, verb: str) -> int:
                 settings, ws, repo, fast_forward_only=False)
         return 0
 
-def _require_signing_backend(settings: pyjj.UserSettings) -> int | None:
+def _require_signing_backend(settings: pyjj.raw.UserSettings) -> int | None:
     """Refuse when no signing backend is configured.
 
     Signing without a backend would rewrite every commit and attach
@@ -1127,7 +1127,7 @@ def _require_signing_backend(settings: pyjj.UserSettings) -> int | None:
 def _rewrite_signatures(
         args: argparse.Namespace, verb: str,
         behavior: Literal["drop", "force", "keep", "own"], *, signed_only: bool,
-        pre_check: Callable[[pyjj.UserSettings], int | None] | None = None,
+        pre_check: Callable[[pyjj.raw.UserSettings], int | None] | None = None,
 ) -> int:
     """Shared `sign`/`unsign` body.
 
@@ -1167,7 +1167,7 @@ def _wants_edit(args: argparse.Namespace) -> bool:
     the same result."""
     return bool(getattr(args, "edit", False))
 
-def _walk(repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings, start_hexes: Iterable[str], direction: str, steps: int, exclude: Container[str] = ()) -> list[str]:
+def _walk(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, start_hexes: Iterable[str], direction: str, steps: int, exclude: Container[str] = ()) -> list[str]:
     """Walk `steps` graph edges from `start_hexes`, forward or backward.
 
     Returns the hex ids reached, or `[]` when the walk runs out of edges.
@@ -1189,7 +1189,7 @@ def _walk(repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings, start_hexes: Ite
         current = reached
     return current
 
-def _nearest_conflicted(repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings, start_hexes: Iterable[str], direction: str, exclude: Iterable[str] = ()) -> list[str]:
+def _nearest_conflicted(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, start_hexes: Iterable[str], direction: str, exclude: Iterable[str] = ()) -> list[str]:
     """The nearest conflicted commit(s) walking `direction` from `start_hexes`.
 
     `jj next/prev --conflict` jumps to the first conflicted descendant or
@@ -1217,9 +1217,9 @@ def _nearest_conflicted(repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings, st
     return []
 
 def _commit_location(
-        repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings, ontos: Sequence[str],
+        repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, ontos: Sequence[str],
         afters: Sequence[str], befores: Sequence[str],
-) -> tuple[list[pyjj.CommitId], list[pyjj.CommitId]]:
+) -> tuple[list[pyjj.raw.CommitId], list[pyjj.raw.CommitId]]:
     """jj's `compute_commit_location`: the new parents and new children a
     placement flag asks for.
 
@@ -1243,7 +1243,7 @@ def _commit_location(
     # `-B` alone. jj resolves the parents from the commits themselves
     # rather than through a `parents()` revset, to keep their order.
     children = _resolve_in_arg_order(repo, settings, befores)
-    seen: dict[str, pyjj.CommitId] = {}
+    seen: dict[str, pyjj.raw.CommitId] = {}
     for child in children:
         for parent_id in child.parent_ids:
             seen.setdefault(parent_id.hex(), parent_id)
@@ -1251,9 +1251,9 @@ def _commit_location(
 
 
 def _prepare_insertion(
-        tx: pyjj.Transaction, repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings,
+        tx: pyjj.raw.Transaction, repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings,
         ontos: Sequence[str], afters: Sequence[str], befores: Sequence[str],
-) -> tuple[list[pyjj.CommitId], list[pyjj.CommitId]]:
+) -> tuple[list[pyjj.raw.CommitId], list[pyjj.raw.CommitId]]:
     """Locate an insertion point and guard what it moves.
 
     `_commit_location` resolves the parents and children the placement
@@ -1270,8 +1270,8 @@ def _prepare_insertion(
 
 
 def _insert_between(
-        tx: pyjj.Transaction, repo: pyjj.ReadonlyRepo, new_parent_ids: Sequence[pyjj.CommitId],
-        new_child_ids: Sequence[pyjj.CommitId], head_id: pyjj.CommitId,
+        tx: pyjj.raw.Transaction, repo: pyjj.raw.ReadonlyRepo, new_parent_ids: Sequence[pyjj.raw.CommitId],
+        new_child_ids: Sequence[pyjj.raw.CommitId], head_id: pyjj.raw.CommitId,
 ) -> None:
     """Hook the named children onto a commit inserted above them.
 
@@ -1287,7 +1287,7 @@ def _insert_between(
     parent_hexes = {parent.hex() for parent in new_parent_ids}
     for child_id in new_child_ids:
         child = repo.get_commit(child_id)
-        parents: list[pyjj.CommitId] = []
+        parents: list[pyjj.raw.CommitId] = []
         seen: set[str] = set()
         for old_parent in child.parent_ids:
             chosen = head_id if old_parent.hex() in parent_hexes else old_parent
@@ -1299,7 +1299,7 @@ def _insert_between(
         tx.rebase(child, parents)
 
 
-def _check_rewritable(tx: pyjj.Transaction, settings: pyjj.UserSettings, commits: Iterable[pyjj.Commit | pyjj.CommitId]) -> None:
+def _check_rewritable(tx: pyjj.raw.Transaction, settings: pyjj.raw.UserSettings, commits: Iterable[pyjj.raw.Commit | pyjj.raw.CommitId]) -> None:
     """`jj`'s guard against rewriting shared history: refuse when any of
     `commits` falls inside `immutable()`.
 
@@ -1316,12 +1316,12 @@ def _check_rewritable(tx: pyjj.Transaction, settings: pyjj.UserSettings, commits
     """
     if _IGNORE_IMMUTABLE:
         return
-    ids = [cast("pyjj.CommitId", getattr(commit, "id", commit))
+    ids = [cast("pyjj.raw.CommitId", getattr(commit, "id", commit))
            for commit in commits]
     tx.check_rewritable(settings, ids)
 
 
-def _move_to(args: argparse.Namespace, settings: pyjj.UserSettings, ws: pyjj.Workspace, repo: pyjj.ReadonlyRepo, tx: pyjj.Transaction, targets: Sequence[str], edit: bool, name: str) -> int:
+def _move_to(args: argparse.Namespace, settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace, repo: pyjj.raw.ReadonlyRepo, tx: pyjj.raw.Transaction, targets: Sequence[str], edit: bool, name: str) -> int:
     """Land `jj next`/`jj prev` on `targets`: edit the target itself, or
     create a new empty commit on top of it.
 
@@ -1331,7 +1331,7 @@ def _move_to(args: argparse.Namespace, settings: pyjj.UserSettings, ws: pyjj.Wor
         print(f"Error: Ambiguous target for {name}: "
               f"{', '.join(t[:12] for t in targets)}", file=sys.stderr)
         return 1
-    target = repo.get_commit(pyjj.CommitId(targets[0]))
+    target = repo.get_commit(pyjj.raw.CommitId(targets[0]))
     if edit:
         _check_rewritable(tx, settings, [target])
         tx.edit(ws.workspace_name, target)
@@ -1431,7 +1431,7 @@ def _next_prev(args: argparse.Namespace, direction: str, *, walk_dir: str,
         return _move_to(args, settings, ws, repo, tx, targets, edit,
                         direction)
 
-def maybe_add_gitignore(ws: pyjj.Workspace) -> int:
+def maybe_add_gitignore(ws: pyjj.raw.Workspace) -> int:
     """Keep a colocated Git worktree from tracking jj's own files, as
     `cli/src/commands/git/mod.rs::maybe_add_gitignore` does. Returns
     the exit code."""
@@ -1446,7 +1446,7 @@ def maybe_add_gitignore(ws: pyjj.Workspace) -> int:
     return 0
 
 
-def _export_git_refs(tx: pyjj.Transaction, ws: pyjj.Workspace) -> None:
+def _export_git_refs(tx: pyjj.raw.Transaction, ws: pyjj.raw.Workspace) -> None:
     """Write the transaction's bookmarks and tags out to the git repo.
 
     jj does this on every transaction it finishes, but only when the
@@ -1468,7 +1468,7 @@ def _export_git_refs(tx: pyjj.Transaction, ws: pyjj.Workspace) -> None:
     tx.git_export_refs()
 
 
-def _advance_if_immutable(tx: pyjj.Transaction, settings: pyjj.UserSettings, ws: pyjj.Workspace, repo: pyjj.ReadonlyRepo) -> None:
+def _advance_if_immutable(tx: pyjj.raw.Transaction, settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace, repo: pyjj.raw.ReadonlyRepo) -> None:
     """Create a new mutable working-copy commit when `@` turned immutable.
 
     Tagging (or otherwise locking) the commit the workspace sits on
@@ -1485,13 +1485,13 @@ def _advance_if_immutable(tx: pyjj.Transaction, settings: pyjj.UserSettings, ws:
         return
     if not at or at[0] not in immutable:
         return
-    child = tx.new_commit(settings, [pyjj.CommitId(at[0])]).write(repo)
+    child = tx.new_commit(settings, [pyjj.raw.CommitId(at[0])]).write(repo)
     tx.set_wc_commit(ws.workspace_name, child.id)
     print("Warning: The working-copy commit became immutable; a new commit "
           "has been created on top of it.", file=sys.stderr)
 
 
-def _finish(tx: pyjj.Transaction, description: str, settings: pyjj.UserSettings, ws: pyjj.Workspace, base_repo: pyjj.ReadonlyRepo, *,
+def _finish(tx: pyjj.raw.Transaction, description: str, settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace, base_repo: pyjj.raw.ReadonlyRepo, *,
             delete_abandoned_bookmarks: bool = False, restore_descendants: bool = False,
             rebase: bool = True, trial: argparse.Namespace | None = None,
             fast_forward_only: bool = True, refusable: bool | None = None) -> None:
@@ -1581,8 +1581,8 @@ def _run_hooks(point: pyjj.HookPoint,
               file=sys.stderr)
 
 
-def _trial(tx: pyjj.Transaction, settings: pyjj.UserSettings,
-           base_repo: pyjj.ReadonlyRepo, *, dry_run: bool,
+def _trial(tx: pyjj.raw.Transaction, settings: pyjj.raw.UserSettings,
+           base_repo: pyjj.raw.ReadonlyRepo, *, dry_run: bool,
            abort_on_conflict: bool) -> None:
     """Judge the finished rewrite in `tx`; raise `TrialStop` to drop it.
 
@@ -1629,7 +1629,7 @@ def _trial(tx: pyjj.Transaction, settings: pyjj.UserSettings,
         raise TrialStop(0)
 
 
-def _restore_view_command(tx: pyjj.Transaction, description: str, settings: pyjj.UserSettings, ws: pyjj.Workspace, repo: pyjj.ReadonlyRepo) -> None:
+def _restore_view_command(tx: pyjj.raw.Transaction, description: str, settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace, repo: pyjj.raw.ReadonlyRepo) -> None:
     """Shared tail for view-restoring operations (undo/redo/op restore):
     they produce no rewrites to rebase and take their operation description
     verbatim from the binding -- for undo/redo it encodes the target op so
@@ -1639,7 +1639,7 @@ def _restore_view_command(tx: pyjj.Transaction, description: str, settings: pyjj
 
 # -- commands --------------------------------------------------------------
 
-def _changed_files(repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings, from_commit: pyjj.Commit, to_commit: pyjj.Commit) -> dict[str, tuple[bytes | None, bytes | None]]:
+def _changed_files(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, from_commit: pyjj.raw.Commit, to_commit: pyjj.raw.Commit) -> dict[str, tuple[bytes | None, bytes | None]]:
     """{path: (before_bytes_or_absent, after_bytes_or_absent)} for the diff
     between two commits, using the same sentinel-absence convention the
     diff-editor protocol needs."""
@@ -1647,7 +1647,7 @@ def _changed_files(repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings, from_co
     for entry in from_commit.diff(to_commit):
         path = entry.path
 
-        def read(commit: pyjj.Commit, p: str = path) -> bytes | None:
+        def read(commit: pyjj.raw.Commit, p: str = path) -> bytes | None:
             return commit.read_file(p) if commit.file_exists(p) else None
 
         changed[path] = (read(from_commit), read(to_commit))
@@ -1690,7 +1690,7 @@ def _rev(args: argparse.Namespace, attr: str, default: str = "@") -> str:
     value = getattr(args, attr, None)
     return value if value else default
 
-def _run_diff_tool(settings: pyjj.UserSettings, tool: str, before: FileBytes, after: FileBytes) -> FileBytes:
+def _run_diff_tool(settings: pyjj.raw.UserSettings, tool: str, before: FileBytes, after: FileBytes) -> FileBytes:
     """The merge-tools edit protocol: materialize $left/$right temp dirs
     holding exactly the changed paths (left = before, read-only in spirit;
     right = editable), invoke merge-tools.<tool>.edit-args with the
@@ -1751,7 +1751,7 @@ def _merge_marker_len(materialized: bytes) -> int:
             longest = max(longest, len(line) - len(line.lstrip(b"<")))
     return longest
 
-def _run_merge_tool(settings: pyjj.UserSettings, tool: str, sides: Mapping[str, bytes | bool], path: str,
+def _run_merge_tool(settings: pyjj.raw.UserSettings, tool: str, sides: Mapping[str, bytes | bool], path: str,
                     edits_markers: bool, materialized: bytes) -> bytes:
     """The 3-way merge-tool protocol for one conflicted file: materialize
     $base/$left/$right (read-only) plus $output into a temp dir named like
@@ -1862,7 +1862,7 @@ def _jj_config_get(key: str, cwd: str | None = None) -> str | None:
         value = value[:-1]
     return value or None
 
-def _pyjj_template(settings: pyjj.UserSettings, name: str, cwd: str | None = None) -> str | None:
+def _pyjj_template(settings: pyjj.raw.UserSettings, name: str, cwd: str | None = None) -> str | None:
     """Look up `pyjj.templates.<name>`: user config first, then repo config."""
     key = f"pyjj.templates.{name}"
     try:
@@ -1874,7 +1874,7 @@ def _pyjj_template(settings: pyjj.UserSettings, name: str, cwd: str | None = Non
     return _jj_config_get(key, cwd)
 
 
-def _tracking_distance_spans(repo: pyjj.ReadonlyRepo, remote_ids: Sequence[pyjj.CommitId], local_ids: Sequence[pyjj.CommitId]) -> list[Span]:
+def _tracking_distance_spans(repo: pyjj.raw.ReadonlyRepo, remote_ids: Sequence[pyjj.raw.CommitId], local_ids: Sequence[pyjj.raw.CommitId]) -> list[Span]:
     """How far a tracked remote sits from its local ref, in the pieces
     jj labels it in.
 
@@ -1897,7 +1897,7 @@ def _tracking_distance_spans(repo: pyjj.ReadonlyRepo, remote_ids: Sequence[pyjj.
     return out
 
 
-def _tracking_counts(repo: pyjj.ReadonlyRepo, remote_ids: Sequence[pyjj.CommitId], local_ids: Sequence[pyjj.CommitId]) -> list[tuple[str, int, bool]]:
+def _tracking_counts(repo: pyjj.raw.ReadonlyRepo, remote_ids: Sequence[pyjj.raw.CommitId], local_ids: Sequence[pyjj.raw.CommitId]) -> list[tuple[str, int, bool]]:
     """How far a tracked remote ref sits from the local ref, jj's way.
 
     Ahead counts the commits the remote ref reaches and the local one
@@ -1923,13 +1923,13 @@ def _tracking_counts(repo: pyjj.ReadonlyRepo, remote_ids: Sequence[pyjj.CommitId
     return out
 
 
-def _formatter(settings: pyjj.UserSettings | None = None) -> Formatter:
+def _formatter(settings: pyjj.raw.UserSettings | None = None) -> Formatter:
     """This command's stdout, with jj's label stack over it."""
     return Formatter(sys.stdout, use_color(settings))
 
 
-def _print_ref(repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings, ref: ListedRef, template: Template | None = None,
-               tracked: Sequence[tuple[RemoteRef, Sequence[pyjj.CommitId]]] = (), *,
+def _print_ref(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, ref: ListedRef, template: Template | None = None,
+               tracked: Sequence[tuple[RemoteRef, Sequence[pyjj.raw.CommitId]]] = (), *,
                kind: str = "bookmark", fmt: Formatter | None = None) -> None:
     """One listing item: a ref, then the remote refs that follow it.
 
@@ -1964,7 +1964,7 @@ def _print_ref(repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings, ref: Listed
     # pointing at `@` is common enough that leaving it out shows.
     wc_ids = set(repo.view().values())
 
-    def summary(commit_id: pyjj.CommitId, under: str) -> None:
+    def summary(commit_id: pyjj.raw.CommitId, under: str) -> None:
         commit = repo.get_commit(commit_id)
         labels = under.split()
         if commit_id.hex() in wc_ids:
@@ -1972,7 +1972,7 @@ def _print_ref(repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings, ref: Listed
         with fmt.labeled(*labels):
             spans(_commit_summary_spans(repo, settings, commit, []))
 
-    def line(commit_id: pyjj.CommitId, head: Callable[[], None] | None = None, prefix: str = "",
+    def line(commit_id: pyjj.raw.CommitId, head: Callable[[], None] | None = None, prefix: str = "",
              under: str = "normal_target") -> None:
         if template is not None:
             commit = repo.get_commit(commit_id)
@@ -2050,7 +2050,7 @@ def _write_lines(
         fmt.write("\n")
 
 
-def _conflict_spans(commit: pyjj.Commit, to_ui_path: UiPath) -> list[SpanLine]:
+def _conflict_spans(commit: pyjj.raw.Commit, to_ui_path: UiPath) -> list[SpanLine]:
     """The paths jj lists under its unresolved-conflicts warning.
 
     Each reads `<path> <n>-sided conflict`, and names anything in the
@@ -2096,13 +2096,13 @@ def _conflict_spans(commit: pyjj.Commit, to_ui_path: UiPath) -> list[SpanLine]:
     return lines
 
 
-def _conflict_lines(commit: pyjj.Commit, to_ui_path: UiPath) -> list[str]:
+def _conflict_lines(commit: pyjj.raw.Commit, to_ui_path: UiPath) -> list[str]:
     """`_conflict_spans` as plain text."""
     return ["".join(text for text, _labels in line)
             for line in _conflict_spans(commit, to_ui_path)]
 
 
-def _commit_context(repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings, commit: pyjj.Commit, bookmarks: Sequence[str] | None = None) -> dict[str, object]:
+def _commit_context(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, commit: pyjj.raw.Commit, bookmarks: Sequence[str] | None = None) -> dict[str, object]:
     """The variables a listing's Jinja template can use for one commit.
 
     Every listing offers the same names, so a template written for one
@@ -2163,7 +2163,7 @@ def _compile_template(template_str: str) -> Template:
     return env.from_string(template_str)
 
 
-def _resolve_template(settings: pyjj.UserSettings, ws: pyjj.Workspace, args: argparse.Namespace, name: str, builtins: Mapping[str, str] | None = None) -> Template | None:
+def _resolve_template(settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace, args: argparse.Namespace, name: str, builtins: Mapping[str, str] | None = None) -> Template | None:
     """The template a listing should render, or `None` for its default.
 
     jj drives each listing from a named entry under `[templates]`, and
@@ -2193,7 +2193,7 @@ def _resolve_template(settings: pyjj.UserSettings, ws: pyjj.Workspace, args: arg
     return _compile_template(template_str)
 
 
-def _resolve_operation(repo: pyjj.ReadonlyRepo, name: str | None) -> pyjj.Operation:
+def _resolve_operation(repo: pyjj.raw.ReadonlyRepo, name: str | None) -> pyjj.raw.Operation:
     """Resolve an operation the way `jj` names them on the command line.
 
     `@` means the operation the repo is loaded at, and `None` means `@`
@@ -2272,7 +2272,7 @@ def _restore_what(
     return translated
 
 
-def _resolve_operation_prefix(repo: pyjj.ReadonlyRepo, symbol: str, load_error: pyjj.JjError) -> pyjj.Operation:
+def _resolve_operation_prefix(repo: pyjj.raw.ReadonlyRepo, symbol: str, load_error: pyjj.JjError) -> pyjj.raw.Operation:
     """The one reachable operation whose id starts with `symbol`.
 
     Called with the error a direct `load_operation(symbol)` raised, so
@@ -2362,7 +2362,7 @@ def _summary_lines(entries: Iterable[_PathEntry], to_ui_path: UiPath | None = No
             for line in _summary_spans(entries, to_ui_path)]
 
 
-def _print_summary(entries: Iterable[_PathEntry], to_ui_path: UiPath | None = None, settings: pyjj.UserSettings | None = None) -> None:
+def _print_summary(entries: Iterable[_PathEntry], to_ui_path: UiPath | None = None, settings: pyjj.raw.UserSettings | None = None) -> None:
     """The summary listing, coloured the way jj colours it."""
     lines = _summary_spans(entries, to_ui_path)
     if lines:
@@ -2382,7 +2382,7 @@ def _types_spans(entries: Iterable[_PathEntry], to_ui_path: UiPath | None = None
               "modified")] for e in entries]
 
 
-def _print_types(entries: Iterable[_PathEntry], to_ui_path: UiPath | None = None, settings: pyjj.UserSettings | None = None) -> None:
+def _print_types(entries: Iterable[_PathEntry], to_ui_path: UiPath | None = None, settings: pyjj.raw.UserSettings | None = None) -> None:
     """The types listing, coloured the way jj colours it."""
     lines = _types_spans(entries, to_ui_path)
     if lines:
@@ -2407,7 +2407,7 @@ def _relative_path(from_dir: Path, to: Path) -> str:
     return str(to)
 
 
-def _ui_path_formatter(ws: pyjj.Workspace) -> UiPath:
+def _ui_path_formatter(ws: pyjj.raw.Workspace) -> UiPath:
     """How this invocation spells a repo-relative path back to the user.
 
     jj prints paths relative to the current directory, not to the
@@ -2421,7 +2421,7 @@ def _ui_path_formatter(ws: pyjj.Workspace) -> UiPath:
     return lambda path: _relative_path(cwd, root / path)
 
 
-def _cli_paths(ws: pyjj.Workspace, paths: Iterable[str] | None) -> list[str]:
+def _cli_paths(ws: pyjj.raw.Workspace, paths: Iterable[str] | None) -> list[str]:
     """Path arguments as jj reads them: relative to the current
     directory, or absolute, never relative to the workspace root.
 
@@ -2431,11 +2431,11 @@ def _cli_paths(ws: pyjj.Workspace, paths: Iterable[str] | None) -> list[str]:
     """
     if not paths:
         return []
-    return pyjj.parse_file_paths(ws.workspace_root, os.getcwd(), list(paths))
+    return pyjj.raw.parse_file_paths(ws.workspace_root, os.getcwd(), list(paths))
 
 
-def _warn_unmatched_paths(ws: pyjj.Workspace, paths: Iterable[str],
-                          commits: Iterable[pyjj.Commit]) -> None:
+def _warn_unmatched_paths(ws: pyjj.raw.Workspace, paths: Iterable[str],
+                          commits: Iterable[pyjj.raw.Commit]) -> None:
     """jj's `print_unmatched_explicit_paths`: name each repo path absent
     from every one of `commits`' trees. A directory counts as present.
 
@@ -2451,12 +2451,12 @@ def _warn_unmatched_paths(ws: pyjj.Workspace, paths: Iterable[str],
               + ", ".join(ui_path(path) for path in missing), file=sys.stderr)
 
 
-def _parent_commits(repo: pyjj.ReadonlyRepo, commit: pyjj.Commit) -> list[pyjj.Commit]:
+def _parent_commits(repo: pyjj.raw.ReadonlyRepo, commit: pyjj.raw.Commit) -> list[pyjj.raw.Commit]:
     """`commit`'s parents, standing in for jj's merged `parent_tree`."""
     return [repo.get_commit(parent) for parent in commit.parent_ids]
 
 
-def _bookmarks_by_commit(repo: pyjj.ReadonlyRepo, remotes: bool = False) -> dict[str, list[str]]:
+def _bookmarks_by_commit(repo: pyjj.raw.ReadonlyRepo, remotes: bool = False) -> dict[str, list[str]]:
     """Bookmark names per commit, keyed by hex commit id.
 
     `remotes` adds the remote-tracking bookmarks as `name@remote`, which
@@ -2495,7 +2495,7 @@ def _short_id_spans(hex_str: str, shortest_len: int, kind: str) -> list[Span]:
     return spans
 
 
-def _is_empty(repo: pyjj.ReadonlyRepo, commit: pyjj.Commit) -> bool:
+def _is_empty(repo: pyjj.raw.ReadonlyRepo, commit: pyjj.raw.Commit) -> bool:
     """Whether a commit changes nothing, the way jj's `empty()` decides.
 
     `Commit.is_empty()` answers `False` for a parentless commit, since
@@ -2578,7 +2578,7 @@ def _duration(start_millis: int, end_millis: int) -> str:
                      "less than a microsecond")
 
 
-def _format_timestamp(timestamp: pyjj.Timestamp, century: bool = True) -> str:
+def _format_timestamp(timestamp: pyjj.raw.Timestamp, century: bool = True) -> str:
     """jj's `format_timestamp`: the local time, to the second.
 
     `century=False` is the shorter spelling pyjj-cli's listings use --
@@ -2595,7 +2595,7 @@ def _format_timestamp(timestamp: pyjj.Timestamp, century: bool = True) -> str:
     return local.strftime("%y-%m-%d %H:%M")
 
 
-def _detailed_signature(signature: pyjj.Signature) -> str:
+def _detailed_signature(signature: pyjj.raw.Signature) -> str:
     """jj's `format_detailed_signature`: name, angle-bracketed email and
     the timestamp in parentheses, with a placeholder for either half
     that is missing."""
@@ -2604,7 +2604,7 @@ def _detailed_signature(signature: pyjj.Signature) -> str:
     return f"{name} <{email}> ({_format_timestamp(signature.timestamp)})"
 
 
-def _signature_spans(signature: pyjj.Signature, kind: str) -> list[Span]:
+def _signature_spans(signature: pyjj.raw.Signature, kind: str) -> list[Span]:
     """jj's `format_detailed_signature`, in labelled pieces.
 
     The name, the email in angle brackets and the timestamp in
@@ -2643,7 +2643,7 @@ def _indent(text: str, prefix: str = "    ") -> str:
     return "\n".join(prefix + line if line else line for line in text.split("\n"))
 
 
-def _immutable_ids(repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings, commits: Iterable[pyjj.Commit]) -> set[str]:
+def _immutable_ids(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, commits: Iterable[pyjj.raw.Commit]) -> set[str]:
     """Which of `commits` jj refuses to rewrite.
 
     jj asks this once per row, to decide whether the row reads
@@ -2666,7 +2666,7 @@ def _immutable_ids(repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings, commits
         return set()
 
 
-def _commit_kind(repo: pyjj.ReadonlyRepo, commit: pyjj.Commit, wc_ids: Container[str] = (), immutable_ids: Container[str] = ()) -> str:
+def _commit_kind(repo: pyjj.raw.ReadonlyRepo, commit: pyjj.raw.Commit, wc_ids: Container[str] = (), immutable_ids: Container[str] = ()) -> str:
     """jj's outer label on a log row: what kind of commit this is.
 
     `builtin_log_compact` wraps a whole row in these, and the palette
@@ -2696,7 +2696,7 @@ def _commit_glyph(kind: str) -> str:
     return "○"
 
 
-def _commit_header_spans(repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings, commit: pyjj.Commit, *, kw: str = "",
+def _commit_header_spans(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, commit: pyjj.raw.Commit, *, kw: str = "",
                          bookmarks: Iterable[str] = (), tags: Iterable[str] = (),
                          working_copies: Iterable[str] = (),
                          author: str | None = None, timestamp: str | None = None) -> LooseSpans:
@@ -2772,7 +2772,7 @@ def _commit_header_spans(repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings, c
     ])
 
 
-def _commit_root_spans(repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings, commit: pyjj.Commit, *, kw: str = "") -> LooseSpans:
+def _commit_root_spans(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, commit: pyjj.raw.Commit, *, kw: str = "") -> LooseSpans:
     """jj's `format_root_commit`: the row the root commit gets.
 
     It has no author and no timestamp worth printing -- the epoch reads
@@ -2796,7 +2796,7 @@ def _commit_root_spans(repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings, com
     ])
 
 
-def _commit_body_spans(repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings, commit: pyjj.Commit, *, kw: str = "") -> LooseSpans:
+def _commit_body_spans(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, commit: pyjj.raw.Commit, *, kw: str = "") -> LooseSpans:
     """jj's second line of `builtin_log_compact`: empty, then the text."""
     empty = _is_empty(repo, commit)
     parts = [[("(empty)", "empty")]] if empty else []
@@ -2812,7 +2812,7 @@ def _commit_body_spans(repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings, com
     return separate(parts)
 
 
-def _commit_summary_spans(repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings, commit: pyjj.Commit, bookmarks: Sequence[str] | None = None) -> list[Span]:
+def _commit_summary_spans(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, commit: pyjj.raw.Commit, bookmarks: Sequence[str] | None = None) -> list[Span]:
     """One commit as jj's `commit_summary` template renders it, in the
     labelled pieces jj colours it in.
 
@@ -2896,7 +2896,7 @@ def _commit_summary_spans(repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings, 
     return spans
 
 
-def _commit_summary(repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings, commit: pyjj.Commit, bookmarks: Sequence[str] | None = None) -> str:
+def _commit_summary(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, commit: pyjj.raw.Commit, bookmarks: Sequence[str] | None = None) -> str:
     """`_commit_summary_spans` as plain text."""
     return "".join(
         text for text, _ in
@@ -2904,7 +2904,7 @@ def _commit_summary(repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings, commit
     )
 
 
-def _git_diff_lines(files: Iterable[pyjj.GitDiffFile], context: int = 3, compare: CompareMode = "exact") -> list[SpanLine]:
+def _git_diff_lines(files: Iterable[pyjj.raw.GitDiffFile], context: int = 3, compare: CompareMode = "exact") -> list[SpanLine]:
     """`jj diff --git`'s output for a list of `Commit.git_diff()` files.
 
     The layout follows jj's `show_git_diff`. Two details differ from what
@@ -2956,7 +2956,7 @@ def _git_diff_lines(files: Iterable[pyjj.GitDiffFile], context: int = 3, compare
     return lines
 
 
-def _git_diff_bytes(files: Iterable[pyjj.GitDiffFile], context: int = 3, coloured: bool = False,
+def _git_diff_bytes(files: Iterable[pyjj.raw.GitDiffFile], context: int = 3, coloured: bool = False,
                     compare: CompareMode = "exact") -> bytes:
     """`_git_diff_lines` as bytes, ready to write to stdout."""
     return _render_diff(_git_diff_lines(files, context, compare), coloured)
@@ -2980,7 +2980,7 @@ def _unified_hunk_lines(before: bytes, after: bytes, context: int = 3,
     underline is written all the same.
     """
     lines: list[SpanLine] = []
-    for hunk in pyjj.unified_hunks(before, after, context, compare=compare,
+    for hunk in pyjj.raw.unified_hunks(before, after, context, compare=compare,
                                    path=path):
         header = (f"@@ -{hunk.left_start},{hunk.left_len} "
                   f"+{hunk.right_start},{hunk.right_len} @@")
@@ -3026,7 +3026,7 @@ def _render_diff(lines: Sequence[Row], coloured: bool, base: str = "diff git") -
     return rendered.encode("utf-8", "surrogateescape") + b"\n"
 
 
-def _tags_by_commit(repo: pyjj.ReadonlyRepo) -> dict[str, list[str]]:
+def _tags_by_commit(repo: pyjj.raw.ReadonlyRepo) -> dict[str, list[str]]:
     """Tag names per commit, keyed by hex commit id."""
     by_commit: dict[str, list[str]] = {}
     for tag in repo.tags():
@@ -3042,7 +3042,7 @@ _FILE_TYPES = {
     "040000": "Git submodule",
 }
 
-def _color_words_header(f: pyjj.GitDiffFile, to_ui_path: UiPath) -> str:
+def _color_words_header(f: pyjj.raw.GitDiffFile, to_ui_path: UiPath) -> str:
     """The line jj writes above a file's color-words diff.
 
     jj names the file by what it is on each side, so a mode change reads
@@ -3282,7 +3282,7 @@ def _changed_rows(rows: list[SpanLine] | list[Row], before: bytes, after: bytes,
     rendering always splits it into a removed row and an added row. That
     is why the coloured and the plain output are not the same shape.
     """
-    hunks = pyjj.content_hunks(before, after, by="word")
+    hunks = pyjj.raw.content_hunks(before, after, by="word")
     if coloured and _can_inline(hunks):
         grouped, left, right = _diff_line_rows(hunks, numbers[0], numbers[1])
         for row_left, row_right, parts in grouped:
@@ -3357,9 +3357,9 @@ def _context_rows(rows: list[Row], pending: tuple[bytes, bytes] | None, numbers:
         hidden = right_lines[:len(right_lines) - len(shown)]
         symbol = None
         if path is not None and not (
-                shown and pyjj.source_symbol_from_line(shown[0], path) is not None):
+                shown and pyjj.raw.source_symbol_from_line(shown[0], path) is not None):
             symbol = next((line for line in reversed(hidden)
-                           if pyjj.source_symbol_from_line(line, path) is not None), None)
+                           if pyjj.raw.source_symbol_from_line(line, path) is not None), None)
         if symbol is None:
             rows.append([("    ...", "")])
         else:
@@ -3389,7 +3389,7 @@ def _color_words_rows(before: bytes, after: bytes, context: int = 3,
     numbers = [1, 1]
     pending: tuple[bytes, bytes] | None = None
     emitted = False
-    for kind, lhs, rhs in pyjj.content_hunks(before, after, by="line", compare=compare):
+    for kind, lhs, rhs in pyjj.raw.content_hunks(before, after, by="line", compare=compare):
         if kind == "matching":
             pending = (lhs, rhs)
             continue
@@ -3404,7 +3404,7 @@ def _color_words_rows(before: bytes, after: bytes, context: int = 3,
     return rows
 
 
-def _color_words_lines(files: Iterable[pyjj.GitDiffFile], to_ui_path: UiPath, context: int = 3,
+def _color_words_lines(files: Iterable[pyjj.raw.GitDiffFile], to_ui_path: UiPath, context: int = 3,
                        coloured: bool = False, compare: CompareMode = "exact") -> list[Row]:
     """`jj diff`'s default output for a list of `Commit.git_diff()` files.
 
@@ -3434,7 +3434,7 @@ def _color_words_lines(files: Iterable[pyjj.GitDiffFile], to_ui_path: UiPath, co
     return rows
 
 
-def _color_words_bytes(files: Iterable[pyjj.GitDiffFile], to_ui_path: UiPath, context: int = 3,
+def _color_words_bytes(files: Iterable[pyjj.raw.GitDiffFile], to_ui_path: UiPath, context: int = 3,
                        coloured: bool = False, compare: CompareMode = "exact") -> bytes:
     """`_color_words_lines` as bytes, ready to write to stdout."""
     return _render_diff(
@@ -3442,7 +3442,7 @@ def _color_words_bytes(files: Iterable[pyjj.GitDiffFile], to_ui_path: UiPath, co
         coloured, "diff color_words")
 
 
-def _print_color_words_diff(from_commit: pyjj.Commit, to_commit: pyjj.Commit, settings: pyjj.UserSettings, ws: pyjj.Workspace,
+def _print_color_words_diff(from_commit: pyjj.raw.Commit, to_commit: pyjj.raw.Commit, settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace,
                             paths: Sequence[str] | None = None,
                             context: int = 3, compare: CompareMode = "exact") -> None:
     """Writes `jj diff`'s default output to stdout."""
@@ -3458,7 +3458,7 @@ def _print_color_words_diff(from_commit: pyjj.Commit, to_commit: pyjj.Commit, se
 _DIFF_SIGILS = {"context": " ", "removed": "-", "added": "+"}
 
 
-def _print_git_diff(from_commit: pyjj.Commit, to_commit: pyjj.Commit, settings: pyjj.UserSettings,
+def _print_git_diff(from_commit: pyjj.raw.Commit, to_commit: pyjj.raw.Commit, settings: pyjj.raw.UserSettings,
                     paths: Sequence[str] | None = None, context: int = 3,
                     compare: CompareMode = "exact") -> None:
     """Writes `jj diff --git`'s output to stdout."""
@@ -3521,13 +3521,13 @@ def _diff_stats_lines(stats: Sequence[_StatEntry],
     return lines
 
 
-def _print_diff_stats(stats: Sequence[_StatEntry], settings: pyjj.UserSettings | None = None) -> None:
+def _print_diff_stats(stats: Sequence[_StatEntry], settings: pyjj.raw.UserSettings | None = None) -> None:
     """The histogram, coloured the way jj colours it."""
     print(render_block(_diff_stats_lines(stats), "diff stat",
                        use_color(settings)))
 
 
-def _diff_base(repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings, commit: pyjj.Commit) -> pyjj.Commit:
+def _diff_base(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, commit: pyjj.raw.Commit) -> pyjj.raw.Commit:
     """What a one-revision diff compares against: the first parent, or
     the root commit when there is none.
 
@@ -3596,7 +3596,7 @@ class _FileStat:
             return "C"
         return {"120000": "L", "040000": "G"}.get(mode, "F")
 
-    def __init__(self, f: pyjj.GitDiffFile, compare: CompareMode = "exact") -> None:
+    def __init__(self, f: pyjj.raw.GitDiffFile, compare: CompareMode = "exact") -> None:
         self.path = f.path
         self.status = (
             "added" if f.before_mode is None
@@ -3611,7 +3611,7 @@ class _FileStat:
             self.added = self.removed = None
             return
         self.added = self.removed = 0
-        for hunk in pyjj.unified_hunks(f.before_content, f.after_content, 0,
+        for hunk in pyjj.raw.unified_hunks(f.before_content, f.after_content, 0,
                                        compare=compare):
             for kind, _ in hunk.lines:
                 if kind == "added":
@@ -3723,7 +3723,7 @@ def _compare_mode(args: argparse.Namespace) -> CompareMode:
     return "exact"
 
 
-def _diff_tool_bytes(settings: pyjj.UserSettings, tool: str, files: Iterable[pyjj.GitDiffFile]) -> bytes:
+def _diff_tool_bytes(settings: pyjj.raw.UserSettings, tool: str, files: Iterable[pyjj.raw.GitDiffFile]) -> bytes:
     """What an external program prints for a diff.
 
     jj writes the two sides of every changed path into a `left` and a
@@ -3769,7 +3769,7 @@ def _diff_tool_bytes(settings: pyjj.UserSettings, tool: str, files: Iterable[pyj
         return done.stdout
 
 
-def _diff_files_bytes(args: argparse.Namespace, ws: pyjj.Workspace, files: Sequence[pyjj.GitDiffFile], settings: pyjj.UserSettings,
+def _diff_files_bytes(args: argparse.Namespace, ws: pyjj.raw.Workspace, files: Sequence[pyjj.raw.GitDiffFile], settings: pyjj.raw.UserSettings,
                       formats: tuple[str | None, str | None] | None = None) -> bytes:
     """The same format choice as `_diff_bytes`, from file content alone.
 
@@ -3814,14 +3814,14 @@ def _diff_files_bytes(args: argparse.Namespace, ws: pyjj.Workspace, files: Seque
                                     compare)
 
 
-def _print_diff_files(args: argparse.Namespace, ws: pyjj.Workspace, files: Sequence[pyjj.GitDiffFile], settings: pyjj.UserSettings) -> None:
+def _print_diff_files(args: argparse.Namespace, ws: pyjj.raw.Workspace, files: Sequence[pyjj.raw.GitDiffFile], settings: pyjj.raw.UserSettings) -> None:
     """`_diff_files_bytes`, written to stdout."""
     sys.stdout.flush()
     sys.stdout.buffer.write(_diff_files_bytes(args, ws, files, settings))
     sys.stdout.buffer.flush()
 
 
-def _diff_bytes(args: argparse.Namespace, ws: pyjj.Workspace, settings: pyjj.UserSettings, base: pyjj.Commit, target: pyjj.Commit,
+def _diff_bytes(args: argparse.Namespace, ws: pyjj.raw.Workspace, settings: pyjj.raw.UserSettings, base: pyjj.raw.Commit, target: pyjj.raw.Commit,
                 paths: Sequence[str] | None, formats: tuple[str | None, str | None] | None = None) -> bytes:
     """One place that decides which format a diff prints.
 
@@ -3878,7 +3878,7 @@ def _diff_bytes(args: argparse.Namespace, ws: pyjj.Workspace, settings: pyjj.Use
                                     compare)
 
 
-def _print_diff(args: argparse.Namespace, ws: pyjj.Workspace, settings: pyjj.UserSettings, base: pyjj.Commit, target: pyjj.Commit, paths: Sequence[str] | None) -> None:
+def _print_diff(args: argparse.Namespace, ws: pyjj.raw.Workspace, settings: pyjj.raw.UserSettings, base: pyjj.raw.Commit, target: pyjj.raw.Commit, paths: Sequence[str] | None) -> None:
     """`_diff_bytes`, written to stdout."""
     sys.stdout.flush()
     sys.stdout.buffer.write(_diff_bytes(args, ws, settings, base, target,

@@ -26,7 +26,7 @@ def quote_symbol(name: str) -> str:
 
 
 def write_repo_presets(
-    ws: pyjj.Workspace,
+    ws: pyjj.raw.Workspace,
     remote: str,
     *,
     trunk: str | None = None,

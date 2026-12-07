@@ -36,7 +36,7 @@ _T = TypeVar("_T")
 
 def _no_snapshot(args: argparse.Namespace):
     settings = settings_for(args)
-    return settings, pyjj.Workspace.load(settings, _workspace_path(args))
+    return settings, pyjj.raw.Workspace.load(settings, _workspace_path(args))
 
 
 def _usage(message: str) -> int:
@@ -100,7 +100,7 @@ def debug_init_simple(args: argparse.Namespace) -> int:
         print("Error: Failed to create workspace", file=sys.stderr)
         print(f"Caused by: {e.strerror}", file=sys.stderr)
         return 1
-    pyjj_bindings.debug_init_simple(common.apply_config_args(pyjj.UserSettings()),
+    pyjj_bindings.debug_init_simple(common.apply_config_args(pyjj.raw.UserSettings()),
                                     str(destination))
     print(f'Initialized repo in "{os.path.relpath(destination)}"', file=sys.stderr)
     return 0

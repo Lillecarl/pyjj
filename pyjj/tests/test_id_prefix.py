@@ -109,7 +109,7 @@ def _settings_with(tmp_path, monkeypatch, body):
     config_file = tmp_path / "config.toml"
     config_file.write_text(body)
     monkeypatch.setenv("JJ_CONFIG", str(config_file))
-    return pyjj.UserSettings()
+    return pyjj.raw.UserSettings()
 
 
 def test_short_prefixes_narrows_the_disambiguation_set(

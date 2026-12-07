@@ -2,7 +2,7 @@
 
 Mirrors `cli/src/commands/run.rs`. Each revision is checked out into a
 scratch slot under `.jj/run/default/`, the command runs there, and the
-resulting tree is written back onto the revision. `pyjj.RunPool` owns the
+resulting tree is written back onto the revision. `pyjj.raw.RunPool` owns the
 slots; this module owns the subprocess and the reporting.
 
 Jobs run one at a time. `--jobs`/`run.jobs` still sizes the pool, because
@@ -39,7 +39,7 @@ if TYPE_CHECKING:
 _DEFAULT_REVSET = "reachable(@, mutable())"
 
 
-def _resolve_jobs(settings: pyjj.UserSettings, jobs: int | None) -> int:
+def _resolve_jobs(settings: pyjj.raw.UserSettings, jobs: int | None) -> int:
     """Precedence: `--jobs`, the `run.jobs` config key, 1."""
     if jobs is not None:
         if jobs < 1:
@@ -73,7 +73,7 @@ def _subdir(workspace_root: str, use_root: bool) -> str | None:
         return ""
 
 
-def _sparsity(ws: pyjj.Workspace, args: argparse.Namespace) -> list[str] | None:
+def _sparsity(ws: pyjj.raw.Workspace, args: argparse.Namespace) -> list[str] | None:
     """What each slot checks out, for `--sparse-patterns`.
 
     `full` (the binding default, `None`) materializes the whole tree;
@@ -144,10 +144,10 @@ def run(args: argparse.Namespace) -> int:
         spec = " ".join(argv)
 
         subdir = _subdir(ws.workspace_root, args.root)
-        pool = pyjj.RunPool(ws.repo_path, jobs, clean=args.clean,
+        pool = pyjj.raw.RunPool(ws.repo_path, jobs, clean=args.clean,
                             sparsity=_sparsity(ws, args))
 
-        new_trees: dict[str, pyjj.TreeId] = {}
+        new_trees: dict[str, pyjj.raw.TreeId] = {}
         for commit in commits:
             slot = pool.acquire(commit)
             try:

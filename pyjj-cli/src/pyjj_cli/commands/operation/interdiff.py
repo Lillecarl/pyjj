@@ -26,12 +26,12 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True, slots=True)
 class _Side:
-    commits: list[pyjj.Commit]
-    roots: list[pyjj.Commit]
-    heads: list[pyjj.Commit]
+    commits: list[pyjj.raw.Commit]
+    roots: list[pyjj.raw.Commit]
+    heads: list[pyjj.raw.Commit]
 
 
-def _resolve_side(repo: pyjj.ReadonlyRepo, settings: pyjj.UserSettings,
+def _resolve_side(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings,
                   revsets: Sequence[str] | None) -> _Side:
     """`resolve_revset` in jj's `interdiff.rs`: the union, refused when
     it has gaps or is empty, plus its roots and heads."""

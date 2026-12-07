@@ -3,7 +3,7 @@ piece jjui gets for free from `jj log`'s own ASCII art.
 
 Moved here from pyjjui so both pyjjui and pyjj-cli can reuse it
 without depending on each other. Pure Python, no Textual, no
-argcomplete — only `pyjj.GraphNode`/`pyjj.CommitId`.
+argcomplete — only `pyjj.raw.GraphNode`/`pyjj.raw.CommitId`.
 
 pyjj keeps this layout by choice, beside jj's renderdag in `GraphRenderer`.
 

@@ -37,7 +37,7 @@ def test_abandoning_middle_commit_rebases_descendants_onto_its_parents(commit_ch
     tx.rebase_descendants()
     repo = tx.commit("abandon c1")
 
-    new_wc = repo.get_commit(pyjj.CommitId(repo.view()["default"]))
+    new_wc = repo.get_commit(pyjj.raw.CommitId(repo.view()["default"]))
     assert new_wc.parent_ids == [root_wc.id]
 
 
@@ -49,7 +49,7 @@ def test_abandoning_the_wc_commit_gives_a_fresh_child_of_its_parent(commit_chain
     tx.rebase_descendants()
     repo = tx.commit("abandon c2 (the wc commit)")
 
-    new_wc = repo.get_commit(pyjj.CommitId(repo.view()["default"]))
+    new_wc = repo.get_commit(pyjj.raw.CommitId(repo.view()["default"]))
     assert new_wc.id != c2.id
     assert new_wc.parent_ids == [c1.id]
     assert new_wc.parent_ids != [root_wc.id]

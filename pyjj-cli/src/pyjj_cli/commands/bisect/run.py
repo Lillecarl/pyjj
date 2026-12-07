@@ -1,7 +1,7 @@
 """bisect subcommand: run — binary-search for the first bad revision.
 
 Mirrors `cli/src/commands/bisect/run.rs`. The search itself is
-`pyjj.Bisector`; this module only drives it, and the order of repo
+`pyjj.raw.Bisector`; this module only drives it, and the order of repo
 operations matters: each candidate is checked out in its own
 transaction described `Updated to revision <hex> for bisection`, the
 same shape `jj` writes, so the operation log comes out the same.
@@ -36,7 +36,7 @@ def _evaluation_for(status: int) -> str:
     return "bad"
 
 
-def _summary(commit: pyjj.Commit) -> str:
+def _summary(commit: pyjj.raw.Commit) -> str:
     """A one-line commit summary, in the shape `pyjj log` uses."""
     description = commit.description.splitlines()[0] if commit.description else "(no description set)"
     return f"{commit.change_id.reverse_hex()[:8]} {commit.id.hex()[:8]} {description}"
@@ -57,7 +57,7 @@ def bisect_run(args: argparse.Namespace) -> int:
     initial_op = repo.operation_id
 
     try:
-        bisector = pyjj.Bisector(repo, settings, list(args.range))
+        bisector = pyjj.raw.Bisector(repo, settings, list(args.range))
     except (pyjj.JjError, ValueError) as e:
         print(f"Error: {getattr(e, 'message', e)}", file=sys.stderr)
         return 1
@@ -68,7 +68,7 @@ def bisect_run(args: argparse.Namespace) -> int:
         extra = extra[1:]
     argv = [args.cmd] + extra
 
-    def _check_out(commit: pyjj.Commit) -> int | None:
+    def _check_out(commit: pyjj.raw.Commit) -> int | None:
         """Check out `commit` for one evaluation, like `evaluate_commit`
         in `cli/src/commands/bisect/run.rs` does. Returns None, or an
         exit code when the checkout itself failed."""
@@ -85,7 +85,7 @@ def bisect_run(args: argparse.Namespace) -> int:
             return 1
         return None
 
-    def _evaluate(commit: pyjj.Commit):
+    def _evaluate(commit: pyjj.raw.Commit):
         """Run the command against `commit`; returns (evaluation, status)."""
         env = os.environ.copy()
         # jj also sets JJ_EXECUTABLE_PATH (its own binary); there is no
@@ -115,7 +115,7 @@ def bisect_run(args: argparse.Namespace) -> int:
         for commit, expected in checks:
             if args.find_good:
                 # The assumptions flip with the search direction.
-                expected = pyjj.Bisector.invert(expected)
+                expected = pyjj.raw.Bisector.invert(expected)
             print(f"Pre-bisection check: ensuring this revision is {expected}:")
             print(_summary(commit))
             if (rc := _check_out(commit)) is not None:
@@ -192,7 +192,7 @@ def bisect_run(args: argparse.Namespace) -> int:
         if args.find_good:
             # Looking for the first good revision inverts good and bad.
             # Skip and abort keep their meaning.
-            evaluation = pyjj.Bisector.invert(evaluation)
+            evaluation = pyjj.raw.Bisector.invert(evaluation)
         bisector.mark(commit.id, evaluation)
 
         # The evaluation command may have run `jj`, so reload -- but keep

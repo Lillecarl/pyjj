@@ -18,7 +18,7 @@ def test_view_maps_workspace_name_to_commit_hex(repo):
 
 def test_get_commit_roundtrips_the_working_copy_commit(repo, wc_commit):
     view = repo.view()
-    again = repo.get_commit(pyjj.CommitId(view["default"]))
+    again = repo.get_commit(pyjj.raw.CommitId(view["default"]))
     assert again == wc_commit
     assert again.id == wc_commit.id
 
@@ -33,7 +33,7 @@ def test_get_commit_can_reach_the_root_commit(repo, wc_commit):
 
 def test_get_commit_unknown_id_raises_backend_error(repo):
     with pytest.raises(pyjj.BackendError):
-        repo.get_commit(pyjj.CommitId("f" * 40))
+        repo.get_commit(pyjj.raw.CommitId("f" * 40))
 
 
 def test_repo_repr_contains_operation_hex(repo):
