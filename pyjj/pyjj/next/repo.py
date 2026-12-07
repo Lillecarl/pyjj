@@ -1,0 +1,515 @@
+"""`open()`, `Repo` and `Transaction`: the default path.
+
+    from pyjj import next as jj
+
+    repo = jj.open()
+    for commit in repo.revs("trunk()..@"):
+        print(commit)
+
+    with repo.transaction("tidy the stack") as tx:
+        tx.squash("@", into="@-")
+        tx.describe("@-", "the whole change")
+
+Lifecycle and policy -- the working-copy snapshot, the immutability
+and conflict refusals, fast-forward-only trunk, extension hooks, git
+export, the checkout after a block -- come from `pyjj.session`, which
+this module wraps rather than repeats.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator, Mapping, MutableMapping
+from contextlib import contextmanager
+from pathlib import Path
+from typing import TYPE_CHECKING, overload
+
+import pyjj_bindings as _bindings
+
+from .. import session as _session
+from .objects import Bookmark, Commit, Operation
+from .revset import Revset, _text
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from pyjj_bindings import ReadonlyRepo, UserSettings, Workspace
+
+    from .revset import RevsetLike
+
+
+def open(path: str | Path | None = None, *, snapshot: bool = True) -> Repo:
+    """The repository at `path`, or the one containing the current
+    directory.
+
+    Settings carry the user, repo and workspace config layers, and the
+    identity extension hooks, as a `pyjj` command's do. `snapshot`
+    takes the working copy into `@` first, as every jj command does;
+    without it, reads see `@` as the last command left it.
+    """
+    inner = _session.open(None if path is None else str(path))
+    repo = Repo(inner)
+    if snapshot:
+        repo.snapshot()
+    return repo
+
+
+class Repo:
+    """A repository, read at one operation.
+
+    Reads answer from that operation until `reload()` or `snapshot()`.
+    A transaction reloads when it commits, so the repository after a
+    `with repo.transaction(...)` block includes the block's work.
+    """
+
+    def __init__(self, inner: _session.Repo) -> None:
+        self._inner = inner
+
+    @classmethod
+    def from_raw(cls, workspace: Workspace, settings: UserSettings) -> Repo:
+        """Up-cast from the bindings: a loaded `Workspace` and the
+        settings it was loaded with."""
+        return cls(_session.Repo(workspace, settings))
+
+    def __repr__(self) -> str:
+        return f"<pyjj.next.Repo {self.root}>"
+
+    # ---- down-casts ---------------------------------------------------
+
+    @property
+    def raw(self) -> ReadonlyRepo:
+        """The binding `ReadonlyRepo` at this repository's operation."""
+        return self._inner._repo
+
+    @property
+    def workspace(self) -> Workspace:
+        """The binding `Workspace`."""
+        return self._inner.workspace
+
+    @property
+    def settings(self) -> UserSettings:
+        """The binding `UserSettings`, with every config layer loaded."""
+        return self._inner.settings
+
+    @property
+    def _raw_repo(self) -> ReadonlyRepo:
+        return self._inner._repo
+
+    # ---- where ----------------------------------------------------------
+
+    @property
+    def root(self) -> Path:
+        return Path(self._inner.root)
+
+    @property
+    def workspace_name(self) -> str:
+        return self.workspace.workspace_name
+
+    def config(self, key: str) -> str | None:
+        """A string config value from every loaded layer, or `None`."""
+        return self.settings.get_string(key)
+
+    # ---- refreshing -------------------------------------------------------
+
+    def reload(self) -> Repo:
+        """Read at the newest operation."""
+        self._inner.reload()
+        return self
+
+    def snapshot(self) -> Repo:
+        """Take the working copy's files into `@`, then read at the
+        resulting operation."""
+        self._inner.snapshot()
+        return self
+
+    # ---- commits ----------------------------------------------------------
+
+    def _commit(self, raw: _bindings.Commit) -> Commit:
+        return Commit(raw, self)
+
+    def _evaluate(self, expression: str) -> list[Commit]:
+        try:
+            found = self._inner._repo.revset(self.settings, expression)
+        except _bindings.JjError as e:
+            e.add_note(f"revset {expression!r}")
+            raise
+        return [self._commit(raw) for raw in found]
+
+    def revs(self, revisions: RevsetLike = "all()") -> Revset:
+        """A revset over this repository. Evaluated when used, not here."""
+        return Revset(_text(revisions), self)
+
+    def __getitem__(self, revision: RevsetLike) -> Commit:
+        """The one commit `revision` names: `repo["@-"]`, `repo["main"]`.
+
+        jj's own error, with its hints, when it names none or several.
+        """
+        text = _text(revision)
+        try:
+            return self._commit(self._inner._repo.resolve_single(self.settings, text))
+        except _bindings.JjError as e:
+            e.add_note(f"revision {text!r}")
+            raise
+
+    @property
+    def working_copy(self) -> Commit:
+        """`@`: this workspace's working-copy commit."""
+        hexed = self.raw.view()[self.workspace_name]
+        return self._commit(self.raw.get_commit(_bindings.CommitId(hexed)))
+
+    @property
+    def bookmarks(self) -> Bookmarks:
+        """Local bookmarks, by name."""
+        return Bookmarks(self)
+
+    @property
+    def operation(self) -> Operation:
+        """The operation this repository is read at."""
+        return Operation.from_raw(self.raw.operation)
+
+    def operations(self) -> Iterator[Operation]:
+        """The operation log, newest first."""
+        for raw in self.raw.operation_log():
+            yield Operation.from_raw(raw)
+
+    @overload
+    def wrap(self, raw: _bindings.Commit | _bindings.CommitId) -> Commit: ...
+    @overload
+    def wrap(self, raw: _bindings.Operation) -> Operation: ...
+
+    def wrap(self, raw: _bindings.Commit | _bindings.CommitId | _bindings.Operation
+             ) -> Commit | Operation:
+        """Up-cast a binding object this repository can explain."""
+        if isinstance(raw, _bindings.CommitId):
+            raw = self.raw.get_commit(raw)
+        if isinstance(raw, _bindings.Commit):
+            return self._commit(raw)
+        return Operation.from_raw(raw)
+
+    # ---- writing ------------------------------------------------------------
+
+    @contextmanager
+    def transaction(self, description: str, *,
+                    allow_conflicts: bool = False,
+                    allow_immutable: bool = False,
+                    allow_nonff: bool = False) -> Iterator[Transaction]:
+        """Everything in the block becomes one operation, or nothing does.
+
+        `description` is what `jj op log` shows for it. The working copy
+        is snapshotted first. On a clean exit the operation is written,
+        this repository reloads, and the working copy on disk follows
+        `@` if the block moved it. Any exception discards the block.
+
+        A block is refused, and discarded, when it introduces a conflict
+        (`allow_conflicts`), rewrites an immutable commit
+        (`allow_immutable`) or moves a published trunk backwards
+        (`allow_nonff`), and when a `before_write` hook refuses it.
+        """
+        with self._inner.atomic(description, allow_conflicts=allow_conflicts,
+                                allow_immutable=allow_immutable,
+                                allow_nonff=allow_nonff) as atomic:
+            tx = Transaction(self, atomic)
+            try:
+                yield tx
+            finally:
+                tx._closed = True
+
+
+class Transaction:
+    """The verbs of one `Repo.transaction` block.
+
+    Verbs take jj's argument names and accept a revset string, a
+    `Revset` or a `Commit` wherever jj takes a revision. Each returns
+    the commits it wrote.
+
+    **Revisions resolve against the transaction**, so `"@-"` after a
+    `squash` names the squashed result. **A `Commit` follows its
+    change**: a `Commit` a verb earlier in the block replaced still
+    names the current version of that change, so passing back what a
+    verb returned does what it reads as. Following fails when the change
+    became divergent or was abandoned.
+    """
+
+    def __init__(self, repo: Repo, atomic: _session.Atomic) -> None:
+        self._repo = repo
+        self._atomic = atomic
+        self._closed = False
+
+    def __repr__(self) -> str:
+        state = "closed" if self._closed else "open"
+        return f"<pyjj.next.Transaction {state} on {self._repo.root}>"
+
+    # ---- down-casts ---------------------------------------------------
+
+    @property
+    def raw(self) -> _bindings.Transaction:
+        """The binding `Transaction`. Work done through it joins this
+        block, and is written or discarded with it."""
+        return self._atomic.transaction
+
+    @property
+    def settings(self) -> UserSettings:
+        return self._repo.settings
+
+    @property
+    def _raw_repo(self) -> ReadonlyRepo:
+        # The block's base. Commits the block writes go to the same
+        # store, so lookups by id see them too.
+        return self._repo._raw_repo
+
+    @property
+    def rolled_back(self) -> bool:
+        """Whether the block ended by discarding its work."""
+        return self._atomic.rolled_back
+
+    # ---- reading, as of now ---------------------------------------------
+
+    def _commit(self, raw: _bindings.Commit) -> Commit:
+        return Commit(raw, self)
+
+    def _evaluate(self, expression: str) -> list[Commit]:
+        ids = self._revset_ids(expression)
+        return [self._commit(self._raw_repo.get_commit(i)) for i in ids]
+
+    def _revset_ids(self, expression: str) -> list[_bindings.CommitId]:
+        self._check_open()
+        try:
+            return self.raw.revset(self.settings, expression)
+        except _bindings.JjError as e:
+            e.add_note(f"revset {expression!r}")
+            raise
+
+    def revs(self, revisions: RevsetLike = "all()") -> Revset:
+        """A revset over the block's current state. Commits passed in
+        follow their changes, as verb arguments do."""
+        if isinstance(revisions, str | Revset):
+            return Revset(_text(revisions), self)
+        return Revset(_text(self._resolve_all(revisions)), self)
+
+    def __getitem__(self, revision: RevsetLike) -> Commit:
+        return self._resolve(revision)
+
+    @property
+    def bookmarks(self) -> MutableBookmarks:
+        """Local bookmarks as of now. Assign a revision to set one,
+        `del` to delete it."""
+        return MutableBookmarks(self)
+
+    # ---- argument handling ------------------------------------------------
+
+    def _check_open(self) -> None:
+        if self._closed:
+            raise _session.PyjjError("the transaction has ended")
+
+    def _resolve(self, revision: RevsetLike) -> Commit:
+        """Exactly one commit, as of now."""
+        if isinstance(revision, Commit):
+            return self._follow(revision)
+        text = _text(revision)
+        ids = self._revset_ids(text)
+        if len(ids) != 1:
+            raise _session.PyjjError(
+                f"revision {text!r} names {len(ids)} commits; this needs exactly one")
+        return self._commit(self._raw_repo.get_commit(ids[0]))
+
+    def _resolve_all(self, revisions: RevsetLike) -> list[Commit]:
+        if isinstance(revisions, Commit):
+            return [self._follow(revisions)]
+        if isinstance(revisions, str | Revset):
+            return self._evaluate(_text(revisions))
+        return [self._follow(commit) for commit in revisions]
+
+    def _follow(self, commit: Commit) -> Commit:
+        """`commit`, or the version of its change the block has now."""
+        if self._revset_ids(f"{commit.id} & visible()"):
+            return self._commit(commit.raw)
+        current = self._revset_ids(f"change_id({commit.change_id}) & visible()")
+        if len(current) != 1:
+            state = "was abandoned" if not current else "became divergent"
+            raise _session.PyjjError(
+                f"{commit} was rewritten in this block and its change {state}; "
+                "name the revision again")
+        return self._commit(self._raw_repo.get_commit(current[0]))
+
+    def _ids(self, commits: Sequence[Commit]) -> list[_bindings.CommitId]:
+        return [commit.raw.id for commit in commits]
+
+    def _done(self, raw: _bindings.Commit | Sequence[_bindings.Commit]) -> list[Commit]:
+        raws = [raw] if isinstance(raw, _bindings.Commit) else raw
+        return [self._follow(self._commit(r)) for r in raws]
+
+    # ---- verbs --------------------------------------------------------------
+
+    def describe(self, revision: RevsetLike = "@", message: str = "") -> Commit:
+        """`jj describe -r REVISION -m MESSAGE`."""
+        return self._done(self._atomic.describe(self._resolve(revision).raw, message=message))[0]
+
+    def new(self, parents: RevsetLike = "@", message: str | None = None, *,
+            edit: bool = True) -> Commit:
+        """`jj new PARENTS`: a commit on top of `parents`, made `@`
+        unless `edit=False` (`--no-edit`)."""
+        on = [c.raw for c in self._resolve_all(parents)]
+        return self._done(self._atomic.new(on, message=message, edit=edit))[0]
+
+    def commit(self, message: str) -> Commit:
+        """`jj commit -m MESSAGE`: describe `@`, start a new `@` on it.
+        Returns the described commit, not the new empty one."""
+        described = self.describe("@", message)
+        self.new(described)
+        return self._follow(described)
+
+    def squash(self, revision: RevsetLike = "@", *, into: RevsetLike | None = None,
+               paths: Sequence[str] | None = None, keep_emptied: bool = False) -> Commit:
+        """`jj squash -r REVISION --into INTO [PATHS]`. `into` defaults
+        to the only parent. Returns the destination as rewritten."""
+        source = self._resolve(revision)
+        destination = self._resolve(into) if into is not None else None
+        written = self._atomic.squash(
+            source.raw, into=None if destination is None else destination.raw,
+            paths=paths, keep_emptied=keep_emptied)
+        return self._done(written)[0]
+
+    def split(self, revision: RevsetLike = "@", paths: Sequence[str] = (), *,
+              message: str | None = None, parallel: bool = False) -> tuple[Commit, Commit]:
+        """`jj split -r REVISION PATHS`: `paths` into the first commit,
+        the rest into the second. Returns both."""
+        first, second = self._atomic.split(
+            self._resolve(revision).raw, paths=list(paths) or None,
+            message=message, parallel=parallel)
+        one, two = self._done([first, second])
+        return one, two
+
+    def abandon(self, revisions: RevsetLike, *, retain_bookmarks: bool = False) -> list[Commit]:
+        """`jj abandon REVISIONS`. Bookmarks on them are deleted, unless
+        `retain_bookmarks` moves them to the parents instead. Returns
+        what was abandoned."""
+        targets = self._resolve_all(revisions)
+        self._atomic._guard([c.raw for c in targets])
+        for commit in targets:
+            self.raw.abandon_commit(commit.raw)
+        # jj_lib's default moves the bookmarks; jj's CLI deletes them.
+        self.raw.rebase_descendants(delete_abandoned_bookmarks=not retain_bookmarks)
+        return targets
+
+    def rebase(self, *, revisions: RevsetLike | None = None,
+               source: RevsetLike | None = None,
+               branch: RevsetLike | None = None,
+               onto: RevsetLike | None = None,
+               after: RevsetLike | None = None,
+               before: RevsetLike | None = None) -> list[Commit]:
+        """`jj rebase`: one of `revisions` (`-r`), `source` (`-s`) or
+        `branch` (`-b`), and one of `onto` (`-o`), `after` (`-A`) or
+        `before` (`-B`), with jj's meaning for each. Returns the moved
+        commits as they are now."""
+        what = _exactly_one("revisions, source or branch",
+                            revisions=revisions, source=source, branch=branch)
+        where = _exactly_one("onto, after or before",
+                             onto=onto, after=after, before=before)
+        anchors = self._resolve_all(where[1])
+        moving = self._resolve_all(what[1])
+        if what[0] == "branch":
+            moving = self._evaluate(
+                f"roots(({_text(anchors)})..({_text(moving)}))")
+        self._atomic._guard([c.raw for c in moving])
+        ids = self._ids(moving)
+        moving_set = {c.id for c in moving}
+        parents: list[_bindings.CommitId] = []
+        children: list[_bindings.CommitId] = []
+        if where[0] == "onto":
+            parents = self._ids(anchors)
+        elif where[0] == "after":
+            parents = self._ids(anchors)
+            children = [c.raw.id for c in self._evaluate(f"({_text(anchors)})+")
+                        if c.id not in moving_set]
+        else:
+            children = self._ids(anchors)
+            parents = list(dict.fromkeys(
+                p for c in anchors for p in c.raw.parent_ids
+                if p.hex() not in moving_set))
+        whole = what[0] != "revisions"
+        self.raw.move_commits(target_commit_ids=[] if whole else ids,
+                              target_root_ids=ids if whole else [],
+                              new_parent_ids=parents, new_child_ids=children)
+        self.raw.rebase_descendants()
+        return [self._follow(c) for c in moving]
+
+    def restore(self, paths: Sequence[str] | None = None, *,
+                into: RevsetLike = "@", from_: RevsetLike | None = None) -> Commit:
+        """`jj restore --from FROM_ --into INTO [PATHS]`. `from_`
+        defaults to the parents of `into`."""
+        written = self._atomic.restore(
+            list(paths) if paths else None, into=self._resolve(into).raw,
+            from_revision=None if from_ is None else self._resolve(from_).raw)
+        return self._done(written)[0]
+
+    def duplicate(self, revisions: RevsetLike) -> list[Commit]:
+        """`jj duplicate REVISIONS`, each onto its own parents."""
+        return self._done(self._atomic.duplicate([c.raw for c in self._resolve_all(revisions)]))
+
+    def revert(self, revisions: RevsetLike, *, onto: RevsetLike = "@") -> list[Commit]:
+        """`jj revert -r REVISIONS -o ONTO`: the reverse of each, chained."""
+        return self._done(self._atomic.revert(
+            [c.raw for c in self._resolve_all(revisions)], destination=self._resolve(onto).raw))
+
+
+class Bookmarks(Mapping[str, Bookmark]):
+    """Local bookmarks of a `Repo`, by name."""
+
+    def __init__(self, view: Repo | Transaction) -> None:
+        self._view = view
+
+    def _all(self) -> list[_bindings.Bookmark]:
+        return self._source().bookmarks()
+
+    def _source(self) -> ReadonlyRepo | _bindings.Transaction:
+        return self._view.raw
+
+    def _wrap(self, raw: _bindings.Bookmark) -> Bookmark:
+        repo = self._view._raw_repo
+        targets = tuple(self._view._commit(repo.get_commit(i)) for i in raw.target_ids)
+        return Bookmark(raw.name, targets, raw)
+
+    def __getitem__(self, name: str) -> Bookmark:
+        raw = self._source().get_bookmark(name)
+        if raw is None or not raw.target_ids:
+            raise KeyError(name)
+        return self._wrap(raw)
+
+    def __iter__(self) -> Iterator[str]:
+        return iter([raw.name for raw in self._all() if raw.target_ids])
+
+    def __len__(self) -> int:
+        return sum(1 for raw in self._all() if raw.target_ids)
+
+    def __repr__(self) -> str:
+        return f"Bookmarks({sorted(self)!r})"
+
+
+class MutableBookmarks(Bookmarks, MutableMapping[str, Bookmark]):
+    """`Transaction.bookmarks`: assigning a revision sets a bookmark.
+
+    `tx.bookmarks["main"] = "@-"` is `jj bookmark set main -r @-`,
+    allowed to move backwards as jj 0.48 is; the block's fast-forward
+    check still guards a published trunk.
+    """
+
+    def __init__(self, tx: Transaction) -> None:
+        super().__init__(tx)
+        self._tx = tx
+
+    def __setitem__(self, name: str, revision: RevsetLike | Bookmark) -> None:  # type: ignore[override]
+        target = revision.target if isinstance(revision, Bookmark) else revision
+        commit = self._tx._resolve(target)
+        self._tx.raw.set_bookmark(name, commit.raw.id)
+
+    def __delitem__(self, name: str) -> None:
+        if name not in self:
+            raise KeyError(name)
+        self._tx.raw.delete_bookmark(name)
+
+
+def _exactly_one(names: str, **given: RevsetLike | None) -> tuple[str, RevsetLike]:
+    present = [(k, v) for k, v in given.items() if v is not None]
+    if len(present) != 1:
+        got = ", ".join(k for k, _ in present) or "none"
+        raise _session.PyjjError(f"pass exactly one of {names}; got {got}")
+    return present[0]
