@@ -282,17 +282,19 @@ API at all, which keeps `pyjj.session` alive for pyjjui.
 Hooks and workflows
 -------------------
 
-Hooks and workflows are where scripts meet pyjj most, and their
-contexts still hand out binding objects (`WriteContext.base` is a
-`ReadonlyRepo`, `Workflow.run` gets a `pyjj.session.Repo`). They
-should carry `pyjj` objects: a hook's
-``before`` and ``after`` as repositories to read, and a workflow's
-``repo`` as `Repo`.
+Hooks and workflows are where scripts meet pyjj most.
 
-**Decided: they switch once, after the async facade exists.** Until
-then `Workflow.run` and the ``repo`` in ``pyjj python`` stay
-`pyjj.session.Repo`, so croshome's ``land`` keeps working, and moves
-in the same change as the switch rather than twice.
+**Built: a workflow and ``pyjj python`` get a `Repo`.** `Workflow.run`
+gets one snapshotted by the command, with ``--config`` and the
+identity hooks applied. The ``repo`` in ``pyjj python`` is the same
+`Repo` without the snapshot, so a script that only reads writes no
+operation.
+
+**Not yet: hook contexts.** They still hand out binding objects
+(`WriteContext.base` is a `ReadonlyRepo`, ``after`` a binding
+`Transaction` or `ReadonlyRepo`). They should carry repositories to
+read. A ``before_write`` hook runs inside a block, against the
+block's transaction, so that change needs its own design.
 
 Not covered yet
 ---------------
@@ -300,7 +302,8 @@ Not covered yet
 `pyjj` now has everything `pyjj.session` had: `Transaction.absorb`, ``hunks=`` on
 `Transaction.squash` and `Transaction.split`,
 ``restore_descendants=`` on `Transaction.abandon`, and
-`Revset.graph` for `jj log`'s rows. pyjjui uses `pyjj.session` too.
+`Revset.graph` for `jj log`'s rows. pyjjui and the hook contexts use
+`pyjj.session` too.
 
 Beyond that, these are not covered: remote tags, and push.
 

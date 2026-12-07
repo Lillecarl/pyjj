@@ -41,7 +41,7 @@ from . import view_diff
 if TYPE_CHECKING:
     from pyjj_bindings import Commit, ReadonlyRepo, Transaction, UserSettings, Workspace
 
-    from .session import Repo
+    from .repo import Repo
     from .view_diff import BookmarkChange
 
 
@@ -350,7 +350,7 @@ class Workflow:
         # runs under the CLI, so the import is safe here and nowhere else.
         from pyjj_cli.__main__ import main  # noqa: PLC0415
 
-        return main(["-R", repo.root, *argv])
+        return main(["-R", str(repo.root), *argv])
 
 
 def workflows() -> dict[str, type[Workflow]]:

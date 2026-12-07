@@ -7,16 +7,18 @@ this from a plain shell has no way to build one. The CLI carries that
 closure already, so the CLI can lend it.
 
     pyjj python - <<'EOF'
-    import pyjj
-    with pyjj.session.open() as repo:
-        with repo.atomic("tidy up") as tx:
-            tx.squash("@", into="@-")
+    with repo.transaction("tidy up") as tx:
+        tx.squash("@", into="@-")
     EOF
 
 The script starts with `pyjj`, `pyjj_bindings` and `repo` already
 bound: `repo` is open on the `-R` path unless `--no-repo` says
 otherwise, and the two modules are there either way. Nothing to
 import, and nothing to get wrong on the first line.
+
+`repo` is a `pyjj.Repo` at the operation the command loaded, with no
+snapshot: a script that only reads writes no operation. A transaction
+snapshots before it writes, and `repo.snapshot()` does it on request.
 """
 
 from __future__ import annotations
@@ -64,10 +66,10 @@ def python_repl(args: argparse.Namespace) -> int:
     }
     if not getattr(args, "no_repo", False):
         try:
-            # Not `pyjj.session.open()`: it cannot see `--config`/`--config-file`.
+            # Not `pyjj.open()`: it cannot see `--config`/`--config-file`.
             settings = settings_for(args)
             workspace = pyjj.raw.Workspace.load(settings, _workspace_path(args))
-            namespace["repo"] = pyjj.session.Repo(workspace, settings)
+            namespace["repo"] = pyjj.Repo.from_raw(workspace, settings)
         except ConfigArgsError:
             raise
         except Exception as e:  # noqa: BLE001

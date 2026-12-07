@@ -139,12 +139,12 @@ def test_a_fetch_follows_the_remote_backwards(repo):
 def test_a_script_is_refused_too(repo):
     script = textwrap.dedent("""
         try:
-            with repo.atomic("move main") as tx:
-                tx.bookmark("main", "@---")
+            with repo.transaction("move main") as tx:
+                tx.bookmarks["main"] = "@---"
         except pyjj.NonFastForwardError as e:
             print("refused:", e.refused)
-        with repo.atomic("move main", allow_nonff=True) as tx:
-            tx.bookmark("main", "@---")
+        with repo.transaction("move main", allow_nonff=True) as tx:
+            tx.bookmarks["main"] = "@---"
         print("moved")
     """)
     out = repo.ok("python", "-c", script)

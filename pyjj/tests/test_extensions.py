@@ -103,7 +103,7 @@ def test_a_failing_hook_fails_the_command_and_writes_nothing(repo):
 def test_pyjj_python_commits_under_the_hook_identity(repo):
     repo.extension(WORK_IDENTITY)
     result = repo.run("python", "-c", textwrap.dedent("""
-        with repo.atomic("new") as tx:
+        with repo.transaction("new") as tx:
             tx.new("@", message="scripted")
     """))
     assert result.returncode == 0, result.stderr
@@ -122,7 +122,7 @@ WORKFLOW = """
             parser.add_argument("message")
 
         def run(self, repo, args):
-            with repo.atomic("ship") as tx:
+            with repo.transaction("ship") as tx:
                 tx.describe(args.revision, message=args.message)
             return self.pyjj(repo, "bookmark", "set", "shipped", "-r", args.revision)
 """
@@ -182,7 +182,7 @@ def test_identity_hook_picks_the_signing_key(repo, tmp_path):
     result = repo.run("new", "-m", "signed")
     assert result.returncode == 0, result.stderr
     signed = repo.run("python", "-c",
-                      "print(repo.log('@')[0].commit.is_signed)")
+                      "print(repo['@'].raw.is_signed)")
     assert signed.stdout.strip() == "True", signed.stderr
 
 
@@ -238,8 +238,8 @@ def test_before_write_runs_inside_repo_atomic(repo):
     before = _op_ids(repo)
     result = repo.run("python", "-c", textwrap.dedent("""
         try:
-            with repo.atomic("move main") as tx:
-                tx.bookmark("main", "@")
+            with repo.transaction("move main") as tx:
+                tx.bookmarks["main"] = "@"
         except pyjj.HookRefusal as e:
             print(e.hook, e.reason)
     """))

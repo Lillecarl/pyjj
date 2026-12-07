@@ -550,8 +550,9 @@ repo layer has to pick a key no env var sets.
 ### The session API
 
 `pyjj.session.open()` and `repo.atomic()` (`pyjj/pyjj/session.py`)
-are the wrapper the skill documents, and what `pyjj python`'s `repo`
-and `Workflow.run` receive. The vocabulary is jj's -- `revision`, `destination`, `into`, `after`,
+are the older wrapper; `pyjj.Repo.transaction()` writes through it,
+and `pyjj python`'s `repo` and `Workflow.run` receive a `pyjj.Repo`
+(`Repo.from_raw`). The vocabulary is jj's -- `revision`, `destination`, `into`, `after`,
 `before`, `message`, `paths` -- so nobody learns a second set of names.
 
 **A block is one transaction.** The operations accumulate and the
@@ -608,7 +609,7 @@ imported once per process. Three registries:
 - **Workflows** (`pyjj.Workflow` subclasses). `cli/workflow.py` adds
   `workflow`/`wf` and loads extensions only when argv (or `COMP_LINE`
   during completion) names the command; every other run and Tab pays
-  nothing. Handler builds `pyjj.session.Repo(ws, settings)` from `_load`.
+  nothing. Handler builds `pyjj.Repo.from_raw(ws, settings)` from `_load`.
 
 - **Hook points** (`HookPoint`; decorators `before_write`,
   `after_write`, `pre_push`, `post_push`, `workspace_added`).

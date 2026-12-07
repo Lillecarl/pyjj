@@ -76,21 +76,31 @@ def _label(c: Commit) -> str:
     return f"{_short(c)} {subject}"
 
 
-def check(repo: pyjj.session.Repo, octopus: str = "octopus") -> Report:
+def _revset(repo: pyjj.Repo, revisions: str) -> list[Commit]:
+    # The checks below work on binding commits: ids, parent ids and
+    # trial transactions are what a prediction needs.
+    return [c.raw for c in repo.revs(revisions)]
+
+
+def _resolve(repo: pyjj.Repo, revision: str) -> Commit:
+    return repo[revision].raw
+
+
+def check(repo: pyjj.Repo, octopus: str = "octopus") -> Report:
     report = Report()
-    raw = repo._repo
+    raw = repo.raw
     settings = repo.settings
 
-    trunk = repo.resolve("trunk()")
+    trunk = _resolve(repo, "trunk()")
     report.trunk = _label(trunk)
-    try:
-        octo = repo.resolve(f'bookmarks(exact:"{octopus}")')
-    except pyjj.JjError:
+    found = repo.get(f'bookmarks(exact:"{octopus}")')
+    if found is None:
         report.problem(
             f"no bookmark {octopus!r}",
             f"pyjj bookmark create {octopus} -r <the merge of all topic tips>",
         )
         return report
+    octo = found.raw
     report.octopus = _label(octo)
 
     names: dict[str, list[str]] = {}
@@ -119,7 +129,7 @@ def check(repo: pyjj.session.Repo, octopus: str = "octopus") -> Report:
             below = next(
                 (
                     names[c.id.hex()]
-                    for c in repo.revset(f"::{p.id.hex()} ~ ::trunk()")
+                    for c in _revset(repo, f"::{p.id.hex()} ~ ::trunk()")
                     if c.id.hex() in names
                 ),
                 None,
@@ -141,8 +151,8 @@ def check(repo: pyjj.session.Repo, octopus: str = "octopus") -> Report:
 
     behind = []
     for name, tip in tips.items():
-        lane = repo.revset(f"::{tip.id.hex()} ~ ::trunk()")
-        roots = repo.revset(f"roots(::{tip.id.hex()} ~ ::trunk())")
+        lane = _revset(repo, f"::{tip.id.hex()} ~ ::trunk()")
+        roots = _revset(repo, f"roots(::{tip.id.hex()} ~ ::trunk())")
         info = Topic(tip=_label(tip), commits=len(lane))
         if len(tip.parent_ids) > 1:
             info.merges = [
@@ -152,7 +162,7 @@ def check(repo: pyjj.session.Repo, octopus: str = "octopus") -> Report:
         for root in roots:
             if (
                 any(
-                    p.hex() != trunk_hex and repo.revset(f"{p.hex()} & ::trunk()")
+                    p.hex() != trunk_hex and _revset(repo, f"{p.hex()} & ::trunk()")
                     for p in root.parent_ids
                 )
                 and name not in behind
@@ -160,7 +170,7 @@ def check(repo: pyjj.session.Repo, octopus: str = "octopus") -> Report:
                 behind.append(name)
         # Another topic's bookmark inside this lane: stacked on it. A
         # merge tip's parents are what it integrates, not a stack.
-        below = repo.revset(
+        below = _revset(repo,
             f"(::{tip.id.hex()} ~ ::trunk()) ~ {tip.id.hex()}"
             + "".join(
                 f" ~ {p.hex()}" for p in tip.parent_ids if len(tip.parent_ids) > 1
@@ -171,7 +181,7 @@ def check(repo: pyjj.session.Repo, octopus: str = "octopus") -> Report:
         ]
         if stacked_on:
             info.stacked_on = stacked_on
-            own = repo.revset(
+            own = _revset(repo,
                 f"(::{tip.id.hex()} ~ ::trunk())"
                 + "".join(f" ~ ::{c.id.hex()}" for c in below if names.get(c.id.hex()))
             )
@@ -190,7 +200,7 @@ def check(repo: pyjj.session.Repo, octopus: str = "octopus") -> Report:
 
     # Maybe a topic made but never merged, maybe an archive or WIP
     # bookmark: only the user knows, so a note.
-    outside = repo.revset(f"bookmarks() & mutable() ~ ::{octopus} ~ {octopus}::")
+    outside = _revset(repo, f"bookmarks() & mutable() ~ ::{octopus} ~ {octopus}::")
     for c in outside:
         for n in names.get(c.id.hex(), []):
             report.note(
@@ -198,9 +208,9 @@ def check(repo: pyjj.session.Repo, octopus: str = "octopus") -> Report:
                 f"if {n} is a topic: pyjj rebase -r {octopus} -d '{octopus}-' -d {n}",
             )
 
-    conflicted = repo.revset(f"conflicts() & ::{octopus}+")
+    conflicted = _revset(repo, f"conflicts() & ::{octopus}+")
     if conflicted:
-        roots = repo.revset(f"roots(conflicts() & ::{octopus}+)")
+        roots = _revset(repo, f"roots(conflicts() & ::{octopus}+)")
         for r in roots:
             if r.id.hex() == octo.id.hex():
                 report.problem(
@@ -219,7 +229,7 @@ def check(repo: pyjj.session.Repo, octopus: str = "octopus") -> Report:
     # A hand resolution that kept part of a marker block: jj no longer
     # parses it as a conflict, so conflicts() is empty and only the text
     # shows it.
-    for c in repo.revset(f"::{octopus}+ ~ ::trunk()"):
+    for c in _revset(repo, f"::{octopus}+ ~ ::trunk()"):
         entries = [e.path for e in c.diff_from_parents(raw)]
         if not entries:
             continue
@@ -250,7 +260,7 @@ def check(repo: pyjj.session.Repo, octopus: str = "octopus") -> Report:
     for (a, ca), (b, cb) in itertools.combinations(tips.items(), 2):
         if ca.has_conflict or cb.has_conflict:
             continue  # inherited, not a collision between the two
-        if repo.revset(
+        if _revset(repo,
             f"({ca.id.hex()} & ::{cb.id.hex()}) | ({cb.id.hex()} & ::{ca.id.hex()})"
         ):
             continue
@@ -267,7 +277,7 @@ def check(repo: pyjj.session.Repo, octopus: str = "octopus") -> Report:
             )
     del pairs
 
-    roots = repo.revset(f"roots(::{octopus} ~ ::trunk())")
+    roots = _revset(repo, f"roots(::{octopus} ~ ::trunk())")
     movable = [r.id for r in roots if [p.hex() for p in r.parent_ids] != [trunk_hex]]
     if movable:
         sync = raw.start_transaction(settings)
@@ -304,8 +314,8 @@ def check(repo: pyjj.session.Repo, octopus: str = "octopus") -> Report:
 
     # Work left on the octopus by no workspace: a recipe that ended with
     # `pyjj new octopus` while @ still held unfinished work.
-    stranded = repo.revset(f"{octopus}+ ~ working_copies() ~ empty()")
-    wc = repo.resolve("@")
+    stranded = _revset(repo, f"{octopus}+ ~ working_copies() ~ empty()")
+    wc = _resolve(repo, "@")
     if [p.hex() for p in wc.parent_ids] != [octo.id.hex()]:
         fix = (
             f"pyjj edit {_short(stranded[0])}"
@@ -325,12 +335,12 @@ def check(repo: pyjj.session.Repo, octopus: str = "octopus") -> Report:
                 f"unfinished work left on the octopus, outside @: {_label(c)}",
                 f"pyjj squash --from {ref} --into @",
             )
-    for c in repo.revset(f"{octopus}+ & working_copies() ~ @"):
+    for c in _revset(repo, f"{octopus}+ & working_copies() ~ @"):
         report.note(f"another workspace works on the octopus: {_label(c)}")
 
     # A fork's own remote often has a stale main too; trunk() must be
     # the project's, not the fork's.
-    if repo.revset('remote_bookmarks(remote=exact:"upstream")') and not repo.revset(
+    if _revset(repo, 'remote_bookmarks(remote=exact:"upstream")') and not _revset(repo,
         'trunk() & remote_bookmarks(remote=exact:"upstream")'
     ):
         report.problem(
@@ -359,7 +369,7 @@ def render(report: Report) -> str:
     return "\n".join(lines)
 
 
-def run(repo: pyjj.session.Repo, args: argparse.Namespace) -> int:
+def run(repo: pyjj.Repo, args: argparse.Namespace) -> int:
     report = check(repo.snapshot(), args.octopus)
     if args.json:
         print(json.dumps({**asdict(report), "ok": report.ok}, indent=2))
@@ -382,7 +392,7 @@ class Octopus(pyjj.Workflow):
     def add_arguments(self, parser: argparse.ArgumentParser) -> None:
         add_arguments(parser)
 
-    def run(self, repo: pyjj.session.Repo, args: argparse.Namespace) -> int:
+    def run(self, repo: pyjj.Repo, args: argparse.Namespace) -> int:
         return run(repo, args)
 
 
@@ -391,7 +401,7 @@ if __name__ == "__main__":
     add_arguments(_parser)
     _args = _parser.parse_args()
     _repo = globals().get("repo")  # bound by `pyjj python`
-    if not isinstance(_repo, pyjj.session.Repo):
+    if not isinstance(_repo, pyjj.Repo):
         print("Error: run inside a repository, via `pyjj python`", file=sys.stderr)
         sys.exit(2)
     sys.exit(run(_repo, _args))
