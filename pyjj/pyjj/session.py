@@ -61,7 +61,7 @@ from . import extensions, fast_forward
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Callable, Coroutine, Iterator, Sequence
-    from types import TracebackType
+    from types import FrameType, TracebackType
 
     from pyjj_bindings import (
         AbsorbStats,
@@ -829,7 +829,40 @@ def _without_own_frames(error: BaseException, outer: TracebackType | None) -> Ba
     if own:
         lines = traceback.format_list(traceback.extract_tb(own[0], limit=len(own)))
         error.add_note("On the block's thread:\n" + "".join(lines).rstrip())
+    _clear_chained(error)
     return error.with_traceback(outer)
+
+
+def _clear_chained(error: BaseException) -> None:
+    """Drop the frame locals of every exception chained to `error`.
+
+    A hook that raised inside the block keeps its context, and with it
+    the transaction, in its frames; the error's cause would carry them
+    to the event loop. So do the frames that called it, which a frame
+    reaches through `f_back`: the block's own, holding the transaction
+    as a local. The tracebacks still print.
+    """
+    seen = {id(error)}
+    pending: list[BaseException | None] = [error.__cause__, error.__context__]
+    while pending:
+        chained = pending.pop()
+        if chained is None or id(chained) in seen:
+            continue
+        seen.add(id(chained))
+        tb = chained.__traceback__
+        while tb is not None:
+            frame: FrameType | None = tb.tb_frame
+            while frame is not None:
+                try:
+                    frame.clear()
+                except RuntimeError:
+                    # Still running, and so is every frame that called it.
+                    break
+                frame = frame.f_back
+            tb = tb.tb_next
+        pending += [chained.__cause__, chained.__context__]
+        if isinstance(chained, BaseExceptionGroup):
+            pending += chained.exceptions
 
 
 def _on_pinned(

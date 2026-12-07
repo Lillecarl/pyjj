@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import gc
 import inspect
+import subprocess
 import sys
+import textwrap
 import time
 from pathlib import Path
 
@@ -293,6 +295,43 @@ async def test_a_generator_argument_is_read_once(repo) -> None:
     revset = repo.revs(name for name in ["@-", "@--"])
     assert str(revset) == str(revset) == "(@-)|(@--)"
     assert await revset.count() == 2
+
+
+def test_a_raising_hook_frees_the_block_on_its_thread(root, tmp_path) -> None:
+    """The hook's frames hold the binding transaction through the
+    error's cause, which the block's thread must not hand the loop."""
+    config = tmp_path / "home" / ".config" / "jj"
+    config.mkdir(parents=True, exist_ok=True)
+    hook = tmp_path / "hook.py"
+    hook.write_text("import pyjj\npyjj.before_write(lambda ctx: 1 / 0)\n")
+    (config / "config.toml").write_text(f'[pyjj]\nextensions = ["{hook}"]\n')
+    script = textwrap.dedent("""
+        import gc, sys
+        import anyio, pyjj
+
+        seen = []
+        sys.unraisablehook = lambda u: seen.append(repr(u.exc_value))
+
+        async def main():
+            repo = await pyjj.open_async()
+            try:
+                async with repo.transaction("t") as tx:
+                    await tx.describe("@-", "x")
+            except pyjj.extensions.ExtensionError as e:
+                print(type(e).__name__, type(e.__cause__).__name__)
+            gc.collect()
+
+        for backend in ("asyncio", "trio"):
+            anyio.run(main, backend=backend)
+        gc.collect()
+        print("unraisable:", seen)
+    """)
+    done = subprocess.run([sys.executable, "-c", script], cwd=root, capture_output=True,
+                          text=True, check=False)
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.splitlines() == [
+        "ExtensionError ZeroDivisionError", "ExtensionError ZeroDivisionError",
+        "unraisable: []"]
 
 
 async def test_a_failed_fetch_frees_its_transaction_on_its_thread(repo) -> None:
