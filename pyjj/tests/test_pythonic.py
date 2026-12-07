@@ -534,3 +534,15 @@ def test_rewriting_an_already_conflicted_commit_is_not_a_new_conflict(conflicted
     with conflicted.transaction("t") as tx:
         tx.describe("@", "still conflicted, now described")
     assert conflicted["@"].subject == "still conflicted, now described"
+
+
+def test_a_merge_made_in_a_block_reads_after_it(repo) -> None:
+    """Inside the block the binding reads through the base's index,
+    which lacks the merge: a clear refusal, then a normal read after."""
+    with repo.transaction("t") as tx:
+        a = tx.new("@-", "a", edit=False)
+        b = tx.new("@-", "b", edit=False)
+        merge = tx.new([a, b], "merge", edit=False)
+        with pytest.raises(pyjj.PyjjError, match="read it after the block"):
+            merge.diff()
+    assert [c.path for c in merge.diff()] == []

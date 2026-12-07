@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import datetime as dt
 from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import TYPE_CHECKING, Final, Protocol
@@ -23,7 +24,7 @@ import pyjj_bindings as _bindings
 from typing_extensions import override
 
 from . import hunk as _hunk
-from .session import RevisionError
+from .session import PyjjError, RevisionError
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -389,7 +390,8 @@ class Commit:
     @property
     def is_empty(self) -> bool:
         """No changes against the parents, merged."""
-        return self._raw.is_empty(self._view._raw_repo)
+        with self._index_reads("is_empty"):
+            return self._raw.is_empty(self._view._raw_repo)
 
     @property
     def has_conflict(self) -> bool:
@@ -402,10 +404,29 @@ class Commit:
         reports. Name `against` to compare with any other commit.
         """
         if against is None:
-            entries = self._raw.diff_from_parents(self._view._raw_repo)
+            with self._index_reads("diff"):
+                entries = self._raw.diff_from_parents(self._view._raw_repo)
         else:
             entries = against._raw.diff_with_copies(self._raw)
         return [FileChange.from_raw(entry) for entry in entries]
+
+    @contextmanager
+    def _index_reads(self, what: str) -> Iterator[None]:
+        """Turn the binding's index miss into a reason and a way out.
+
+        Merging a merge's parents looks them up in the index, and inside
+        a block the binding has only the index of the block's base, which
+        lacks a merge the block made (`jj_lib`'s mutable index is not
+        reachable from these reads).
+        """
+        try:
+            yield
+        except _bindings.JjError as e:
+            if "not found in index" not in str(e):
+                raise
+            raise PyjjError(
+                f"{what} of {self}: a merge made in the open block cannot be read "
+                "inside it yet; read it after the block") from e
 
     def conflicts(self) -> list[Conflict]:
         """This commit's conflicted paths. Empty when `has_conflict` is
@@ -428,9 +449,10 @@ class Commit:
         file raises `ValueError`: resolve it first.
         """
         repo = self._view._raw_repo
-        changed = [entry.path for entry in
-                   self._raw.diff_from_parents(repo, None if paths is None else list(paths))]
-        before_all = self._raw.parent_contents(repo, changed)
+        with self._index_reads("hunks"):
+            changed = [entry.path for entry in
+                       self._raw.diff_from_parents(repo, None if paths is None else list(paths))]
+            before_all = self._raw.parent_contents(repo, changed)
         for path in changed:
             if self._raw.file_kind(path).endswith("conflict"):
                 raise ValueError(f"{path}: the file has a conflict; resolve it first")
