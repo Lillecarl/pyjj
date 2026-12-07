@@ -77,6 +77,20 @@ def test_a_verb_names_the_count_with_the_same_error(repo) -> None:
         tx.describe("main..@-", "x")
 
 
+def test_refs_and_string_lists_are_revisions(repo) -> None:
+    main = repo.bookmarks["main"]
+    assert repo[main] == main.target
+    assert repo.revs(["main", "@-"]).count() == 2
+    with repo.transaction("t") as tx:
+        tx.bookmarks["copy"] = main
+        moved = tx.new(main, "on main")
+        tx.bookmarks["main"] = moved
+        # A held Bookmark names the ref, so it sees the move.
+        assert tx[main] == moved
+    with pytest.raises(TypeError, match="a Bookmark, a Tag"):
+        repo.revs([1]).count()
+
+
 def test_refs_and_operations_are_values(repo) -> None:
     assert repo.bookmarks["main"] == repo.bookmarks["main"]
     assert len({repo.bookmarks["main"], repo.bookmarks["main"]}) == 1

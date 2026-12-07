@@ -18,12 +18,13 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import TYPE_CHECKING, Protocol
 
+from .objects import Bookmark, Commit, RemoteBookmark, Tag, _Ref
 from .session import RevisionError
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-    from .objects import Commit, GraphRow
+    from .objects import GraphRow
 
 
 class _Source(Protocol):
@@ -196,20 +197,45 @@ class Revset:
 
 
 if TYPE_CHECKING:
-    RevsetLike = str | Revset | Commit | Iterable[Commit]
+    _One = str | Revset | Commit | Bookmark | Tag | RemoteBookmark
+    RevsetLike = _One | Iterable[_One]
 
 
 def _text(value: RevsetLike) -> str:
     """Any revision argument as revset text.
 
-    A string is an expression. A commit is its commit id. Several
-    commits are their union, and none is `none()`.
+    A string is an expression. A commit is its commit id. A bookmark or
+    tag is its name, looked up where the text is evaluated, so one held
+    across a block's verbs names where the ref points by then. Several
+    of these are their union, and none is `none()`.
     """
     if isinstance(value, str):
         return value
     if isinstance(value, Revset):
         return value.expression
-    if not isinstance(value, Iterable):
+    if isinstance(value, Commit | _Ref):
+        return _one_text(value)
+    if isinstance(value, Iterable):
+        parts = [_one_text(item) for item in value]
+        return "|".join(parts) if parts else "none()"
+    raise TypeError(_ACCEPTED + f", not {type(value).__name__}")
+
+
+_ACCEPTED = ("a revision is a revset string, a Revset, a Commit, a Bookmark, "
+             "a Tag, a RemoteBookmark or an iterable of those")
+
+
+def _one_text(value: object) -> str:
+    if isinstance(value, Commit):
         return value.id
-    ids = [commit.id for commit in value]
-    return "|".join(ids) if ids else "none()"
+    if isinstance(value, str):
+        return value if value.isalnum() else f"({value})"
+    if isinstance(value, Revset):
+        return f"({value.expression})"
+    if isinstance(value, RemoteBookmark):
+        return f"remote_bookmarks(exact:{quote(value.name)}, exact:{quote(value.remote)})"
+    if isinstance(value, Bookmark):
+        return f"bookmarks(exact:{quote(value.name)})"
+    if isinstance(value, Tag):
+        return f"tags(exact:{quote(value.name)})"
+    raise TypeError(_ACCEPTED + f", not {type(value).__name__}")

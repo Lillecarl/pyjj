@@ -29,6 +29,7 @@ from . import hunk as _hunk
 from . import session as _session
 from .objects import (
     Absorbed,
+    _Ref,
     Bookmark,
     Commit,
     CommitId,
@@ -414,9 +415,15 @@ class Transaction:
     def _resolve_all(self, revisions: RevsetLike) -> list[Commit]:
         if isinstance(revisions, Commit):
             return [self._follow(revisions)]
-        if isinstance(revisions, str | Revset):
+        if isinstance(revisions, str | Revset | _Ref):
             return self._evaluate(_text(revisions))
-        return [self._follow(commit) for commit in revisions]
+        # Each item on its own: a Commit follows its change, the rest are
+        # evaluated now. _text refuses what is not a revision.
+        found: list[Commit] = []
+        for item in revisions:
+            found.extend(self._resolve_all(item) if isinstance(item, Commit)
+                         else self._evaluate(_text([item])))
+        return list(dict.fromkeys(found))
 
     def _follow(self, commit: Commit) -> Commit:
         """`commit`, or the version of its change the block has now."""
@@ -755,9 +762,8 @@ class MutableBookmarks(Bookmarks, MutableMapping[str, Bookmark]):
         super().__init__(tx)
         self._tx = tx
 
-    def __setitem__(self, name: str, revision: RevsetLike | Bookmark) -> None:  # type: ignore[override]
-        target = revision.target if isinstance(revision, Bookmark) else revision
-        self._tx.raw.set_bookmark(name, self._tx._resolve(target).raw.id)
+    def __setitem__(self, name: str, revision: RevsetLike) -> None:  # type: ignore[override]
+        self._tx.raw.set_bookmark(name, self._tx._resolve(revision).raw.id)
 
     def __delitem__(self, name: str) -> None:
         if name not in self:
@@ -773,9 +779,8 @@ class MutableTags(Tags, MutableMapping[str, Tag]):
         super().__init__(tx)
         self._tx = tx
 
-    def __setitem__(self, name: str, revision: RevsetLike | Tag) -> None:  # type: ignore[override]
-        target = revision.target if isinstance(revision, Tag) else revision
-        self._tx.raw.set_tag(name, self._tx._resolve(target).raw.id)
+    def __setitem__(self, name: str, revision: RevsetLike) -> None:  # type: ignore[override]
+        self._tx.raw.set_tag(name, self._tx._resolve(revision).raw.id)
 
     def __delitem__(self, name: str) -> None:
         if name not in self:

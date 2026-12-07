@@ -307,6 +307,13 @@ unknown symbol as an error rather than an empty set, and its message
 is the only way to tell that case from an ambiguous prefix, so `get`
 reads the message.
 
+**A ref passed as a revision names the ref, not its old target.** A
+`Bookmark`, `Tag` or `RemoteBookmark` becomes jj's exact-name lookup,
+so one held across a block's verbs names where the ref points by then.
+A `Commit` follows its change for the same reason. A list may mix
+strings, commits and refs; anything else is a `TypeError` that lists
+what a revision can be.
+
 **"Not exactly one commit" is one error.** `Repo[...]`, `Repo.get`
 with several, a verb's revision argument, `Revset.one`,
 `Commit.parent` and a conflicted ref's `target` all raise
