@@ -387,10 +387,10 @@ class Atomic:
         self._touched: list[Commit] = []
         self._discarded = False
         # What was already conflicted, so the block is judged on what
-        # it introduced rather than on what it inherited.
-        self._conflicted_before = {
-            commit_id.hex() for commit_id
-            in transaction.revset(repo.settings, "conflicts()")}
+        # it introduced rather than on what it inherited. By change id:
+        # rewriting a conflicted commit, or rebasing onto one, gives a
+        # new commit id to a conflict the block did not cause.
+        self._conflicted_before = self._conflicted_changes()
 
     @property
     def rolled_back(self) -> bool:
@@ -702,15 +702,15 @@ class Atomic:
         did not cause them and refusing them would make the wrapper
         unusable in a repository that has one.
         """
-        now = {commit_id.hex() for commit_id
-               in self._tx.revset(self._repo.settings, "conflicts()")}
-        introduced = sorted(now - self._conflicted_before)
-        if not introduced:
-            return
-        raise ConflictError([
-            self._repo._repo.get_commit(_bindings.CommitId(hexed))
-            .change_id.reverse_hex()[:12]
-            for hexed in introduced])
+        introduced = sorted(self._conflicted_changes() - self._conflicted_before)
+        if introduced:
+            raise ConflictError([change[:12] for change in introduced])
+
+    def _conflicted_changes(self) -> set[str]:
+        """Change ids, reverse hex, of every commit `conflicts()` names
+        as of now."""
+        return {self._repo._repo.get_commit(commit_id).change_id.reverse_hex()
+                for commit_id in self._tx.revset(self._repo.settings, "conflicts()")}
 
 
 @dataclass

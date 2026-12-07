@@ -386,3 +386,27 @@ def test_get_is_none_only_when_nothing_is_named(repo) -> None:
     assert repo.get("main") == repo.bookmarks["main"].target
     with pytest.raises(pyjj.PyjjError, match="names 3"):
         repo.get("main..@-")
+
+
+# ---- conflicts --------------------------------------------------------------
+
+@pytest.fixture
+def conflicted(repo) -> pyjj.Repo:
+    """`@` edits README's second paragraph, rebased onto "add lexer",
+    where that paragraph does not exist yet: a two-sided conflict."""
+    (repo.root / "README.md").write_text("# calc\n\nB\n")
+    repo.snapshot()
+    with repo.transaction("t", allow_conflicts=True) as tx:
+        tx.rebase(revisions="@", onto="subject('add lexer')")
+    assert repo["@"].has_conflict
+    return repo
+
+
+
+
+def test_rewriting_an_already_conflicted_commit_is_not_a_new_conflict(conflicted) -> None:
+    """The block refuses conflicts it introduced. Describing a commit
+    that was conflicted before the block introduces none."""
+    with conflicted.transaction("t") as tx:
+        tx.describe("@", "still conflicted, now described")
+    assert conflicted["@"].subject == "still conflicted, now described"
