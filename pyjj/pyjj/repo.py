@@ -316,6 +316,35 @@ class Repo:
         return Fetched(remote, tuple(stats.failed_ref_names),
                        stats.abandoned_commits, stats.rewritten_commits)
 
+    def undo(self) -> None:
+        """`jj undo`, as its own operation. Repeated, it steps further
+        back, as jj's does; `redo` steps forward again."""
+        self._jump("undo")
+
+    def redo(self) -> None:
+        """`jj redo`, as its own operation."""
+        self._jump("redo")
+
+    def _jump(self, which: Literal["undo", "redo"]) -> None:
+        self._check_live(which)
+        # A restored view may hold conflicts the current one does not;
+        # jj restores them rather than refusing.
+        with self._inner.atomic(which, allow_conflicts=True) as atomic:
+            step = atomic.transaction.undo if which == "undo" else atomic.transaction.redo
+            # The description names the target operation, and the next
+            # undo reads it from there to keep stepping back.
+            _, _, atomic.operation_description = step(self.workspace_name)
+
+    def restore_operation(self, operation: Operation | str) -> None:
+        """`jj op restore OPERATION`: make the repository as `operation`
+        left it, as a new operation. Names as for `at`."""
+        self._check_live("restore_operation")
+        name = operation.id if isinstance(operation, Operation) else operation
+        target = (operation.raw if isinstance(operation, Operation)
+                  else _oplog.resolve(self.raw, operation))
+        with self._inner.atomic(f"restore operation {name}", allow_conflicts=True) as atomic:
+            atomic.transaction.restore_operation(target, None)
+
     @contextmanager
     def transaction(self, description: str, *,
                     allow_conflicts: bool = False,

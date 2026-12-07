@@ -587,6 +587,24 @@ def test_edit_moves_the_working_copy_and_checks_it_out(repo) -> None:
     assert not (repo.root / "src/lexer.py").exists()
 
 
+def test_undo_and_redo_step_through_the_operation_log(repo) -> None:
+    with repo.transaction("t") as tx:
+        tx.describe("@-", "renamed")
+    repo.undo()
+    assert repo["@-"].subject == "wire them up"
+    repo.redo()
+    assert repo["@-"].subject == "renamed"
+
+
+def test_restore_operation_takes_a_short_id(repo) -> None:
+    before = repo.operation
+    with repo.transaction("t") as tx:
+        tx.describe("@-", "renamed")
+    repo.restore_operation(before.short())
+    assert repo["@-"].subject == "wire them up"
+    assert repo.operation.description == f"restore operation {before.short()}"
+
+
 def test_config_reads_typed_values(repo) -> None:
     for key, value in [("test.flag", "true"), ("test.count", "7"),
                        ("test.names", '["a", "b"]'), ("test.word", '"w"')]:

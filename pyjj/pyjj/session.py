@@ -326,6 +326,7 @@ class Repo:
         old_wc_hex = self._repo.view()[self._workspace.workspace_name]
         try:
             yield atomic
+            description = atomic.operation_description or description
             if not allow_conflicts:
                 atomic._refuse_conflicts()
             # `Transaction.commit` refuses pending rewrites. This is
@@ -412,6 +413,10 @@ class Atomic:
         self._allow_immutable = allow_immutable
         self._touched: list[Commit] = []
         self._discarded = False
+        # Replaces the block's description when set before it ends: undo
+        # and redo learn theirs from the binding, which encodes the
+        # target operation in it for the next undo to find.
+        self.operation_description: str | None = None
         # What was already conflicted, so the block is judged on what
         # it introduced rather than on what it inherited. By change id:
         # rewriting a conflicted commit, or rebasing onto one, gives a
