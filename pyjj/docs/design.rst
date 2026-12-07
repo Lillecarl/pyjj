@@ -50,28 +50,41 @@ policy.
 Namespace
 ---------
 
-**Open: this one needs a decision.** `pyjj` re-exports every binding
-class, so `pyjj.Commit` is the binding `Commit`. pyjj-cli and pyjjui use
-those names about 750 times (`pyjj.UserSettings` 149, `pyjj.ReadonlyRepo`
-128, `pyjj.Commit` 103). A Pythonic `Commit` cannot also be
-`pyjj.Commit` without moving them.
+**Decided: `pyjj` is the Pythonic layer, and `pyjj.raw` is the
+bindings.**
 
-A. **`pyjj` becomes the Pythonic layer; the bindings move to
-   `pyjj.raw`** (an alias of `pyjj_bindings`). The default path is the
-   short one: ``import pyjj; repo = pyjj.open()``. The cost is a
-   mechanical rewrite of pyjj-cli and pyjjui, and of croshome's
-   ``land.py``, in one change.
-B. **The Pythonic layer stays in a subpackage** (`pyjj.next` renamed
-   to something permanent). Nothing breaks. But the default path gets
-   the longer name, and `pyjj.Commit` and the subpackage's `Commit`
-   are different types with the same name.
-C. **Different names in one namespace** (`pyjj.Change` beside
-   `pyjj.Commit`). Rejected: the names would say nothing about which
-   layer a type belongs to.
+.. code-block:: text
 
-Recommended: A. The library's purpose is scripts that do not suck, and
-the first line of each one should be the short one. The rewrite is one
-mechanical change, and the type checker finds every miss.
+   pyjj            open, Repo, Transaction, Commit, Revset, ids, errors,
+                   Workflow and the hook decorators
+   pyjj.raw        every name of pyjj_bindings, unchanged
+   pyjj.hunk       hunk specs
+   pyjj.graph      DOT export, graph plan and apply
+   pyjj._policy    private: the refusals, hooks, git export, checkout
+
+The module name matches the attribute: ``commit.raw`` is a
+``pyjj.raw.Commit``. `pyjj_bindings` stays importable, but nothing
+needs that name.
+
+`pyjj` does not star-import the bindings. Seven names exist in both
+layers (`Commit`, `CommitId`, `ChangeId`, `Operation`, `Signature`,
+`Transaction`, `Bookmark`), and a star import lets one layer's name
+replace the other's without a word. `JjError` is the exception: both
+layers raise it, so `pyjj.JjError` is the binding class itself.
+
+`pyjj.session` does not survive as a third layer. Its policy code
+moves to `pyjj._policy`, under the new `Repo` and `Transaction`.
+
+The alternatives were a permanent subpackage for the Pythonic layer,
+which breaks nothing but gives the default path the longer name and
+two types called `Commit`; and different names in one namespace
+(`pyjj.Change` beside `pyjj.Commit`), which say nothing about which
+layer a type belongs to.
+
+The move is two changes, each with a green suite. The first rewrites
+every binding reference to ``pyjj.raw.X`` while `pyjj` still exports
+both, so nothing changes at run time. The second makes the switch, and
+the type checker finds any reference the first one missed.
 
 Two layers, and moving between them
 -----------------------------------
