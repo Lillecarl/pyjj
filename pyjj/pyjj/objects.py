@@ -379,6 +379,21 @@ class _View(Protocol):
     def revs(self, revisions: RevsetLike = ...) -> Revset: ...
 
 
+class FileKind(StrEnum):
+    """What a path is in a tree."""
+
+    FILE = "file"
+    SYMLINK = "symlink"
+    DIRECTORY = "dir"
+    #: A Git submodule: the tree records a commit id, not content.
+    SUBMODULE = "submodule"
+    ABSENT = "absent"
+    #: A conflict between versions of a file, which has marker text.
+    FILE_CONFLICT = "file-conflict"
+    #: Any other conflict, such as a file against a directory.
+    OTHER_CONFLICT = "other-conflict"
+
+
 _ABSENT: Final = frozenset({"absent", "dir"})
 
 
@@ -423,6 +438,18 @@ class Tree(Mapping[str, bytes]):
     def under(self, prefix: str) -> list[str]:
         """The paths at or under `prefix`, a file or a directory."""
         return self._commit.list_files([prefix])
+
+    def kind(self, path: str) -> FileKind:
+        """What `path` is. A directory and an absent path are not in the
+        mapping, but `kind` tells them apart."""
+        return FileKind(self._commit.file_kind(path))
+
+    def is_executable(self, path: str) -> bool:
+        """Whether `path` is a file with the executable bit set. False
+        for a symlink or a conflict; `KeyError` when absent."""
+        if path not in self:
+            raise KeyError(path)
+        return bool(self._commit.is_executable(path))
 
 
 class Commit:

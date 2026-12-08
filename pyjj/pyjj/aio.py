@@ -80,6 +80,7 @@ if TYPE_CHECKING:
         Fetched,
         Pushed,
         FileChange,
+        FileKind,
         FileStat,
         Hunk,
         Signature,
@@ -979,6 +980,12 @@ class AsyncTree:
 
     async def under(self, prefix: str) -> list[str]:
         return await self._run(lambda tree: tree.under(prefix))
+
+    async def kind(self, path: str) -> FileKind:
+        return await self._run(lambda tree: tree.kind(path))
+
+    async def is_executable(self, path: str) -> bool:
+        return await self._run(lambda tree: tree.is_executable(path))
 
     def __contains__(self, path: object) -> NoReturn:
         raise TypeError("an AsyncTree is read with await: use `await tree.exists(path)`")

@@ -65,6 +65,10 @@ Values
    :members:
    :undoc-members:
 
+.. autoclass:: FileKind
+   :members:
+   :undoc-members:
+
 .. autoclass:: FileStat
    :members:
 

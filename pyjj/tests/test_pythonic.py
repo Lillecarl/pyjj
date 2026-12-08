@@ -127,6 +127,22 @@ def test_tree_is_a_mapping(repo) -> None:
     assert set(tree) == {"README.md", "src/lexer.py", "src/main.py", "src/parser.py"}
 
 
+def test_tree_kinds_and_the_executable_bit(repo) -> None:
+    (repo.root / "run.sh").write_text("#!/bin/sh\n")
+    (repo.root / "run.sh").chmod(0o755)
+    (repo.root / "link").symlink_to("README.md")
+    repo.snapshot()
+    tree = repo["@"].tree
+    kinds = {path: tree.kind(path) for path in ("run.sh", "link", "src", "nope")}
+    assert kinds == {"run.sh": pyjj.FileKind.FILE, "link": pyjj.FileKind.SYMLINK,
+                     "src": pyjj.FileKind.DIRECTORY, "nope": pyjj.FileKind.ABSENT}
+    assert tree.is_executable("run.sh")
+    assert not tree.is_executable("README.md")
+    assert not tree.is_executable("link")
+    with pytest.raises(KeyError):
+        tree.is_executable("nope")
+
+
 def test_a_missing_bookmark_is_a_key_error(repo) -> None:
     assert "main" in repo.bookmarks
     with pytest.raises(KeyError):

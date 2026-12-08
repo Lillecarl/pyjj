@@ -72,6 +72,7 @@ from .objects import Conflict as Conflict
 from .objects import Edge as Edge
 from .objects import EdgeKind as EdgeKind
 from .objects import FileChange as FileChange
+from .objects import FileKind as FileKind
 from .objects import FileStat as FileStat
 from .objects import GraphRow as GraphRow
 from .objects import Hunk as Hunk
@@ -110,7 +111,7 @@ __all__ = [
     "AsyncTree", "BackendError", "Bookmark", "BookmarkUpdate", "Bookmarks", "ChangeId",
     "ChangeKind", "CheckoutError", "Commit", "CommitId", "ConfigError", "Conflict",
     "ConflictError", "CrossWorkspaceError", "Edge", "EdgeKind", "Fetched", "FileChange",
-    "FileStat", "GitExportError", "GitFetchError", "GitImportError",
+    "FileKind", "FileStat", "GitExportError", "GitFetchError", "GitImportError",
     "GitObjectFormatMismatchError", "GitPushError", "GraphRow", "HookPoint", "HookRefusal",
     "Hunk", "HunkKind", "Identity", "IdentityContext", "JjError", "MutableBookmarks",
     "MutableTags", "NonFastForwardError", "Operation", "PendingRepo", "PushContext",

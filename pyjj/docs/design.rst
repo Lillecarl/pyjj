@@ -331,8 +331,8 @@ Beyond that, these are not covered yet, and each needs ``.raw`` today:
 - workspaces: listing, add, forget, rename, update-stale, sparse
   patterns, and creating a repository (init, clone);
 - the operation log beyond listing: diff, revert, abandon;
-- the rarer rewrites: fix, converge, parallelize, the executable bit,
-  signing, and running a command per commit.
+- the rarer rewrites: fix, converge, parallelize, setting the
+  executable bit, signing, and running a command per commit.
 
 Conflicts read as `Conflict` values with jj's marker text, and
 `Transaction.resolve` takes that text back edited, or keeps one side
