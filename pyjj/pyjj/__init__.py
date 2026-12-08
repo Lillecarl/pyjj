@@ -47,7 +47,10 @@ from .aio import AsyncRepo as AsyncRepo
 from .aio import AsyncRevset as AsyncRevset
 from .aio import AsyncTransaction as AsyncTransaction
 from .aio import AsyncTree as AsyncTree
+from .aio import clone_async as clone_async
+from .aio import init_async as init_async
 from .aio import open_async as open_async
+from .create import CreateRefused as CreateRefused
 from .extensions import HookPoint as HookPoint
 from .extensions import HookRefusal as HookRefusal
 from .extensions import Identity as Identity
@@ -112,6 +115,8 @@ from .repo import RemoteBookmarks as RemoteBookmarks
 from .repo import RemoteTags as RemoteTags
 from .repo import MutableTags as MutableTags
 from .repo import Transaction as Transaction
+from .repo import clone as clone
+from .repo import init as init
 from .repo import open as open
 from .push import PushRefused as PushRefused
 from .revset import Revset as Revset
@@ -127,20 +132,21 @@ __all__ = [
     "AbandonedOperations", "Absorbed", "AnnotatedLine", "AsyncCommit", "AsyncRepo",
     "AsyncRevset", "AsyncTransaction", "AsyncTree", "BackendError", "Bookmark",
     "BookmarkUpdate", "Bookmarks", "ChangeEdit", "ChangeId", "ChangeKind", "CheckoutError",
-    "Commit", "CommitId", "ConfigError", "Conflict", "ConflictError", "CrossWorkspaceError",
-    "Edge", "EdgeKind", "Exported", "Fetched", "FileChange", "FileKind", "FileStat",
-    "GitExportError", "GitFetchError", "GitImportError", "GitObjectFormatMismatchError",
-    "GitPushError", "GraphRow", "HookPoint", "HookRefusal", "Hunk", "HunkKind", "Identity",
-    "IdentityContext", "Imported", "JjError", "MutableBookmarks", "MutableTags",
-    "NonFastForwardError", "Operation", "OperationDiff", "PendingRepo", "PushContext",
-    "PushRefused", "PushUpdate", "Pushed", "PyjjError", "RefMove", "RefState", "Remote",
-    "RemoteBookmark", "RemoteBookmarks", "RemoteTag", "RemoteTags", "RemoveRefused", "Repo",
-    "RepoIndexError", "RepoInitError", "RepoLoadError", "RestoreWhat", "RevisionError",
-    "Revset", "RevsetEvalError", "RevsetParseError", "Signature", "SignatureStatus", "Tag",
-    "Tags", "Transaction", "TransactionError", "Tree", "Verification", "Version", "Whitespace",
-    "Workflow", "WorkingCopyError", "WorkspaceAddedContext", "WorkspaceInitError",
-    "WorkspaceLoadError", "WorkspaceRef", "WriteContext", "after_write", "aio", "before_write",
-    "bookmark", "config_files", "create", "extensions", "fast_forward", "hunk", "identity",
-    "open", "open_async", "oplog", "post_push", "pre_push", "push", "quote", "raw", "session",
-    "symbol", "view_diff", "workspace_added", "workspaces", "wscopy",
+    "Commit", "CommitId", "ConfigError", "Conflict", "ConflictError", "CreateRefused",
+    "CrossWorkspaceError", "Edge", "EdgeKind", "Exported", "Fetched", "FileChange", "FileKind",
+    "FileStat", "GitExportError", "GitFetchError", "GitImportError",
+    "GitObjectFormatMismatchError", "GitPushError", "GraphRow", "HookPoint", "HookRefusal",
+    "Hunk", "HunkKind", "Identity", "IdentityContext", "Imported", "JjError",
+    "MutableBookmarks", "MutableTags", "NonFastForwardError", "Operation", "OperationDiff",
+    "PendingRepo", "PushContext", "PushRefused", "PushUpdate", "Pushed", "PyjjError", "RefMove",
+    "RefState", "Remote", "RemoteBookmark", "RemoteBookmarks", "RemoteTag", "RemoteTags",
+    "RemoveRefused", "Repo", "RepoIndexError", "RepoInitError", "RepoLoadError", "RestoreWhat",
+    "RevisionError", "Revset", "RevsetEvalError", "RevsetParseError", "Signature",
+    "SignatureStatus", "Tag", "Tags", "Transaction", "TransactionError", "Tree", "Verification",
+    "Version", "Whitespace", "Workflow", "WorkingCopyError", "WorkspaceAddedContext",
+    "WorkspaceInitError", "WorkspaceLoadError", "WorkspaceRef", "WriteContext", "after_write",
+    "aio", "before_write", "bookmark", "clone", "clone_async", "config_files", "create",
+    "extensions", "fast_forward", "hunk", "identity", "init", "init_async", "open",
+    "open_async", "oplog", "post_push", "pre_push", "push", "quote", "raw", "session", "symbol",
+    "view_diff", "workspace_added", "workspaces", "wscopy",
 ]

@@ -75,6 +75,7 @@ if TYPE_CHECKING:
     from pyjj_bindings import ReadonlyRepo, UserSettings, Workspace
 
     from . import workspaces as _workspaces
+    from .create import ObjectHash
     from .repo import WorkspaceNames
     from .objects import (
         AbandonedOperations,
@@ -105,6 +106,24 @@ async def open_async(path: str | Path | None = None, *, snapshot: bool = True) -
     """`pyjj.open`, off the event loop."""
     return AsyncRepo(await anyio.to_thread.run_sync(
         functools.partial(_repo.open, path, snapshot=snapshot)))
+
+
+async def init_async(path: str | Path, *, colocate: bool | None = None,
+                     git_repo: str | Path | None = None,
+                     object_hash: ObjectHash | None = None) -> AsyncRepo:
+    """`pyjj.init`, off the event loop."""
+    return AsyncRepo(await anyio.to_thread.run_sync(functools.partial(
+        _repo.init, path, colocate=colocate, git_repo=git_repo, object_hash=object_hash)))
+
+
+async def clone_async(source: str, path: str | Path | None = None, *, remote: str = "origin",
+                      colocate: bool | None = None, branches: Sequence[str] | None = None,
+                      tags: Sequence[str] | None = None, depth: int | None = None,
+                      object_hash: ObjectHash | None = None) -> AsyncRepo:
+    """`pyjj.clone`, off the event loop."""
+    return AsyncRepo(await anyio.to_thread.run_sync(functools.partial(
+        _repo.clone, source, path, remote=remote, colocate=colocate, branches=branches,
+        tags=tags, depth=depth, object_hash=object_hash)))
 
 
 class _Pending(Generic[_T]):

@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, Any, Generic, Literal, TypeVar, overload
 
 import pyjj_bindings as _bindings
 
+from . import create as _create
 from . import extensions as _extensions
 from . import hunk as _hunk
 from . import oplog as _oplog
@@ -87,6 +88,52 @@ def open(path: str | Path | None = None, *, snapshot: bool = True) -> Repo:
     if snapshot:
         repo.snapshot()
     return repo
+
+
+def init(path: str | Path, *, colocate: bool | None = None,
+         git_repo: str | Path | None = None,
+         object_hash: _create.ObjectHash | None = None) -> Repo:
+    """`jj git init PATH`: a new repository backed by Git, at `path`,
+    created with its parents when missing.
+
+    `colocate` puts the Git repository at the workspace root, so Git
+    tools see it too; `None` follows ``git.colocate`` (default true).
+    `git_repo` backs the new repository with an existing Git repository
+    and imports its branches and tags; `object_hash` is ``"sha1"`` or
+    ``"sha256"`` for a new one. A ``trunk()`` alias is set when the
+    backing repository's ``upstream`` or ``origin`` names a default
+    branch. Raises `pyjj.create.CreateRefused` when jj would refuse.
+    """
+    created = _create.init(_bindings.UserSettings(), path, colocate=colocate,
+                           git_repo=git_repo, object_hash=object_hash)
+    return _opened(created)
+
+
+def clone(source: str, path: str | Path | None = None, *, remote: str = "origin",
+          colocate: bool | None = None, branches: Sequence[str] | None = None,
+          tags: Sequence[str] | None = None, depth: int | None = None,
+          object_hash: _create.ObjectHash | None = None) -> Repo:
+    """`jj git clone SOURCE PATH`: a new repository fetched from the Git
+    remote `source`, named `remote`.
+
+    `path` defaults to a directory named after `source` here, and must
+    be missing or empty. `@` is a new commit on the remote's default
+    branch, and ``trunk()`` names that branch. `branches` and `tags`
+    narrow what this and later fetches take; `depth` makes a shallow
+    clone. `colocate` is as for `init`. Without `object_hash`, a remote
+    in the other object format is cloned in that one.
+    """
+    created = _create.clone(_bindings.UserSettings(), source, path, remote=remote,
+                            colocate=colocate, branches=branches, tags=tags, depth=depth,
+                            object_hash=object_hash)
+    return _opened(created)
+
+
+def _opened(created: _create.Created) -> Repo:
+    if created.gitignore_error is not None:
+        warnings.warn(f"could not write .jj/.gitignore: {created.gitignore_error}",
+                      stacklevel=3)
+    return open(created.workspace.workspace_root, snapshot=False)
 
 
 #: What `Repo.restore_operation` and `Repo.revert_operation` act on:

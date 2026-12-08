@@ -8,6 +8,12 @@ Opening
 
 .. autofunction:: open
 
+.. autofunction:: init
+
+.. autofunction:: clone
+
+.. autoexception:: CreateRefused
+
 .. autoclass:: Repo
    :members:
 
@@ -190,6 +196,10 @@ Async
 .. currentmodule:: pyjj
 
 .. autofunction:: open_async
+
+.. autofunction:: init_async
+
+.. autofunction:: clone_async
 
 .. autoclass:: AsyncRepo
    :members:
