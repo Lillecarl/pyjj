@@ -806,6 +806,14 @@ class AsyncTransaction:
         return self._wrap(await self._run(lambda: self._sync.set_executable(
             paths, executable, revision=_resolved(revision))))
 
+    async def sign(self, revisions: AsyncRevsetLike | None = None) -> list[AsyncCommit]:
+        return self._wrap_all(await self._run(
+            lambda: self._sync.sign(_maybe(revisions))))
+
+    async def unsign(self, revisions: AsyncRevsetLike) -> list[AsyncCommit]:
+        return self._wrap_all(await self._run(
+            lambda: self._sync.unsign(_resolved(revisions))))
+
 
 def _maybe(value: AsyncRevsetLike | None) -> RevsetLike | None:
     return None if value is None else _resolved(value)

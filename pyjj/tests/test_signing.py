@@ -147,6 +147,38 @@ def test_cli_sign_and_unsign_default_to_what_jj_does(
     assert signed() == [True, True]
 
 
+def test_unsign_then_sign_through_a_transaction(ssh_signing_settings, ssh_signing_workspace_and_repo):
+    ws, _repo = ssh_signing_workspace_and_repo
+    repo = pyjj.Repo.from_raw(ws, ssh_signing_settings)
+    with repo.transaction("unsign") as tx:
+        (unsigned,) = tx.unsign("@")
+    assert not unsigned.is_signed
+    assert not repo["@"].is_signed
+    with repo.transaction("sign") as tx:
+        (signed,) = tx.sign("@")
+    assert signed.is_signed
+    assert repo["@"].verification().status is pyjj.SignatureStatus.GOOD
+
+
+def test_unsign_a_parent_first_list_leaves_both_unsigned(
+        ssh_signing_settings, ssh_signing_workspace_and_repo):
+    """Under `signing.behavior = "own"`, unsigning the parent alone and
+    rebasing would sign the child again."""
+    ws, _repo = ssh_signing_workspace_and_repo
+    repo = pyjj.Repo.from_raw(ws, ssh_signing_settings)
+    with repo.transaction("child") as tx:
+        tx.describe("@", "parent")
+        tx.new(message="child")
+    parent, child = repo["@-"], repo["@"]
+    assert parent.is_signed and child.is_signed
+    with repo.transaction("unsign") as tx:
+        tx.unsign([parent, child])
+    assert [c.is_signed for c in repo.revs("mutable()")] == [False, False]
+    with repo.transaction("sign") as tx:
+        assert len(tx.sign()) == 2
+    assert [c.is_signed for c in repo.revs("mutable()")] == [True, True]
+
+
 def test_a_pyjj_commit_without_a_signature_has_no_verification(workspace, settings) -> None:
     wc = pyjj.Repo.from_raw(workspace, settings)["@"]
     assert not wc.is_signed

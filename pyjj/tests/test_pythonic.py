@@ -241,6 +241,12 @@ def test_set_executable_flips_every_file_under_a_path_in_one_rewrite(repo) -> No
     assert not repo["@-"].tree.is_executable("src/main.py")
 
 
+def test_sign_needs_a_backend(repo) -> None:
+    with pytest.raises(pyjj.PyjjError, match="signing backend"), \
+            repo.transaction("t") as tx:
+        tx.sign("@-")
+
+
 def test_rebase_before_inserts(repo) -> None:
     with repo.transaction("t") as tx:
         tx.rebase(revisions="subject('wire them up')", before="subject('add parser')")

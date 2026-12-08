@@ -35,6 +35,7 @@ from . import oplog as _oplog
 from . import parallelize as _parallelize
 from . import push as _push
 from . import session as _session
+from . import signing as _signing
 from . import workspace_clean as _clean
 from . import workspaces as _workspaces
 from .objects import (
@@ -1583,6 +1584,40 @@ class Transaction:
             current = self.raw.set_executable(current, path, executable).write(self._raw_repo)
         self._atomic._finish(current)
         return self._done(current)[0]
+
+    def sign(self, revisions: RevsetLike | None = None) -> list[Commit]:
+        """`jj sign -r REVISIONS`: sign each with the key `signing.key`
+        names, through `signing.backend`. With no `revisions`, sign what
+        `revsets.sign` names, as jj does (by default every mutable
+        ancestor of ``@``). Raises `PyjjError` when no backend is
+        configured. Returns the signed commits."""
+        backend = self._repo.config("signing.backend")
+        if not backend or backend == "none":
+            raise _session.PyjjError("no signing backend configured (signing.backend)")
+        if revisions is None:
+            revisions = self._repo.config("revsets.sign") or "none()"
+        targets = self._resolve_all(revisions)
+        self._atomic._guard([c.raw for c in targets])
+        return self._resign(targets, "force")
+
+    def unsign(self, revisions: RevsetLike) -> list[Commit]:
+        """`jj unsign -r REVISIONS`: drop each signature. Unsigned
+        commits are left as they are. Returns the targets as they are
+        now."""
+        targets = self._resolve_all(revisions)
+        # jj refuses an immutable target even when it would skip it.
+        self._atomic._guard([c.raw for c in targets])
+        self._resign([c for c in targets if c.raw.is_signed], "drop")
+        return [self._follow(c) for c in targets]
+
+    def _resign(self, targets: list[Commit],
+                behavior: Literal["drop", "force"]) -> list[Commit]:
+        ordered = self._evaluate(_text(targets))
+        written = _signing.rewrite(self.raw, self.settings, self._raw_repo,
+                                   [c.raw for c in ordered], behavior)
+        # Followers keep their trees; only their parents changed.
+        self._atomic._finish(*written)
+        return [self._follow(c) for c in targets]
 
 
 def _targets(view: Repo | PendingRepo | Transaction,
