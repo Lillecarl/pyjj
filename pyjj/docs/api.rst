@@ -244,6 +244,35 @@ reads ids only and can be called on its own:
 .. autoclass:: pyjj.parallelize.Plan
    :members:
 
+`Transaction.next` and `Transaction.prev` land on what
+`pyjj.movement.target` names, a revset in jj's own language:
+
+.. autofunction:: pyjj.movement.target
+
+`Repo.bisect` is ``jj bisect run``. It ends with a `Bisected`, and
+`pyjj.bisect.search` is its loop, which the CLI drives too:
+
+.. autoclass:: Bisected
+   :members:
+
+.. autoclass:: BisectOutcome
+   :members:
+
+.. autofunction:: pyjj.bisect.search
+
+.. autoexception:: pyjj.bisect.PreconditionFailed
+
+`Transaction.metaedit` and `Transaction.simplify_parents` write through
+one walk each; the CLI calls the same functions:
+
+.. autoclass:: pyjj.metaedit.Edit
+
+.. autofunction:: pyjj.metaedit.rewrite
+
+.. autofunction:: pyjj.simplify.plan
+
+.. autofunction:: pyjj.simplify.reparent
+
 .. autoclass:: PendingRepo
    :members:
 

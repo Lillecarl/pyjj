@@ -277,7 +277,8 @@ function gets the sync `Transaction` on the block's thread.
 The alternatives were ``_async`` siblings on every method, as the
 bindings and `pyjj.session` have, which puts both colours on one
 object and turns the sync API's properties into methods; and no async
-API at all, which keeps `pyjj.session` alive for pyjjui.
+API at all, which leaves an async caller such as pyjjui on the
+bindings' ``_async`` methods.
 
 Hooks and workflows
 -------------------
@@ -322,17 +323,11 @@ Not covered yet
 `pyjj` now has everything `pyjj.session` had: `Transaction.absorb`, ``hunks=`` on
 `Transaction.squash` and `Transaction.split`,
 ``restore_descendants=`` on `Transaction.abandon`, and
-`Revset.graph` for `jj log`'s rows. pyjjui still uses `pyjj.session`.
+`Revset.graph` for `jj log`'s rows. pyjjui does not use `pyjj.session`:
+it works on `pyjj.raw` directly.
 
-Beyond that, these are not covered yet, and each needs ``.raw`` today:
-
-- writing a file's content into a commit (``jj file edit``,
-  ``jj file delete``), and ``jj file track``/``untrack``;
-- ``jj metaedit`` (author, committer, change id), ``jj simplify-parents``,
-  and ``jj next``/``prev``;
-- renaming a bookmark, and ``jj bookmark advance``;
-- ``jj bisect``;
-- ``jj git colocation``.
+Every command the bindings reach has a verb here, and ``.raw`` is for
+details, not for gaps.
 
 Conflicts read as `Conflict` values with jj's marker text, and
 `Transaction.resolve` takes that text back edited, or keeps one side
@@ -345,10 +340,13 @@ The rarer rewrites
 ------------------
 
 `Transaction.fix`, `Transaction.parallelize`, `Transaction.set_executable`,
-`Transaction.sign`, `Transaction.unsign`, `Transaction.run_each` and
-`Repo.converge` follow one rule: the decision lives in a pyjj module the
-CLI calls too (`pyjj.fix`, `pyjj.parallelize`, `pyjj.signing`,
-`pyjj.run`, `pyjj.converge`), so the two cannot drift apart. Porting
+`Transaction.sign`, `Transaction.unsign`, `Transaction.run_each`,
+`Transaction.metaedit`, `Transaction.simplify_parents`,
+`Transaction.next`, `Transaction.prev` and `Repo.converge` follow one
+rule: the decision lives in a pyjj module the CLI calls too
+(`pyjj.fix`, `pyjj.parallelize`, `pyjj.signing`, `pyjj.run`,
+`pyjj.converge`, `pyjj.metaedit`, `pyjj.simplify`, `pyjj.movement`), so
+the two cannot drift apart. Porting
 each one from jj's source found the CLI wrong somewhere, and each
 finding is a parity scenario.
 
@@ -358,7 +356,19 @@ decide; `Repo.converge` takes them as keywords, and `ConvergeRefused`
 names the ones it needs. ``jj fix`` runs external tools; `Transaction.fix`
 runs the configured ones by default, and ``fixer=`` replaces them with a
 Python function. ``jj run`` runs a command; `Transaction.run_each` takes
-an argv or a function.
+an argv or a function. ``jj next`` asks which commit to take when
+several qualify; `Transaction.next` takes ``choose=``, a function that
+picks one. ``jj bisect run`` checks each revision out and runs a
+command; `Repo.bisect` takes an argv or a function, and with
+``check_out=False`` a function reads each commit itself and the search
+writes no operation.
+
+**A commit is written once.** jj rewrites the targets of ``metaedit``
+and ``simplify-parents`` and everything after them in one walk, parents
+first, so a target under another target gets one new version.
+Rewriting each target and rebasing after it writes the lower one twice:
+the commit ids agree, but evolog shows the extra version.
+`pyjj.metaedit` and `pyjj.simplify` walk the way jj does.
 
 `Transaction.run_each` is not called ``run``: `AsyncTransaction.run`
 already names the way down to the synchronous transaction, and the async
