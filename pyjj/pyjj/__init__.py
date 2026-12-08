@@ -32,6 +32,7 @@ from pyjj_bindings import __version__ as __version__
 from . import aio as aio
 from . import bisect as bisect
 from . import colocation as colocation
+from . import bookmark_moves as bookmark_moves
 from . import config_files as config_files
 from . import converge as converge
 from . import create as create
@@ -164,9 +165,9 @@ __all__ = [
     "TransactionError", "Tree", "Verification", "Version", "Whitespace", "Workflow",
     "WorkingCopyError", "WorkspaceAddedContext", "WorkspaceInitError", "WorkspaceLoadError",
     "WorkspaceRef", "WriteContext", "after_write", "aio", "before_write", "bisect", "bookmark",
-    "bookmark_moves", "clone", "clone_async", "config_files", "converge", "create",
-    "extensions", "fast_forward", "fix", "hunk", "identity", "init", "init_async", "metaedit",
-    "movement", "open", "open_async", "oplog", "parallelize", "post_push", "pre_push", "push",
-    "quote", "raw", "run", "session", "signing", "simplify", "symbol", "view_diff",
-    "workspace_added", "workspace_clean", "workspaces", "wscopy",
+    "bookmark_moves", "clone", "clone_async", "colocation", "config_files", "converge",
+    "create", "extensions", "fast_forward", "fix", "hunk", "identity", "init", "init_async",
+    "metaedit", "movement", "open", "open_async", "oplog", "parallelize", "post_push",
+    "pre_push", "push", "quote", "raw", "run", "session", "signing", "simplify", "symbol",
+    "view_diff", "workspace_added", "workspace_clean", "workspaces", "wscopy",
 ]

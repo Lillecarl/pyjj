@@ -434,6 +434,20 @@ def test_metaedit_leaves_a_commit_already_as_asked(repo) -> None:
     assert forced != old and forced.change_id == old.change_id
 
 
+def test_colocation_round_trip(repo) -> None:
+    assert repo.colocated
+    assert repo.colocate(False)
+    assert not repo.colocated
+    assert not (repo.root / ".git").exists()
+    assert not repo.colocate(False)
+    with repo.transaction("t") as tx:
+        tx.describe("@", "still works\n")
+    assert repo.colocate()
+    assert repo.colocated
+    assert (repo.root / ".git").is_dir()
+    assert repo["@"].description == "still works\n"
+
+
 def test_bisect_with_a_function_writes_nothing(repo) -> None:
     before = repo.operation
     found = repo.bisect("main..@-", lambda c: "src/lexer.py" not in c.tree, check_out=False)

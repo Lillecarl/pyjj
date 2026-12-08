@@ -481,6 +481,14 @@ class AsyncRepo:
                 self._sync.track, filesets, include_ignored=include_ignored))
 
     @property
+    def colocated(self) -> _Pending[bool]:
+        return _Pending(lambda: self._run(lambda: self._sync.colocated))
+
+    async def colocate(self, enabled: bool = True) -> bool:
+        with self._exclusive("colocate"):
+            return await _own_thread(functools.partial(self._sync.colocate, enabled))
+
+    @property
     def remotes(self) -> _Pending[dict[str, Remote]]:
         return _Pending(lambda: self._run(lambda: self._sync.remotes))
 

@@ -32,6 +32,7 @@ import pyjj_bindings as _bindings
 
 from . import bisect as _bisect
 from . import bookmark_moves as _bookmark_moves
+from . import colocation as _colocation
 from . import converge as _converge
 from . import create as _create
 from . import extensions as _extensions
@@ -588,6 +589,40 @@ class Repo:
         self._check_live("rename_workspace")
         self.workspace.rename_workspace(self.settings, new_name)
         self.reload()
+
+    @property
+    def colocated(self) -> bool:
+        """Whether this workspace shares its directory with a Git
+        repository, so Git tools see it (`jj git colocation status`)."""
+        return self.workspace.is_colocated()
+
+    def colocate(self, enabled: bool = True) -> bool:
+        """`jj git colocation enable`, or ``disable`` with
+        ``enabled=False``: move the Git repository to the workspace root,
+        or back into ``.jj``. Git's HEAD follows, as one operation when
+        it moves. Returns whether anything changed. Raises
+        `pyjj.colocation.ColocationRefused`, for one when the store is
+        an external Git repository."""
+        self._check_live("colocate")
+        if enabled:
+            moved = _colocation.enable(self.workspace, self.raw, self.settings)
+        else:
+            moved = _colocation.disable(self.workspace, self.settings)
+        if moved is None:
+            return False
+        name = moved.workspace.workspace_name
+        tx = moved.repo.start_transaction(self.settings, None)
+        if enabled:
+            tx.git_reset_head(name, str(moved.workspace.workspace_root))
+        else:
+            tx.clear_git_head(name)
+        if tx.has_changes():
+            tx.commit("set git head to working copy parent" if enabled
+                      else "remove git head reference")
+        # The old Workspace still points at where the Git repository was.
+        self._inner = _session.Repo(moved.workspace, self.settings)
+        self.reload()
+        return True
 
     def untrack(self, paths: str | Sequence[str]) -> None:
         """`jj file untrack PATHS`: drop files from `@` and stop
