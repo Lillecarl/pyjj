@@ -328,7 +328,6 @@ Beyond that, these are not covered yet, and each needs ``.raw`` today:
 
 - workspaces: listing, add, forget, rename, update-stale, sparse
   patterns, and creating a repository (init, clone);
-- the operation log beyond listing: diff;
 - the rarer rewrites: fix, converge, parallelize, setting the
   executable bit, signing, and running a command per commit.
 

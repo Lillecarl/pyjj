@@ -63,6 +63,18 @@ async def test_reads_match_the_sync_layer(repo) -> None:
     assert tip.id.startswith(await tip.short_id)
 
 
+async def test_history_reads_hand_out_async_commits(repo) -> None:
+    async with repo.transaction("rename") as tx:
+        await tx.describe("@-", "renamed")
+    diff = await repo.operation_diff()
+    assert all(isinstance(c, pyjj.AsyncCommit) for edit in diff.changes for c in edit.added)
+    tip = await repo["@-"]
+    versions = await tip.evolution()
+    assert isinstance(versions[0].commit, pyjj.AsyncCommit)
+    assert versions[1].commit.subject == "wire them up"
+    assert await versions[1].commit.is_hidden
+
+
 async def test_revsets_build_as_the_sync_ones_do(repo) -> None:
     sync = repo.sync
     built = (repo.revs("main") | "@-").ancestors().since("root()") - repo.revs("@")

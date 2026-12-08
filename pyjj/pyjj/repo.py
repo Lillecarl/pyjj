@@ -36,6 +36,7 @@ from .objects import (
     _Ref,
     Bookmark,
     BookmarkUpdate,
+    ChangeEdit,
     Commit,
     CommitId,
     Edge,
@@ -45,8 +46,11 @@ from .objects import (
     GraphRow,
     Hunk,
     Operation,
+    OperationDiff,
     Imported,
     Pushed,
+    RefMove,
+    RefState,
     Remote,
     RemoteBookmark,
     RemoteTag,
@@ -560,6 +564,48 @@ class Repo:
         stats = self.workspace.op_abandon(text)
         self.reload()
         return AbandonedOperations(stats.abandoned_count, stats.rewritten_count)
+
+    def operation_diff(self, operation: Operation | str = "@", *,
+                       since: Operation | str | None = None,
+                       changes_in: RevsetLike | None = None) -> OperationDiff:
+        """What `operation` changed: `jj op diff`. Against `since` when
+        given, else against the operation's parents merged.
+
+        `changes_in` limits which changed commits are listed one by one,
+        by default ``revsets.op-diff-changes-in``; the rest are counted
+        in `OperationDiff.hidden` and `visible`. Commits read as of
+        `operation`, from a view pinned there.
+        """
+        target = self._operation(operation)
+        if since is not None:
+            base = self._operation(since)
+        elif target.parent_ids:
+            base = self.raw.merge_operations(target.parents())
+        else:
+            raise ValueError("the root operation has no parent; name one with since=")
+        after_repo = self.raw.load_at_operation(target)
+        raw = after_repo.operation_diff(
+            self.raw.load_at_operation(base), self.settings,
+            None if changes_in is None else _text(changes_in))
+        view = Repo._pinned(self.workspace, self.settings, after_repo)
+
+        def commits(raws: list[_bindings.Commit]) -> tuple[Commit, ...]:
+            return tuple(view._commit(c) for c in raws)
+
+        def state(side: _bindings.RefTargetSummary) -> RefState:
+            tracked = None if side.state is None else side.state == "tracked"
+            return RefState(commits(side.commits), commits(side.removed_commits),
+                            side.conflict, tracked)
+
+        def moves(changes: list[_bindings.RefChange]) -> tuple[RefMove, ...]:
+            return tuple(RefMove(c.name, c.remote, state(c.before), state(c.after))
+                         for c in changes)
+
+        return OperationDiff(
+            tuple(ChangeEdit(commits(c.added), commits(c.removed)) for c in raw.changes),
+            moves(raw.changed_working_copies), moves(raw.changed_local_bookmarks),
+            moves(raw.changed_local_tags), moves(raw.changed_remote_bookmarks),
+            moves(raw.changed_remote_tags), raw.elided_newly_hidden, raw.elided_newly_visible)
 
     def _operation(self, operation: Operation | str) -> _bindings.Operation:
         if isinstance(operation, Operation):

@@ -948,6 +948,29 @@ def test_abandon_operations_drops_them_from_the_log(repo) -> None:
         repo.abandon_operations(repo.operation)
 
 
+def test_operation_diff_names_rewrites_and_ref_moves(repo) -> None:
+    old = repo["@-"]
+    start = repo.operation
+    with repo.transaction("rename") as tx:
+        tx.describe("@-", "renamed")
+    new = repo["@-"]
+    diff = repo.operation_diff()
+    assert pyjj.ChangeEdit(added=(new,), removed=(old,)) in diff.changes
+    assert diff.bookmarks == ()
+    with repo.transaction("bookmark") as tx:
+        tx.bookmarks["later"] = "@-"
+    (moved,) = repo.operation_diff().bookmarks
+    assert (moved.name, moved.remote) == ("later", None)
+    assert not moved.before.exists
+    assert moved.after.targets == (new,)
+    both = repo.operation_diff(since=start)
+    assert [m.name for m in both.bookmarks] == ["later"]
+    assert any(c.added == (new,) for c in both.changes)
+    root = list(repo.operations())[-1]
+    with pytest.raises(ValueError, match="root"):
+        repo.operation_diff(root)
+
+
 def test_config_reads_typed_values(repo) -> None:
     for key, value in [("test.flag", "true"), ("test.count", "7"),
                        ("test.names", '["a", "b"]'), ("test.word", '"w"')]:

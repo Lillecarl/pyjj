@@ -118,6 +118,18 @@ Values
 .. autoclass:: AbandonedOperations
    :members:
 
+.. autoclass:: OperationDiff
+   :members:
+
+.. autoclass:: ChangeEdit
+   :members:
+
+.. autoclass:: RefMove
+   :members:
+
+.. autoclass:: RefState
+   :members:
+
 Changing
 --------
 

@@ -27,7 +27,7 @@ from . import hunk as _hunk
 from .session import PyjjError, RevisionError
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
     from pyjj_bindings import ReadonlyRepo, UserSettings
 
@@ -41,6 +41,7 @@ _HEX_DIGITS: Final = "0123456789abcdef"
 #: The commit type a value carries: `Commit`, or `pyjj.aio.AsyncCommit`
 #: for a value an `AsyncRepo` handed out.
 _C = TypeVar("_C", default="Commit")
+_D = TypeVar("_D")
 
 
 class CommitId(str):
@@ -271,6 +272,82 @@ class Fetched:
     failed: tuple[str, ...]
     abandoned: int
     rewritten: int
+
+
+@dataclass(frozen=True, slots=True)
+class RefState(Generic[_C]):
+    """One side of a ref an operation moved.
+
+    `targets` is where it points: one commit, or several while it is
+    conflicted, when `removed` holds the conflict's other terms. Both
+    are empty when the ref did not exist on that side. `tracked` is
+    whether a remote ref was tracked, and `None` for a local one.
+    """
+
+    targets: tuple[_C, ...]
+    removed: tuple[_C, ...]
+    is_conflicted: bool
+    tracked: bool | None
+
+    @property
+    def exists(self) -> bool:
+        return bool(self.targets or self.removed)
+
+
+@dataclass(frozen=True, slots=True)
+class RefMove(Generic[_C]):
+    """A ref an operation moved: a working copy, bookmark or tag, with
+    `remote` set for a remote one."""
+
+    name: str
+    remote: str | None
+    before: RefState[_C]
+    after: RefState[_C]
+
+
+@dataclass(frozen=True, slots=True)
+class ChangeEdit(Generic[_C]):
+    """One change an operation created, rewrote or abandoned: `added`
+    holds its new versions, empty when abandoned; `removed` holds what
+    they replaced, empty when created."""
+
+    added: tuple[_C, ...]
+    removed: tuple[_C, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class OperationDiff(Generic[_C]):
+    """What changed between two operations: `jj op diff`.
+
+    `changes` lists changed changes in jj's order, limited by the
+    ``changes_in`` revset; `hidden` and `visible` estimate, as
+    ``(lower, upper)``, how many newly hidden and newly visible commits
+    that left out. An `upper` of `None` means no bound.
+    """
+
+    changes: tuple[ChangeEdit[_C], ...]
+    working_copies: tuple[RefMove[_C], ...]
+    bookmarks: tuple[RefMove[_C], ...]
+    tags: tuple[RefMove[_C], ...]
+    remote_bookmarks: tuple[RefMove[_C], ...]
+    remote_tags: tuple[RefMove[_C], ...]
+    hidden: tuple[int, int | None]
+    visible: tuple[int, int | None]
+
+    def map(self, fn: Callable[[_C], _D]) -> OperationDiff[_D]:
+        """The same diff with every commit passed through `fn`."""
+        def state(s: RefState[_C]) -> RefState[_D]:
+            return RefState(tuple(map(fn, s.targets)), tuple(map(fn, s.removed)),
+                            s.is_conflicted, s.tracked)
+
+        def moves(ms: tuple[RefMove[_C], ...]) -> tuple[RefMove[_D], ...]:
+            return tuple(RefMove(m.name, m.remote, state(m.before), state(m.after)) for m in ms)
+
+        return OperationDiff(
+            tuple(ChangeEdit(tuple(map(fn, c.added)), tuple(map(fn, c.removed)))
+                  for c in self.changes),
+            moves(self.working_copies), moves(self.bookmarks), moves(self.tags),
+            moves(self.remote_bookmarks), moves(self.remote_tags), self.hidden, self.visible)
 
 
 @dataclass(frozen=True, slots=True)

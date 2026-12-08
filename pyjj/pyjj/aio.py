@@ -75,6 +75,7 @@ if TYPE_CHECKING:
 
     from .objects import (
         AbandonedOperations,
+        OperationDiff,
         AnnotatedLine,
         ChangeId,
         CommitId,
@@ -441,6 +442,15 @@ class AsyncRepo:
         with self._exclusive("restore_operation"):
             await _own_thread(functools.partial(
                 self._sync.restore_operation, operation, what=what))
+
+    async def operation_diff(self, operation: Operation | str = "@", *,
+                             since: Operation | str | None = None,
+                             changes_in: AsyncRevsetLike | None = None
+                             ) -> OperationDiff[AsyncCommit]:
+        scope = None if changes_in is None else _plain(changes_in)
+        diff = await self._run(lambda: self._sync.operation_diff(
+            operation, since=since, changes_in=scope))
+        return diff.map(self._wrap)
 
     async def abandon_operations(self, operations: Operation | str) -> AbandonedOperations:
         with self._exclusive("abandon_operations"):
