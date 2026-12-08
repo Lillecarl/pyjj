@@ -578,6 +578,21 @@ class Repo:
         self.workspace.rename_workspace(self.settings, new_name)
         self.reload()
 
+    def untrack(self, paths: str | Sequence[str]) -> None:
+        """`jj file untrack PATHS`: drop files from `@` and stop
+        tracking them; they stay on disk. Each must be ignored (by a
+        ``.gitignore``), or the next snapshot would add it straight
+        back: then nothing is written and `PyjjError` names the first.
+        Paths are relative to the workspace root."""
+        self._check_live("untrack")
+        chosen = [paths] if isinstance(paths, str) else list(paths)
+        _, added_back = self.workspace.untrack_paths(self.settings, chosen)
+        if added_back:
+            raise _session.PyjjError(
+                f"'{added_back[0]}' is not ignored; files that are not ignored "
+                "are added back by the next snapshot")
+        self.reload()
+
     def _workspace_names(self, names: WorkspaceNames) -> list[str]:
         items = [names] if isinstance(names, str | WorkspaceRef) else list(names)
         chosen = list(dict.fromkeys(str(item) for item in items))
@@ -1757,6 +1772,57 @@ class Transaction:
             current = self.raw.set_executable(current, path, executable).write(self._raw_repo)
         self._atomic._finish(current)
         return self._done(current)[0]
+
+    def write_files(self, contents: Mapping[str, str | bytes | None], *,
+                    revision: RevsetLike = "@",
+                    restore_descendants: bool = False) -> Commit:
+        """Set file content in `revision`, in one rewrite: each path
+        gets its bytes (a `str` is written as UTF-8), and `None`
+        removes it. What `jj file edit` does once the editor closes.
+
+        A conflicted path takes the content as it stands; markers in it
+        are plain text here. To resolve part of a conflict through its
+        markers, use `resolve`. Descendants are rebased, or keep their
+        files as they are with `restore_descendants`. Returns the
+        rewritten commit.
+        """
+        target = self._resolve(revision)
+        for path in contents:
+            if target.raw.file_kind(path) == "dir":
+                raise _session.PyjjError(f"write_files: {path} is a directory")
+        overlay = {path: text.encode() if isinstance(text, str) else text
+                   for path, text in contents.items()}
+        return self._rewrite_tree(target, overlay, restore_descendants=restore_descendants)
+
+    def delete_files(self, filesets: str | Sequence[str], *, revision: RevsetLike = "@",
+                     restore_descendants: bool = False) -> Commit:
+        """`jj file delete FILESETS -r REVISION`: remove every file the
+        filesets match, relative to the workspace root. A fileset that
+        names a path matching nothing warns, as jj does. Returns the
+        rewritten commit, or `revision` unchanged when nothing matched.
+        """
+        target = self._resolve(revision)
+        patterns = [filesets] if isinstance(filesets, str) else list(filesets)
+        matched, unmatched = target.raw.match_filesets(
+            self.settings, str(self._repo.root), patterns)
+        if unmatched:
+            warnings.warn(f"no matching entries for paths: {', '.join(unmatched)}",
+                          stacklevel=2)
+        if not matched:
+            return target
+        return self._rewrite_tree(target, dict.fromkeys(matched),
+                                  restore_descendants=restore_descendants)
+
+    def _rewrite_tree(self, target: Commit, overlay: dict[str, bytes | None], *,
+                      restore_descendants: bool) -> Commit:
+        self._atomic._guard([target.raw])
+        written = self.raw.edit_commit_tree(target.raw, overlay).write(self._raw_repo)
+        if restore_descendants:
+            self.raw.reparent_descendants()
+            self._atomic._record(written)
+        else:
+            self._atomic._finish(written)
+        return self._done(written)[0]
 
     def sign(self, revisions: RevsetLike | None = None) -> list[Commit]:
         """`jj sign -r REVISIONS`: sign each with the key `signing.key`

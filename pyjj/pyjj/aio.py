@@ -468,6 +468,10 @@ class AsyncRepo:
         with self._exclusive("rename_workspace"):
             await _own_thread(functools.partial(self._sync.rename_workspace, new_name))
 
+    async def untrack(self, paths: str | Sequence[str]) -> None:
+        with self._exclusive("untrack"):
+            await _own_thread(functools.partial(self._sync.untrack, paths))
+
     @property
     def remotes(self) -> _Pending[dict[str, Remote]]:
         return _Pending(lambda: self._run(lambda: self._sync.remotes))
@@ -855,6 +859,20 @@ class AsyncTransaction:
                              revision: AsyncRevsetLike = "@") -> AsyncCommit:
         return self._wrap(await self._run(lambda: self._sync.set_executable(
             paths, executable, revision=_resolved(revision))))
+
+    async def write_files(self, contents: Mapping[str, str | bytes | None], *,
+                          revision: AsyncRevsetLike = "@",
+                          restore_descendants: bool = False) -> AsyncCommit:
+        return self._wrap(await self._run(lambda: self._sync.write_files(
+            contents, revision=_resolved(revision),
+            restore_descendants=restore_descendants)))
+
+    async def delete_files(self, filesets: str | Sequence[str], *,
+                           revision: AsyncRevsetLike = "@",
+                           restore_descendants: bool = False) -> AsyncCommit:
+        return self._wrap(await self._run(lambda: self._sync.delete_files(
+            filesets, revision=_resolved(revision),
+            restore_descendants=restore_descendants)))
 
     async def sign(self, revisions: AsyncRevsetLike | None = None) -> list[AsyncCommit]:
         return self._wrap_all(await self._run(

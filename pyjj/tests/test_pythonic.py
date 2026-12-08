@@ -335,6 +335,58 @@ def test_set_executable_flips_every_file_under_a_path_in_one_rewrite(repo) -> No
     assert not repo["@-"].tree.is_executable("src/main.py")
 
 
+def test_write_files_sets_and_removes_in_one_rewrite(repo) -> None:
+    before = repo["@-"]
+    with repo.transaction("t") as tx:
+        written = tx.write_files({"new.txt": "hello\n", "README.md": b"replaced\n",
+                                  "src/main.py": None}, revision="@-")
+    assert written.change_id == before.change_id
+    tree = repo["@-"].tree
+    assert tree["new.txt"] == b"hello\n"
+    assert tree["README.md"] == b"replaced\n"
+    assert "src/main.py" not in tree
+    assert repo["@"].tree["new.txt"] == b"hello\n"
+    assert repo["@-"].evolution()[1].commit == before
+
+
+def test_write_files_restoring_descendants_keeps_their_files(repo) -> None:
+    old = repo["@-"].tree["README.md"]
+    with repo.transaction("t") as tx:
+        tx.write_files({"README.md": "changed\n"}, revision="@-",
+                       restore_descendants=True)
+    assert repo["@-"].tree["README.md"] == b"changed\n"
+    assert repo["@"].tree["README.md"] == old
+
+
+def test_write_files_refuses_a_directory(repo) -> None:
+    with pytest.raises(pyjj.PyjjError, match="directory"), repo.transaction("t") as tx:
+        tx.write_files({"src": "x"}, revision="@-")
+
+
+def test_delete_files_takes_filesets(repo) -> None:
+    with repo.transaction("t") as tx, pytest.warns(UserWarning, match="nope"):
+        tx.delete_files(["glob:src/*.py", "nope"], revision="@-")
+    assert repo["@-"].tree.under("src") == []
+    assert "README.md" in repo["@-"].tree
+
+
+def test_untrack_keeps_an_ignored_file_on_disk(repo) -> None:
+    (repo.root / "build.log").write_text("noise\n")
+    repo.snapshot()
+    assert "build.log" in repo.working_copy.tree
+    (repo.root / ".gitignore").write_text("*.log\n")
+    repo.untrack("build.log")
+    assert "build.log" not in repo.working_copy.tree
+    assert (repo.root / "build.log").read_text() == "noise\n"
+
+
+def test_untrack_refuses_a_file_that_is_not_ignored(repo) -> None:
+    before = repo.operation
+    with pytest.raises(pyjj.PyjjError, match="not ignored"):
+        repo.untrack("README.md")
+    assert repo.reload().operation == before
+
+
 def test_sign_needs_a_backend(repo) -> None:
     with pytest.raises(pyjj.PyjjError, match="signing backend"), \
             repo.transaction("t") as tx:

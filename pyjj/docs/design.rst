@@ -368,6 +368,15 @@ facade keeps the sync names.
 binding reads divergence from a `ReadonlyRepo`, and inside a block that
 would be the state before the block's own writes.
 
+**File content goes in as a mapping.** ``jj file edit`` opens an editor
+on one path; `Transaction.write_files` takes what the editor would have
+saved, for any number of paths, and writes them in one rewrite. A
+mutable ``commit.tree[path] = ...`` was the other candidate. It reads
+well, but each assignment would be its own rewrite, and evolog would
+show one version per file. `Repo.untrack` is a `Repo` verb for the same
+reason as `Repo.converge`: it changes the working copy, which a block
+does not own until it exits.
+
 Refs, remotes and the past
 --------------------------
 
