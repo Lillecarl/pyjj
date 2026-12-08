@@ -40,6 +40,7 @@ from . import push as _push
 from . import run as _run
 from . import session as _session
 from . import signing as _signing
+from . import simplify as _simplify
 from . import workspace_clean as _clean
 from . import workspaces as _workspaces
 from .objects import (
@@ -1896,6 +1897,28 @@ class Transaction:
         self._atomic._finish(*outcome.modified.values())
         return [self._commit(outcome.modified[c.id]) if c.id in outcome.modified
                 else self._follow(c) for c in targets]
+
+    def simplify_parents(self, revisions: RevsetLike | None = None) -> list[Commit]:
+        """`jj simplify-parents -r REVISIONS`: drop each parent that
+        another parent already reaches. Trees stay as they are; only
+        the graph changes. With no `revisions`, the ones
+        `revsets.simplify-parents` names, as jj does (by default every
+        mutable ancestor of ``@``). Returns the targets as they are now.
+        """
+        if revisions is None:
+            revisions = (self._repo.config("revsets.simplify-parents")
+                         or "reachable(@, mutable())")
+        targets = self._resolve_all(revisions)
+        if not targets:
+            return []
+        self._atomic._guard([c.raw for c in targets])
+        kept = _simplify.plan([c.raw for c in targets], self._revset_ids)
+        walk = self._evaluate(f"descendants({_text(targets)})")
+        outcome = _simplify.reparent(self.raw, self.settings, self._raw_repo,
+                                     [c.raw for c in walk], kept)
+        self._atomic._finish(*outcome.written.values())
+        return [self._commit(outcome.written[c.id]) if c.id in outcome.written
+                else c for c in targets]
 
     def _resign(self, targets: list[Commit],
                 behavior: Literal["drop", "force"]) -> list[Commit]:

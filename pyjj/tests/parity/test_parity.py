@@ -4153,6 +4153,27 @@ def test_simplify_parents_by_source(pair: RepoPair) -> None:
     pair.assert_parity()
 
 
+def test_simplify_parents_writes_a_merge_under_a_merge_once(pair: RepoPair) -> None:
+    """`three` repeats `two`'s redundant edge on top of it. With no
+    arguments jj takes `revsets.simplify-parents`, writes `three` once
+    on the simplified `two`, and counts every target in its operation
+    description."""
+    redundant_merge(pair)
+    pair.op(jj=["new", rev("two"), rev("base"), "-m", "three"])
+    pair.op(jj=["simplify-parents"])
+    pair.assert_parity()
+    cli, py = pair.outputs_asymmetric(
+        ["evolog", "-r", rev("three"), "--no-graph", "-T",
+         'commit.commit_id().short(8) ++ "\n"'],
+        ["evolog", "-r", rev("three"), "--no-graph", "-T", "{{ commit_id_short }}"])
+    assert py == cli
+    cli, py = pair.outputs_asymmetric(
+        ["op", "log", "--no-graph", "-n", "1", "-T", 'self.description() ++ "\n"'],
+        ["op", "log", "--no-graph", "-n", "1", "-T", "{{ description }}"])
+    assert cli.startswith("simplify ")
+    assert py == cli
+
+
 def test_simplify_parents_leaves_a_real_merge_alone(pair: RepoPair) -> None:
     """Neither parent of a genuine merge reaches the other, so nothing
     is dropped."""

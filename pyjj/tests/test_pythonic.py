@@ -434,6 +434,16 @@ def test_metaedit_leaves_a_commit_already_as_asked(repo) -> None:
     assert forced != old and forced.change_id == old.change_id
 
 
+def test_simplify_parents_sees_a_merge_the_block_made(repo) -> None:
+    with repo.transaction("t") as tx:
+        merge = tx.new("subject('wire them up') | subject('add parser')", "merge")
+        assert len(merge.parents) == 2
+        (simple,) = tx.simplify_parents(merge)
+        assert [p.subject for p in simple.parents] == ["wire them up"]
+        assert simple.tree == merge.tree
+    assert [p.subject for p in repo["@"].parents] == ["wire them up"]
+
+
 def test_metaedit_new_change_id_follows_the_commit(repo) -> None:
     old = repo["@-"]
     with repo.transaction("t") as tx:

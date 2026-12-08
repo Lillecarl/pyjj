@@ -45,6 +45,7 @@ from . import raw as raw
 from . import run as run
 from . import session as session
 from . import signing as signing
+from . import simplify as simplify
 from . import workspace_clean as workspace_clean
 from . import workspaces as workspaces
 from . import wscopy as wscopy
@@ -161,5 +162,6 @@ __all__ = [
     "clone_async", "config_files", "converge", "create", "extensions", "fast_forward", "fix",
     "hunk", "identity", "init", "init_async", "metaedit", "open", "open_async", "oplog",
     "parallelize", "post_push", "pre_push", "push", "quote", "raw", "run", "session", "signing",
-    "symbol", "view_diff", "workspace_added", "workspace_clean", "workspaces", "wscopy",
+    "simplify", "symbol", "view_diff", "workspace_added", "workspace_clean", "workspaces",
+    "wscopy",
 ]

@@ -895,6 +895,11 @@ class AsyncTransaction:
             author_timestamp=author_timestamp, update_author_timestamp=update_author_timestamp,
             update_change_id=update_change_id, force_rewrite=force_rewrite)))
 
+    async def simplify_parents(self, revisions: AsyncRevsetLike | None = None
+                               ) -> list[AsyncCommit]:
+        return self._wrap_all(await self._run(
+            lambda: self._sync.simplify_parents(_maybe(revisions))))
+
     async def unsign(self, revisions: AsyncRevsetLike) -> list[AsyncCommit]:
         return self._wrap_all(await self._run(
             lambda: self._sync.unsign(_resolved(revisions))))
