@@ -1126,12 +1126,15 @@ def _require_signing_backend(settings: pyjj.raw.UserSettings) -> int | None:
 
 def _rewrite_signatures(
         args: argparse.Namespace, verb: str,
-        behavior: Literal["drop", "force", "keep", "own"], *, signed_only: bool,
+        behavior: Literal["drop", "force"], *, signed_only: bool,
         pre_check: Callable[[pyjj.raw.UserSettings], int | None] | None = None,
+        default: str | None = None,
 ) -> int:
     """Shared `sign`/`unsign` body.
 
-    Resolves `revisions or ["@"]`, checks the whole target set rewritable
+    Resolves `revisions`, or with none the revset the `default` config
+    key names (`revsets.sign` for `sign`; `unsign` has no default and
+    then changes nothing), checks the whole target set rewritable
     *before* filtering (jj reports an immutable target even when nothing
     would have been rewritten), optionally narrows to signed commits
     (`signed_only`, with jj's `Nothing changed.` when none), then
@@ -1144,7 +1147,9 @@ def _rewrite_signatures(
             code = pre_check(settings)
             if code:
                 return code
-        revs = getattr(args, "revisions", None) or ["@"]
+        revs = getattr(args, "revisions", None)
+        if not revs:
+            revs = [settings.get_string(default) or "none()"] if default else ["none()"]
         targets = _resolve_all(repo, settings, revs)
         _check_rewritable(tx, settings, targets)
         if signed_only:
@@ -1154,10 +1159,9 @@ def _rewrite_signatures(
             if not targets:
                 print("Nothing changed.", file=sys.stderr)
                 return 0
-        for commit in targets:
-            b = tx.rewrite_commit(settings, commit)
-            b.set_sign_behavior(behavior)
-            b.write(repo)
+        # One evaluation orders them children first, as the rewrite needs.
+        ordered = repo.revset(settings, "|".join(c.id.hex() for c in targets) or "none()")
+        pyjj.signing.rewrite(tx, settings, repo, ordered, behavior)
         _finish(tx, f"{verb} {len(targets)} commits", settings, ws, repo)
         return 0
 

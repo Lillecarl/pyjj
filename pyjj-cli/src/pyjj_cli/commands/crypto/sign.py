@@ -16,4 +16,5 @@ if TYPE_CHECKING:
 @command
 def sign(args: argparse.Namespace) -> int:
     return _rewrite_signatures(args, "sign", "force", signed_only=False,
-                               pre_check=_require_signing_backend)
+                               pre_check=_require_signing_backend,
+                               default="revsets.sign")

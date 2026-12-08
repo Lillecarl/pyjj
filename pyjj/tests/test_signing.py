@@ -8,6 +8,7 @@ jj config in production. Skipped if `ssh-keygen` isn't on PATH.
 
 import shutil
 import subprocess
+import sys
 
 import pytest
 
@@ -122,6 +123,28 @@ def test_a_pyjj_commit_checks_its_signature(ssh_signing_settings, ssh_signing_wo
     assert verified is not None
     assert verified.status is pyjj.SignatureStatus.GOOD
     assert verified.display == "pyjj-test"
+
+
+def test_cli_sign_and_unsign_default_to_what_jj_does(
+        tmp_path, ssh_signing_settings, ssh_signing_workspace_and_repo):
+    """No `-r`: `sign` takes `revsets.sign`, `unsign` takes nothing."""
+    root = tmp_path / "repo"
+
+    def cli(*args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run([sys.executable, "-m", "pyjj_cli", "-R", str(root), *args],
+                              capture_output=True, text=True, check=True)
+
+    def signed() -> list[bool]:
+        return [c.is_signed for c in pyjj.open(root, snapshot=False).revs("mutable()")]
+
+    cli("describe", "-m", "first")
+    cli("new", "-m", "second")
+    cli("unsign", "-r", "mutable()")
+    assert signed() == [False, False]
+    cli("sign")
+    assert signed() == [True, True]
+    assert "Nothing changed." in cli("unsign").stderr
+    assert signed() == [True, True]
 
 
 def test_a_pyjj_commit_without_a_signature_has_no_verification(workspace, settings) -> None:

@@ -40,6 +40,7 @@ from . import parallelize as parallelize
 from . import push as push
 from . import raw as raw
 from . import session as session
+from . import signing as signing
 from . import workspace_clean as workspace_clean
 from . import workspaces as workspaces
 from . import wscopy as wscopy
@@ -150,6 +151,6 @@ __all__ = [
     "aio", "before_write", "bookmark", "clone", "clone_async", "config_files", "create",
     "extensions", "fast_forward", "hunk", "identity", "init", "init_async", "open",
     "open_async", "oplog", "parallelize", "post_push", "pre_push", "push", "quote", "raw",
-    "session", "symbol", "view_diff", "workspace_added", "workspace_clean",
+    "session", "signing", "symbol", "view_diff", "workspace_added", "workspace_clean",
     "workspaces", "wscopy",
 ]
