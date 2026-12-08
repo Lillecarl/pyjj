@@ -30,6 +30,7 @@ from pyjj_bindings import WorkspaceLoadError as WorkspaceLoadError
 from pyjj_bindings import __version__ as __version__
 
 from . import aio as aio
+from . import bisect as bisect
 from . import colocation as colocation
 from . import config_files as config_files
 from . import converge as converge
@@ -81,6 +82,8 @@ from .extensions import workspace_added as workspace_added
 from .fast_forward import NonFastForwardError as NonFastForwardError
 from .objects import AbandonedOperations as AbandonedOperations
 from .objects import Absorbed as Absorbed
+from .objects import BisectOutcome as BisectOutcome
+from .objects import Bisected as Bisected
 from .objects import AnnotatedLine as AnnotatedLine
 from .objects import Bookmark as Bookmark
 from .objects import BookmarkUpdate as BookmarkUpdate
@@ -145,11 +148,11 @@ from .workspaces import RemoveRefused as RemoveRefused
 
 __all__ = [
     "AbandonedOperations", "Absorbed", "AnnotatedLine", "AsyncCommit", "AsyncRepo",
-    "AsyncRevset", "AsyncTransaction", "AsyncTree", "BackendError", "Bookmark",
-    "BookmarkUpdate", "Bookmarks", "ChangeEdit", "ChangeId", "ChangeKind", "CheckoutError",
-    "Commit", "CommitId", "ConfigError", "Conflict", "ConflictError", "ConvergeRefused",
-    "CreateRefused", "CrossWorkspaceError", "Edge", "EdgeKind", "Exported", "Fetched",
-    "FileChange", "FileKind", "FileStat", "Fixed", "GitExportError", "GitFetchError",
+    "AsyncRevset", "AsyncTransaction", "AsyncTree", "BackendError", "BisectOutcome", "Bisected",
+    "Bookmark", "BookmarkUpdate", "Bookmarks", "ChangeEdit", "ChangeId", "ChangeKind",
+    "CheckoutError", "Commit", "CommitId", "ConfigError", "Conflict", "ConflictError",
+    "ConvergeRefused", "CreateRefused", "CrossWorkspaceError", "Edge", "EdgeKind", "Exported",
+    "Fetched", "FileChange", "FileKind", "FileStat", "Fixed", "GitExportError", "GitFetchError",
     "GitImportError", "GitObjectFormatMismatchError", "GitPushError", "GraphRow", "HookPoint",
     "HookRefusal", "Hunk", "HunkKind", "Identity", "IdentityContext", "Imported", "JjError",
     "MutableBookmarks", "MutableTags", "NonFastForwardError", "Operation", "OperationDiff",
@@ -160,7 +163,7 @@ __all__ = [
     "RunFailed", "RunResult", "Signature", "SignatureStatus", "Tag", "Tags", "Transaction",
     "TransactionError", "Tree", "Verification", "Version", "Whitespace", "Workflow",
     "WorkingCopyError", "WorkspaceAddedContext", "WorkspaceInitError", "WorkspaceLoadError",
-    "WorkspaceRef", "WriteContext", "after_write", "aio", "before_write", "bookmark",
+    "WorkspaceRef", "WriteContext", "after_write", "aio", "before_write", "bisect", "bookmark",
     "bookmark_moves", "clone", "clone_async", "config_files", "converge", "create",
     "extensions", "fast_forward", "fix", "hunk", "identity", "init", "init_async", "metaedit",
     "movement", "open", "open_async", "oplog", "parallelize", "post_push", "pre_push", "push",

@@ -434,6 +434,28 @@ def test_metaedit_leaves_a_commit_already_as_asked(repo) -> None:
     assert forced != old and forced.change_id == old.change_id
 
 
+def test_bisect_with_a_function_writes_nothing(repo) -> None:
+    before = repo.operation
+    found = repo.bisect("main..@-", lambda c: "src/lexer.py" not in c.tree, check_out=False)
+    assert found.outcome == pyjj.BisectOutcome.FOUND
+    assert found.first.subject == "add lexer"
+    assert repo.reload().operation == before
+
+
+def test_bisect_with_a_command_checks_each_revision_out(repo) -> None:
+    found = repo.bisect("main..@-", ["sh", "-c", "test ! -f src/lexer.py"])
+    assert found.first.subject == "add lexer"
+    assert repo.operation.description.startswith("Updated to revision ")
+
+
+def test_bisect_checks_the_range_ends(repo) -> None:
+    with pytest.raises(pyjj.bisect.PreconditionFailed) as caught:
+        repo.bisect("main..@-", lambda c: True, check_out=False)
+    assert caught.value.check.expected == "bad"
+    found = repo.bisect("main..@-", lambda c: True, check_out=False, trust_endpoints=True)
+    assert found.first.subject == "wire them up"
+
+
 def test_bookmark_rename_moves_the_target(repo) -> None:
     main = repo.bookmarks["main"].target
     with repo.transaction("t") as tx:

@@ -18,6 +18,8 @@ this module wraps rather than repeats.
 
 from __future__ import annotations
 
+import os
+import subprocess
 import time
 import warnings
 from collections.abc import Iterator, Mapping, MutableMapping
@@ -28,6 +30,7 @@ from typing import TYPE_CHECKING, Any, Generic, Literal, TypeVar, overload
 
 import pyjj_bindings as _bindings
 
+from . import bisect as _bisect
 from . import bookmark_moves as _bookmark_moves
 from . import converge as _converge
 from . import create as _create
@@ -48,6 +51,8 @@ from . import workspaces as _workspaces
 from .objects import (
     AbandonedOperations,
     Absorbed,
+    BisectOutcome,
+    Bisected,
     _Ref,
     Bookmark,
     BookmarkUpdate,
@@ -961,6 +966,53 @@ class Repo:
                 change.change_id, [c.id for c in change.commits])
             atomic.transaction.rebase_descendants()
         return self.wrap(converged)
+
+    def bisect(self, revisions: RevsetLike,
+               test: Sequence[str] | Callable[[Commit], bool | None], *,
+               find_good: bool = False, trust_endpoints: bool = False,
+               check_out: bool = True) -> Bisected[Commit]:
+        """`jj bisect run --range REVISIONS`: find the first bad commit.
+
+        `test` judges one revision. A function returns `True` for good,
+        `False` for bad and `None` to skip it; an exception it raises
+        stops the search and propagates. An argv is run in the
+        workspace root with ``JJ_BISECT_TARGET`` set, and its exit
+        status decides: 0 good, 125 skip, 127 abort, anything else bad.
+
+        The heads of `revisions` are assumed bad and the parents of its
+        roots good. Unless `trust_endpoints`, those are tested first,
+        and one that disagrees raises `pyjj.bisect.PreconditionFailed`.
+        With `check_out`, each revision is checked out as ``@`` first,
+        one operation each, as jj does; without it nothing is written,
+        and a function reads the commit itself. `find_good` looks for
+        the first good revision instead.
+        """
+        self._check_live("bisect")
+        bisector = _bindings.Bisector(self.raw, self.settings, [_text(revisions)])
+        root = self.root
+
+        def evaluate(item: _bisect.Check | _bisect.Candidate) -> _bisect.Evaluation:
+            if check_out:
+                with self._inner.atomic(
+                        f"Updated to revision {item.commit.id.hex()} for bisection") as atomic:
+                    atomic.new(item.commit)
+            commit = self.wrap(item.commit)
+            if callable(test):
+                verdict = test(commit)
+                evaluation: _bisect.Evaluation = (
+                    "skip" if verdict is None else "good" if verdict else "bad")
+            else:
+                env = {**os.environ, "JJ_BISECT_TARGET": commit.id}
+                evaluation = _bisect.evaluation_for(
+                    subprocess.run(list(test), cwd=root, env=env, check=False).returncode)
+            self.reload()
+            return evaluation
+
+        result = _bisect.search(bisector, evaluate, find_good=find_good,
+                                verify=not trust_endpoints)
+        return Bisected(BisectOutcome(result.outcome),
+                        tuple(self.wrap(c) for c in result.commits),
+                        tuple(self.wrap(c) for c in result.possibly))
 
     @contextmanager
     def transaction(self, description: str, *,

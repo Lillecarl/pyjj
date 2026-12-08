@@ -45,6 +45,7 @@ from . import repo as _repo
 from . import session as _session
 from .objects import (
     Absorbed,
+    Bisected,
     Bookmark,
     Commit,
     Fixed,
@@ -568,6 +569,19 @@ class AsyncRepo:
                 self._sync.converge, _maybe(revisions), author=author,
                 description=description, parents=_maybe(parents)))
         return None if converged is None else self._wrap(converged)
+
+    async def bisect(self, revisions: AsyncRevsetLike,
+                     test: Sequence[str] | Callable[[Commit], bool | None], *,
+                     find_good: bool = False, trust_endpoints: bool = False,
+                     check_out: bool = True) -> Bisected[AsyncCommit]:
+        """A function `test` runs on a worker thread and gets the
+        synchronous `Commit`, as `AsyncTransaction.run_each`'s does."""
+        with self._exclusive("bisect"):
+            done = await _own_thread(functools.partial(
+                self._sync.bisect, _resolved(revisions), test, find_good=find_good,
+                trust_endpoints=trust_endpoints, check_out=check_out))
+        return Bisected(done.outcome, tuple(self._wrap(c) for c in done.commits),
+                        tuple(self._wrap(c) for c in done.possibly))
 
     async def revert_operation(self, operation: Operation | str = "@", *,
                                what: Iterable[RestoreWhat] = ("repo", "remote-tracking")

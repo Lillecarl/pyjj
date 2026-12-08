@@ -531,6 +531,36 @@ class Ran(Generic[_C]):
     rebased: int = 0
 
 
+class BisectOutcome(StrEnum):
+    #: `Bisected.commits` holds the first bad revision.
+    FOUND = "found"
+    #: Skipped revisions blur the edge: `Bisected.commits` are the first
+    #: bad ones found, `Bisected.possibly` the skipped ones that may be.
+    FOUND_DESPITE_SKIPS = "found-despite-skips"
+    #: Nothing in the range evaluated bad.
+    INDETERMINATE = "indeterminate"
+    #: An evaluation asked to stop.
+    ABORT = "abort"
+
+
+@dataclass(frozen=True, slots=True)
+class Bisected(Generic[_C]):
+    """How `Repo.bisect` ended. Searching for the first good revision,
+    "bad" reads "good" throughout."""
+
+    outcome: BisectOutcome
+    commits: tuple[_C, ...]
+    possibly: tuple[_C, ...] = ()
+
+    @property
+    def first(self) -> _C:
+        """The one revision found. Raises `PyjjError` when the search
+        found none, or several."""
+        if len(self.commits) != 1:
+            raise PyjjError(f"bisect ended {self.outcome} with {len(self.commits)} revisions")
+        return self.commits[0]
+
+
 class _View(Protocol):
     """What a commit asks when a question needs more than the commit:
     a `Repo`, or a `Transaction` while one is open."""
