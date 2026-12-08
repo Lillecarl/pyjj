@@ -410,6 +410,19 @@ class AsyncRepo:
         with self._exclusive("remove_workspaces"):
             await _own_thread(functools.partial(self._sync.remove_workspaces, names))
 
+    async def update_stale(self) -> AsyncCommit | None:
+        with self._exclusive("update_stale"):
+            fresh = await _own_thread(self._sync.update_stale)
+        return None if fresh is None else self._wrap(fresh)
+
+    @property
+    def sparse_patterns(self) -> _Pending[tuple[str, ...] | None]:
+        return _Pending(lambda: self._run(lambda: self._sync.sparse_patterns))
+
+    async def set_sparse_patterns(self, patterns: Iterable[str] | None) -> None:
+        with self._exclusive("set_sparse_patterns"):
+            await self._run(lambda: self._sync.set_sparse_patterns(patterns))
+
     async def rename_workspace(self, new_name: str) -> None:
         with self._exclusive("rename_workspace"):
             await _own_thread(functools.partial(self._sync.rename_workspace, new_name))

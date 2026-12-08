@@ -1,5 +1,5 @@
-"""What `jj workspace add`, `forget` and `remove` decide, shared by
-`pyjj workspace` and `Repo`.
+"""What `jj workspace add`, `forget`, `remove` and `update-stale`
+decide, shared by `pyjj workspace`, `pyjj sparse` and `Repo`.
 
 `add` makes the workspace, ignores `.jj` in a Git worktree and copies
 what `.wscopy` names. `forget` drops workspaces and the Git worktrees
@@ -278,3 +278,27 @@ def delete_roots(roots: Iterable[Path]) -> dict[Path, OSError | None]:
         else:
             deleted[root] = None
     return deleted
+
+
+def update_stale(workspace: Workspace, settings: UserSettings, args: str | None = None
+                 ) -> CommitId | None:
+    """`jj workspace update-stale`: snapshot the stale working copy at
+    its own operation, so its edits survive, then check out the fresh
+    working-copy commit. Returns that commit's id, or `None` when the
+    working copy was not stale. `args` is the command line to record.
+
+    Load `workspace` without the usual snapshot, which refuses a stale
+    working copy.
+    """
+    _repo, checked_out = workspace.recover_stale(settings, args)
+    if checked_out is not None:
+        # jj snapshots once more: the checkout may have imported git refs.
+        workspace.snapshot(settings, args)
+    return checked_out
+
+
+def ordered_patterns(patterns: Iterable[str]) -> list[str]:
+    """Sparse patterns as jj stores them: deduplicated, and sorted by
+    path component, so `a/b` sorts before `a-b` although `/` is the
+    larger byte."""
+    return sorted(set(patterns), key=lambda p: p.split("/") if p else [])

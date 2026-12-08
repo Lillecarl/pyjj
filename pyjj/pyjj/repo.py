@@ -222,7 +222,12 @@ class Repo:
         """Take the working copy's files into `@`, then read at the
         resulting operation."""
         self._check_live("snapshot")
-        self._inner.snapshot()
+        try:
+            self._inner.snapshot()
+        except _bindings.WorkingCopyError as e:
+            if "working copy is stale" in str(e):
+                e.add_note("In Python: pyjj.open(path, snapshot=False).update_stale()")
+            raise
         return self
 
     def at(self, operation: Operation | str) -> Repo:
@@ -435,6 +440,42 @@ class Repo:
             if error is not None:
                 warnings.warn(f"could not delete {root}: {error}", stacklevel=2)
         self.reload()
+
+    def update_stale(self) -> Commit | None:
+        """`jj workspace update-stale`: bring a working copy another
+        workspace's write left behind up to date. Its files are
+        snapshotted first, so edits made there survive: then the
+        snapshot can become `@` with the files as they are. Returns the
+        commit checked out, or `None` when no checkout was needed.
+
+        A stale working copy refuses the snapshot `open` takes, so open
+        it with ``pyjj.open(path, snapshot=False)``.
+        """
+        self._check_live("update_stale")
+        checked_out = _workspaces.update_stale(self.workspace, self.settings)
+        self.reload()
+        return None if checked_out is None else self.wrap(checked_out)
+
+    @property
+    def sparse_patterns(self) -> tuple[str, ...] | None:
+        """The paths this working copy holds, as `jj sparse list` gives
+        them; `None` when it holds the whole repository."""
+        patterns = self.workspace.sparse_patterns()
+        return None if patterns == [""] else tuple(patterns)
+
+    def set_sparse_patterns(self, patterns: Iterable[str] | None) -> None:
+        """`jj sparse set`: hold only `patterns` (directory paths) in
+        this working copy, or the whole repository for `None`. Files
+        leave and arrive on disk; no operation is written. A file that
+        changed on disk and would have to go is kept, with a warning."""
+        self._check_live("set_sparse_patterns")
+        if isinstance(patterns, str):
+            raise TypeError("sparse patterns are an iterable of paths, not one string")
+        chosen = [""] if patterns is None else _workspaces.ordered_patterns(patterns)
+        stats = self.workspace.set_sparse_patterns(chosen)
+        if stats.skipped_files:
+            warnings.warn(f"{stats.skipped_files} files changed on disk were kept",
+                          stacklevel=2)
 
     def rename_workspace(self, new_name: str) -> None:
         """`jj workspace rename NEW_NAME`: this repository's own

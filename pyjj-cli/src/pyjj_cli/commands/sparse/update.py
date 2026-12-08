@@ -5,6 +5,8 @@ from __future__ import annotations
 import sys
 from typing import TYPE_CHECKING
 
+from pyjj import workspaces
+
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
@@ -13,13 +15,8 @@ if TYPE_CHECKING:
 
 def update_sparse_patterns(ws: pyjj.raw.Workspace, repo: pyjj.raw.ReadonlyRepo, patterns: Iterable[str]) -> None:
     """jj's `update_sparse_patterns_with`: deduplicate and sort, set the
-    patterns, then report the checkout like `print_checkout_stats`.
-
-    jj sorts `RepoPathBuf`s by component, so `a/b` sorts before `a-b`
-    although `/` is the larger byte.
-    """
-    ordered = sorted(set(patterns), key=lambda p: p.split("/") if p else [])
-    stats = ws.set_sparse_patterns(ordered)
+    patterns, then report the checkout like `print_checkout_stats`."""
+    stats = ws.set_sparse_patterns(workspaces.ordered_patterns(patterns))
     if stats.added_files or stats.updated_files or stats.removed_files:
         print(f"Added {stats.added_files} files, modified "
               f"{stats.updated_files} files, removed "

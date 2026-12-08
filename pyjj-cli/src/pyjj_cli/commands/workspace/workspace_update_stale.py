@@ -6,6 +6,7 @@ import sys
 from typing import TYPE_CHECKING
 
 import pyjj
+from pyjj import workspaces
 
 from ..common import (
     _operation_args,
@@ -30,13 +31,11 @@ def workspace_update_stale(args: argparse.Namespace) -> int:
     """
     settings = settings_for(args)
     ws = pyjj.raw.Workspace.load(settings, _workspace_path(args))
-    _repo, checked_out = ws.recover_stale(settings, _operation_args())
+    checked_out = workspaces.update_stale(ws, settings, _operation_args())
     if checked_out is None:
         print("Attempted recovery, but the working copy is not stale.",
               file=sys.stderr)
         return 0
-    # jj snapshots once more: the checkout may have imported git refs.
-    ws.snapshot(settings, _operation_args())
     print(f"Updated working copy to fresh commit {checked_out.hex()[:12]}",
           file=sys.stderr)
     return 0

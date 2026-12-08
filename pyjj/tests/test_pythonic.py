@@ -1101,3 +1101,45 @@ def test_forgetting_its_own_workspace_leaves_no_working_copy(repo) -> None:
     assert repo.workspaces == {}
     with pytest.raises(pyjj.RevisionError):
         repo.working_copy
+
+
+def test_update_stale_recovers_a_working_copy_rewritten_elsewhere(repo, tmp_path) -> None:
+    second = repo.add_workspace(tmp_path / "second", revisions="main")
+    (tmp_path / "second" / "edit.txt").write_text("recorded\n")
+    second.snapshot()
+    with repo.transaction("drop second's edit") as tx:
+        tx.restore(into=repo.workspaces["second"])
+    with pytest.raises(pyjj.WorkingCopyError) as refused:
+        pyjj.open(tmp_path / "second")
+    assert "update_stale" in "\n".join(refused.value.__notes__)
+    stale = pyjj.open(tmp_path / "second", snapshot=False)
+    fresh = stale.update_stale()
+    assert fresh is not None
+    assert stale.working_copy == fresh
+    assert not (tmp_path / "second" / "edit.txt").exists()
+    assert stale.update_stale() is None
+
+
+def test_update_stale_keeps_unsaved_edits(repo, tmp_path) -> None:
+    repo.add_workspace(tmp_path / "second", revisions="main")
+    with repo.transaction("empty second's @") as tx:
+        tx.restore(into=repo.workspaces["second"], from_="root()")
+    (tmp_path / "second" / "unsaved.txt").write_text("mine\n")
+    stale = pyjj.open(tmp_path / "second", snapshot=False)
+    stale.update_stale()
+    kept = [c for c in stale.revs("visible()").list()
+            if "unsaved.txt" in [f.path for f in c.diff()]]
+    assert stale.working_copy in kept
+    assert (tmp_path / "second" / "unsaved.txt").read_text() == "mine\n"
+
+
+def test_sparse_patterns_narrow_and_widen_the_working_copy(repo) -> None:
+    assert repo.sparse_patterns is None
+    repo.set_sparse_patterns(["src", "src", "docs"])
+    assert repo.sparse_patterns == ("docs", "src")
+    assert not (repo.root / "README.md").exists()
+    repo.set_sparse_patterns(None)
+    assert repo.sparse_patterns is None
+    assert (repo.root / "README.md").exists()
+    with pytest.raises(TypeError):
+        repo.set_sparse_patterns("src")
