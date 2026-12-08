@@ -399,6 +399,36 @@ def test_interdiff_compares_changes_not_contents(topics) -> None:
     assert here.interdiff(alpha, paths=["beta.txt"]) == []
 
 
+def test_a_rewritten_commit_is_hidden(repo) -> None:
+    before = repo["@-"]
+    assert not before.is_hidden
+    with repo.transaction("t") as tx:
+        tx.describe("@-", "wired")
+        assert not before.is_hidden, "read before the block, it answers from before"
+        assert tx.revs(pyjj.Revset("none()") | before).one().is_hidden
+        assert not tx["@-"].is_hidden
+    assert before.is_hidden
+    wired = repo["@-"]
+    assert not wired.is_hidden
+    with repo.transaction("t") as tx:
+        tx.abandon(wired)
+    assert wired.is_hidden
+
+
+def test_a_change_with_two_visible_versions_is_divergent(repo) -> None:
+    """A second version that does not claim to rewrite the first leaves
+    both visible, as two concurrent rewrites do."""
+    tip = repo["@-"]
+    assert not tip.is_divergent
+    with repo.transaction("t") as tx:
+        (tx.raw.rewrite_commit(tx.settings, tip.raw).set_description("elsewhere")
+         .clear_rewrite_source().write())
+        assert tx.revs(pyjj.Revset("none()") | tip).one().is_divergent
+    versions = repo.revs(f"change_id({tip.change_id})").list()
+    assert len(versions) == 2
+    assert all(c.is_divergent for c in versions)
+
+
 def test_diff_stats_whitespace_modes(repo) -> None:
     (repo.root / "src/parser.py").write_text("def parse(text):\n    return  text.split()\n")
     repo.snapshot()

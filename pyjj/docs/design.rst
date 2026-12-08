@@ -327,8 +327,7 @@ Beyond that, these are not covered yet, and each needs ``.raw`` today:
 - workspaces: listing, add, forget, rename, update-stale, sparse
   patterns, and creating a repository (init, clone);
 - the operation log beyond listing: diff, revert, abandon;
-- commit history: annotate, evolution, and whether a commit
-  is hidden, divergent or signed;
+- commit history: annotate and evolution;
 - the rarer rewrites: fix, converge, parallelize, the executable bit,
   signing, and running a command per commit.
 

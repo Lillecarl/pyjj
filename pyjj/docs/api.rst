@@ -45,6 +45,13 @@ Values
 .. autoclass:: Signature
    :members:
 
+.. autoclass:: Verification
+   :members:
+
+.. autoclass:: SignatureStatus
+   :members:
+   :undoc-members:
+
 .. autoclass:: FileChange
    :members:
 

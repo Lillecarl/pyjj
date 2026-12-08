@@ -81,6 +81,7 @@ if TYPE_CHECKING:
         FileStat,
         Hunk,
         Signature,
+        Verification,
     )
     from .revset import RevsetLike
 
@@ -855,6 +856,10 @@ class AsyncCommit:
     def has_conflict(self) -> bool:
         return self._sync.has_conflict
 
+    @property
+    def is_signed(self) -> bool:
+        return self._sync.is_signed
+
     # ---- reads --------------------------------------------------------
 
     def _read(self, fn: Callable[[Commit], _T]) -> _Pending[_T]:
@@ -881,6 +886,18 @@ class AsyncCommit:
     @property
     def is_empty(self) -> _Pending[bool]:
         return self._read(lambda c: c.is_empty)
+
+    @property
+    def is_hidden(self) -> _Pending[bool]:
+        return self._read(lambda c: c.is_hidden)
+
+    @property
+    def is_divergent(self) -> _Pending[bool]:
+        return self._read(lambda c: c.is_divergent)
+
+    async def verification(self) -> Verification | None:
+        """`pyjj.Commit.verification`: runs the signing backend."""
+        return await self._view._run(self._sync.verification)
 
     @property
     def revs(self) -> AsyncRevset:

@@ -81,7 +81,9 @@ from .objects import HunkKind as HunkKind
 from .objects import Operation as Operation
 from .objects import Pushed as Pushed
 from .objects import Signature as Signature
+from .objects import SignatureStatus as SignatureStatus
 from .objects import Tree as Tree
+from .objects import Verification as Verification
 from .objects import Whitespace as Whitespace
 from .repo import Bookmarks as Bookmarks
 from .repo import MutableBookmarks as MutableBookmarks
@@ -114,8 +116,8 @@ __all__ = [
     "RemoteBookmark", "RemoteBookmarks", "Repo",
     "RepoIndexError", "RepoInitError", "RepoLoadError", "RevisionError", "Revset",
     "RevsetEvalError",
-    "RevsetParseError", "Signature", "Tag", "Tags", "Transaction", "TransactionError", "Tree",
-    "Whitespace", "Workflow", "WorkingCopyError", "WorkspaceAddedContext", "WorkspaceInitError",
+    "RevsetParseError", "Signature", "SignatureStatus", "Tag", "Tags", "Transaction", "TransactionError", "Tree",
+    "Verification", "Whitespace", "Workflow", "WorkingCopyError", "WorkspaceAddedContext", "WorkspaceInitError",
     "WorkspaceLoadError", "WriteContext", "after_write", "aio", "before_write", "bookmark",
     "extensions", "fast_forward", "hunk", "identity", "open", "open_async", "oplog",
     "post_push", "pre_push", "push", "quote", "raw", "session", "symbol", "view_diff",

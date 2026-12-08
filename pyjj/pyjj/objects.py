@@ -211,6 +211,33 @@ class Edge:
     kind: EdgeKind
 
 
+class SignatureStatus(StrEnum):
+    #: The signature is valid, and the key is known.
+    GOOD = "good"
+    #: The signature is valid, but the key could not be checked.
+    UNKNOWN = "unknown"
+    #: The signature does not match what was signed.
+    BAD = "bad"
+
+
+@dataclass(frozen=True, slots=True)
+class Verification:
+    """The result of checking a commit's cryptographic signature.
+
+    `key` and `display` come from the signing backend -- the key's
+    fingerprint and the signer, for ssh and gpg -- and either may be
+    `None`.
+    """
+
+    status: SignatureStatus
+    key: str | None
+    display: str | None
+
+    @classmethod
+    def from_raw(cls, raw: _bindings.Verification) -> Verification:
+        return cls(SignatureStatus(raw.status), raw.key, raw.display)
+
+
 @dataclass(frozen=True, slots=True)
 class GraphRow(Generic[_C]):
     """One row of `jj log`'s graph: a commit and its edges down to the
@@ -451,6 +478,37 @@ class Commit:
     def revs(self) -> Revset:
         """This commit as a revset, to build on: `commit.revs.descendants()`."""
         return self._view.revs(self)
+
+    # ---- state --------------------------------------------------------
+
+    def _versions(self) -> Revset:
+        # Asked of the view rather than the binding's repository, so that
+        # inside a block it sees the block's own rewrites.
+        return self._view.revs(f"change_id({self.change_id})")
+
+    @property
+    def is_hidden(self) -> bool:
+        """No longer visible: rewritten into a newer version, or
+        abandoned. jj keeps it, and its id still reads it."""
+        return self not in self._versions()
+
+    @property
+    def is_divergent(self) -> bool:
+        """Its change has more than one visible version, as when a
+        change is rewritten in two places at once. jj prints each one
+        ``(divergent)``, and its change id names none of them alone."""
+        return self._versions().count() > 1
+
+    @property
+    def is_signed(self) -> bool:
+        """Whether it carries a signature. `verification()` checks it."""
+        return self._raw.is_signed
+
+    def verification(self) -> Verification | None:
+        """Check the signature with the configured signing backend.
+        `None` when the commit is not signed."""
+        raw = self._raw.verification
+        return None if raw is None else Verification.from_raw(raw)
 
     # ---- content ------------------------------------------------------
 

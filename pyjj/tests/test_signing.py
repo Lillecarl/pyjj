@@ -114,6 +114,22 @@ def test_verification_reports_good_status_key_and_display(
     assert v.display == "pyjj-test"
 
 
+def test_a_pyjj_commit_checks_its_signature(ssh_signing_settings, ssh_signing_workspace_and_repo):
+    ws, _repo = ssh_signing_workspace_and_repo
+    wc = pyjj.Repo.from_raw(ws, ssh_signing_settings)["@"]
+    assert wc.is_signed
+    verified = wc.verification()
+    assert verified is not None
+    assert verified.status is pyjj.SignatureStatus.GOOD
+    assert verified.display == "pyjj-test"
+
+
+def test_a_pyjj_commit_without_a_signature_has_no_verification(workspace, settings) -> None:
+    wc = pyjj.Repo.from_raw(workspace, settings)["@"]
+    assert not wc.is_signed
+    assert wc.verification() is None
+
+
 def test_verification_is_none_when_unsigned(workspace, repo, settings, wc_commit):
     # `settings`/`repo` (the shared fixtures) have no signing backend
     # configured -- verification() must return None, not raise or return a
