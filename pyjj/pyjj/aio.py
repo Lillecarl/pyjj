@@ -797,6 +797,10 @@ class AsyncTransaction:
         return self._wrap(await self._run(lambda: self._sync.resolve(
             _resolved(revision), contents, take=take, paths=paths)))
 
+    async def parallelize(self, revisions: AsyncRevsetLike = "@") -> list[AsyncCommit]:
+        return self._wrap_all(await self._run(
+            lambda: self._sync.parallelize(_resolved(revisions))))
+
 
 def _maybe(value: AsyncRevsetLike | None) -> RevsetLike | None:
     return None if value is None else _resolved(value)

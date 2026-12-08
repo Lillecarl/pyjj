@@ -195,6 +195,14 @@ Changing
 .. autoclass:: Absorbed
    :members:
 
+`Transaction.parallelize` moves commits by `pyjj.parallelize.plan`, which
+reads ids only and can be called on its own:
+
+.. autofunction:: pyjj.parallelize.plan
+
+.. autoclass:: pyjj.parallelize.Plan
+   :members:
+
 .. autoclass:: PendingRepo
    :members:
 

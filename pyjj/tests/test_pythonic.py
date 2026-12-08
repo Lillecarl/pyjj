@@ -192,6 +192,42 @@ def test_rebase_source_brings_descendants(repo) -> None:
     assert repo["subject('add lexer')"].parent.subject == "Initial commit"
 
 
+def test_parallelize_makes_the_chain_siblings(repo) -> None:
+    with repo.transaction("t") as tx:
+        siblings = tx.parallelize("main..@-")
+    main = repo.bookmarks["main"].target
+    assert all(c.parent == main for c in siblings)
+    assert "src/parser.py" not in repo["subject('wire them up')"].tree
+    assert [p.subject for p in repo["@"].parents] == [
+        "add parser", "add lexer", "wire them up"]
+
+
+def test_parallelize_part_of_a_chain_leaves_the_rest_in_place(repo) -> None:
+    with repo.transaction("t") as tx:
+        tx.parallelize([repo["subject('add lexer')"], repo["subject('add parser')"]])
+    wire = repo["subject('wire them up')"]
+    assert [p.subject for p in wire.parents] == ["add parser", "add lexer"]
+    assert repo["@"].parent == wire
+
+
+def test_parallelize_plan_follows_jj() -> None:
+    # a <- b <- c, d on b, m a merge of c and x.
+    moves = pyjj.parallelize.plan(
+        [("m", ["c", "x"]), ("c", ["b"]), ("b", ["a"]), ("a", ["r"])],
+        [("d", ["b"]), ("e", ["m"])])
+    assert moves.parents == {
+        "a": ("r",), "b": ("r",), "c": ("r",), "m": ("r", "x"),
+        "d": ("a", "b"), "e": ("a", "b", "c", "m")}
+    assert moves.needs_rewrite == ("b", "c", "m")
+
+
+def test_parallelize_a_single_commit_changes_nothing(repo) -> None:
+    before = repo["@-"]
+    with repo.transaction("t") as tx:
+        assert tx.parallelize("@-") == [before]
+    assert repo["@-"] == before
+
+
 def test_rebase_before_inserts(repo) -> None:
     with repo.transaction("t") as tx:
         tx.rebase(revisions="subject('wire them up')", before="subject('add parser')")

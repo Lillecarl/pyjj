@@ -32,6 +32,7 @@ from . import create as _create
 from . import extensions as _extensions
 from . import hunk as _hunk
 from . import oplog as _oplog
+from . import parallelize as _parallelize
 from . import push as _push
 from . import session as _session
 from . import workspace_clean as _clean
@@ -1530,6 +1531,36 @@ class Transaction:
         written = builder.write(self._raw_repo)
         self._atomic._finish(written)
         return self._done(written)[0]
+
+    def parallelize(self, revisions: RevsetLike = "@") -> list[Commit]:
+        """`jj parallelize REVISIONS`: make a chain siblings.
+
+        A target that sat on another target takes that one's parents
+        instead, so the targets stop depending on each other; each keeps
+        only its own changes. A commit that followed a target takes that
+        target and the targets it descended from as parents, so it keeps
+        all it had. Returns the targets as they are now.
+        """
+        # One evaluation orders them children first, whatever the input.
+        targets = self._evaluate(_text(self._resolve_all(revisions)))
+        union = _text(targets)
+        followers = self._evaluate(f"children({union}) ~ ({union})")
+        moves = _parallelize.plan(
+            [(c.id, [p.id for p in c.parents]) for c in targets],
+            [(c.id, [p.id for p in c.parents]) for c in followers])
+        by_id: dict[str, Commit] = {c.id: c for c in [*targets, *followers]}
+        self._atomic._guard([by_id[i].raw for i in moves.needs_rewrite])
+        written: dict[str, _bindings.Commit] = {}
+        # Parents first, so each one's new id is known when it is needed.
+        for commit in reversed(self._evaluate(f"({union}) | ({_text(followers)})")):
+            old = [p.id for p in commit.parents]
+            new = list(moves.parents.get(commit.id, old))
+            if new == old and not any(p in written for p in old):
+                continue
+            written[commit.id] = self.raw.rebase(commit.raw, [
+                written[p].id if p in written else _bindings.CommitId(p) for p in new])
+        self.raw.rebase_descendants()
+        return [self._follow(c) for c in targets]
 
 
 def _targets(view: Repo | PendingRepo | Transaction,
