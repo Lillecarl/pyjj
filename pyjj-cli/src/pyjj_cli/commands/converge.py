@@ -1,10 +1,7 @@
 """pyjj-cli command: converge -- resolve divergent changes.
 
-Mirrors `cli/src/commands/converge.rs`, through the
-`jj_lib::converge` primitives the bindings expose
-(`ReadonlyRepo.find_divergent_changes`,
-`TruncatedEvolutionGraph.converge`,
-`Transaction.apply_converge_solution`).
+Mirrors `cli/src/commands/converge.rs`. `pyjj.converge` decides, and
+this words its facts.
 
 Only the automatic path is implemented: when the heuristics settle
 the author, description and parents, the solution is written exactly
@@ -22,6 +19,7 @@ import sys
 from typing import TYPE_CHECKING
 
 import pyjj
+from pyjj import converge as _converge
 
 from .common import (
     CommandError,
@@ -73,7 +71,7 @@ def converge(args: argparse.Namespace) -> int:
 
             _check_rewritable(tx, settings, repo.revset(settings, search))
 
-            found = repo.find_divergent_changes(settings, search)
+            found = _converge.divergent(repo, settings, search)
             if not found:
                 if revisions:
                     print("No divergence found among the specified "
@@ -83,56 +81,23 @@ def converge(args: argparse.Namespace) -> int:
                 return 0
             _report(found)
 
-            if len(found) > 1:
-                # jj prompts here; without a prompter the only honest move
-                # is jj's own --no-interactive error, whose hint (run jj
-                # converge interactively) is exactly right.
-                print("Error: Cannot automatically choose which change to "
-                      "converge", file=sys.stderr)
-                print("Hint: Run `jj converge` in interactive mode, or "
-                      "specify a revset that resolves to only one change ID",
+            try:
+                # jj prompts where these refuse; without a prompter, its
+                # --no-interactive error is the honest answer.
+                change = _converge.only(found)
+                print(f"Attempting to converge change {change.change_id.hex()}...\n",
                       file=sys.stderr)
+                solved = _converge.solve(repo, change)
+            except _converge.ConvergeRefused as e:
+                for kind in e.missing:
+                    print(f"Could not determine which {kind} to use.", file=sys.stderr)
+                print(f"Error: {e.message}", file=sys.stderr)
+                if e.hint:
+                    print(f"Hint: {e.hint}", file=sys.stderr)
                 return 1
-            change = found[0]
-
-            print(f"Attempting to converge change {change.change_id.hex()}...\n",
-                  file=sys.stderr)
-            graph = pyjj.raw.TruncatedEvolutionGraph(repo, change.commits)
-            result = graph.converge()
-
-            missing = []
-            if not result.author.solved:
-                missing.append("author")
-            if not result.description.solved:
-                missing.append("description")
-            if not result.parents.solved:
-                missing.append("parents")
-            if missing:
-                for kind in missing:
-                    print(f"Could not determine which {kind} to use.",
-                          file=sys.stderr)
-                print("Error: Could not converge change", file=sys.stderr)
-                return 1
-
-            tree = result.tree
-            if tree is None:
-                second = graph.converge(
-                    author=result.author.value,
-                    description=result.description.value,
-                    parents=result.parents.value)
-                tree = second.tree
-                if tree is None:
-                    print("Error: Failed to converge tree", file=sys.stderr)
-                    return 1
-
-            author = result.author.value
-            description = result.description.value
-            parents = result.parents.value
-            if author is None or description is None or parents is None:
-                raise CommandError("converge solved a field without a value")
             solution, num_rebased = tx.apply_converge_solution(
-                author, description, parents, tree, change.change_id,
-                [c.id for c in change.commits])
+                solved.author, solved.description, solved.parents, solved.tree,
+                change.change_id, [c.id for c in change.commits])
             print(f"Successfully converged change: created commit "
                   f"{solution.id.hex()[:12]}.", file=sys.stderr)
             if num_rebased > 0:
