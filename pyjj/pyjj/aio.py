@@ -35,6 +35,7 @@ import functools
 import inspect
 from collections.abc import Iterable
 from contextlib import asynccontextmanager, contextmanager
+from datetime import timedelta
 from typing import TYPE_CHECKING, Any, Generic, Literal, NoReturn, TypeVar, overload
 
 import anyio.lowlevel
@@ -74,6 +75,7 @@ if TYPE_CHECKING:
     import pyjj_bindings as _bindings
     from pyjj_bindings import ReadonlyRepo, UserSettings, Workspace
 
+    from . import workspace_clean as _clean
     from . import workspaces as _workspaces
     from .create import ObjectHash
     from .repo import WorkspaceNames
@@ -428,6 +430,14 @@ class AsyncRepo:
     async def remove_workspaces(self, names: WorkspaceNames) -> None:
         with self._exclusive("remove_workspaces"):
             await _own_thread(functools.partial(self._sync.remove_workspaces, names))
+
+    async def clean_workspaces(self, *, older_than: timedelta | None = None,
+                               grace: timedelta = timedelta(hours=1),
+                               dry_run: bool = False) -> list[_clean.Decision]:
+        with self._exclusive("clean_workspaces"):
+            return await _own_thread(functools.partial(
+                self._sync.clean_workspaces, older_than=older_than, grace=grace,
+                dry_run=dry_run))
 
     async def update_stale(self) -> AsyncCommit | None:
         with self._exclusive("update_stale"):

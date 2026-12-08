@@ -18,9 +18,11 @@ this module wraps rather than repeats.
 
 from __future__ import annotations
 
+import time
 import warnings
 from collections.abc import Iterator, Mapping, MutableMapping
 from contextlib import contextmanager
+from datetime import timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Generic, Literal, TypeVar, overload
 
@@ -32,6 +34,7 @@ from . import hunk as _hunk
 from . import oplog as _oplog
 from . import push as _push
 from . import session as _session
+from . import workspace_clean as _clean
 from . import workspaces as _workspaces
 from .objects import (
     AbandonedOperations,
@@ -487,6 +490,40 @@ class Repo:
             if error is not None:
                 warnings.warn(f"could not delete {root}: {error}", stacklevel=2)
         self.reload()
+
+    def clean_workspaces(self, *, older_than: timedelta | None = None,
+                         grace: timedelta = timedelta(hours=1),
+                         dry_run: bool = False) -> list[_clean.Decision]:
+        """`pyjj workspace clean --force`: remove the other workspaces
+        whose work reached ``trunk()``, and forget those whose directory
+        is gone. jj has no such command. Returns a decision for every
+        workspace, by name, with its action and reason.
+
+        A workspace whose work reached ``trunk()`` as other commits (a
+        squash or rebase merge) counts as merged. `older_than` removes
+        idle workspaces too, merged or not; their commits stay. Kept
+        always: this workspace, the one holding the repository, one
+        with unrecorded changes, one whose working copy changed within
+        `grace`, and one a process uses (read from ``/proc``; without
+        it, nothing is removed). `dry_run` decides and changes nothing.
+        A directory that cannot be deleted is a warning.
+        """
+        self._check_live("clean_workspaces")
+        self.reload()
+        now = time.time()
+        cutoff = None if older_than is None else int((now - older_than.total_seconds()) * 1000)
+        decisions = _clean.decide_all(self.raw, self.settings, self.workspace, cutoff,
+                                      int((now - grace.total_seconds()) * 1000))
+        if dry_run:
+            return decisions
+        decisions = _clean.keep_in_use(decisions)
+        unlinked, deleted = _clean.apply(self.settings, self.workspace, decisions)
+        _warn_unlinked(unlinked)
+        for root, error in deleted.items():
+            if error is not None:
+                warnings.warn(f"could not delete {root}: {error}", stacklevel=2)
+        self.reload()
+        return decisions
 
     def update_stale(self) -> Commit | None:
         """`jj workspace update-stale`: bring a working copy another

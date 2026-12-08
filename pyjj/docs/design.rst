@@ -326,7 +326,6 @@ Not covered yet
 
 Beyond that, these are not covered yet, and each needs ``.raw`` today:
 
-- workspaces: clean;
 - the rarer rewrites: fix, converge, parallelize, setting the
   executable bit, signing, and running a command per commit.
 

@@ -177,6 +177,17 @@ Changing
 
 .. autoexception:: RemoveRefused
 
+.. autoclass:: pyjj.workspace_clean.Decision
+   :members:
+
+.. autoclass:: pyjj.workspace_clean.Action
+   :members:
+   :undoc-members:
+
+.. autoclass:: pyjj.workspace_clean.Reason
+   :members:
+   :undoc-members:
+
 .. autoclass:: MutableBookmarks
 
 .. autoclass:: MutableTags

@@ -1103,6 +1103,33 @@ def test_forgetting_its_own_workspace_leaves_no_working_copy(repo) -> None:
         repo.working_copy
 
 
+def test_clean_workspaces_removes_merged_and_forgets_missing(pushable, tmp_path) -> None:
+    from datetime import timedelta
+
+    from pyjj.workspace_clean import Action, Reason
+
+    repo = pushable
+    repo.add_workspace(tmp_path / "done", revisions="main")
+    repo.add_workspace(tmp_path / "gone", revisions="main")
+    repo.add_workspace(tmp_path / "busy", revisions="@")
+    (tmp_path / "gone").rename(tmp_path / "elsewhere")
+
+    # The fixture pins commit times in the past, so `grace` never keeps one here.
+    planned = {d.name: d for d in repo.clean_workspaces(grace=timedelta(0), dry_run=True)}
+    assert (planned["default"].action, planned["default"].reason) == (Action.KEEP, Reason.CURRENT)
+    assert (planned["done"].action, planned["done"].reason) == (Action.REMOVE, Reason.MERGED)
+    assert (planned["gone"].action, planned["gone"].reason) == (
+        Action.FORGET, Reason.DIRECTORY_MISSING)
+    assert (planned["busy"].action, planned["busy"].reason) == (Action.KEEP, Reason.UNMERGED)
+    assert set(repo.workspaces) == {"default", "done", "gone", "busy"}
+
+    done = repo.clean_workspaces(grace=timedelta(0))
+    assert [d.name for d in done] == sorted(planned)
+    assert set(repo.workspaces) == {"default", "busy"}
+    assert not (tmp_path / "done").exists()
+    assert repo.operation.description == "remove workspaces done, gone"
+
+
 def test_update_stale_recovers_a_working_copy_rewritten_elsewhere(repo, tmp_path) -> None:
     second = repo.add_workspace(tmp_path / "second", revisions="main")
     (tmp_path / "second" / "edit.txt").write_text("recorded\n")
