@@ -98,11 +98,7 @@ class Signature:
     @property
     def raw(self) -> _bindings.Signature:
         """The binding `Signature`. A naive `timestamp` reads as UTC."""
-        moment = self.timestamp if self.timestamp.tzinfo else self.timestamp.replace(tzinfo=dt.UTC)
-        offset = moment.utcoffset() or dt.timedelta()
-        millis = (moment - dt.datetime(1970, 1, 1, tzinfo=dt.UTC)) // dt.timedelta(milliseconds=1)
-        return _bindings.Signature(self.name, self.email, _bindings.Timestamp(
-            millis, offset // dt.timedelta(minutes=1)))
+        return _bindings.Signature(self.name, self.email, _stamp(self.timestamp))
 
     def __str__(self) -> str:
         return f"{self.name} <{self.email}>"
@@ -1020,6 +1016,15 @@ class Operation:
 
     def short(self, length: int = 12) -> str:
         return self.id[:length]
+
+
+def _stamp(moment: dt.datetime) -> _bindings.Timestamp:
+    """The binding `Timestamp` for `moment`. A naive one reads as UTC."""
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=dt.UTC)
+    offset = moment.utcoffset() or dt.timedelta()
+    millis = (moment - dt.datetime(1970, 1, 1, tzinfo=dt.UTC)) // dt.timedelta(milliseconds=1)
+    return _bindings.Timestamp(millis, offset // dt.timedelta(minutes=1))
 
 
 def _moment(stamp: _bindings.Timestamp) -> dt.datetime:

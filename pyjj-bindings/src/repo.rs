@@ -1886,6 +1886,26 @@ impl PyCommitBuilder {
         Ok(slf)
     }
 
+    /// The author the commit will be written with. A rewrite of a
+    /// discardable commit has already moved its timestamp to now.
+    #[getter]
+    fn author(&self) -> PyResult<PySignature> {
+        Ok(PySignature(self.builder()?.author().clone()))
+    }
+
+    /// The committer the commit will be written with: the configured
+    /// user, now.
+    #[getter]
+    fn committer(&self) -> PyResult<PySignature> {
+        Ok(PySignature(self.builder()?.committer().clone()))
+    }
+
+    /// The description the commit will be written with.
+    #[getter]
+    fn description(&self) -> PyResult<String> {
+        Ok(self.builder()?.description().to_owned())
+    }
+
     /// The commits this one records as the ones it rewrites.
     fn predecessors(&self) -> PyResult<Vec<PyCommitId>> {
         Ok(self

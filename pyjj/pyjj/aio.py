@@ -73,6 +73,7 @@ if TYPE_CHECKING:
         Mapping,
         Sequence,
     )
+    from datetime import datetime
     from pathlib import Path
 
     import pyjj_bindings as _bindings
@@ -883,6 +884,16 @@ class AsyncTransaction:
     async def sign(self, revisions: AsyncRevsetLike | None = None) -> list[AsyncCommit]:
         return self._wrap_all(await self._run(
             lambda: self._sync.sign(_maybe(revisions))))
+
+    async def metaedit(self, revisions: AsyncRevsetLike = "@", *, message: str | None = None,
+                       author: tuple[str, str] | None = None, update_author: bool = False,
+                       author_timestamp: datetime | None = None,
+                       update_author_timestamp: bool = False, update_change_id: bool = False,
+                       force_rewrite: bool = False) -> list[AsyncCommit]:
+        return self._wrap_all(await self._run(lambda: self._sync.metaedit(
+            _resolved(revisions), message=message, author=author, update_author=update_author,
+            author_timestamp=author_timestamp, update_author_timestamp=update_author_timestamp,
+            update_change_id=update_change_id, force_rewrite=force_rewrite)))
 
     async def unsign(self, revisions: AsyncRevsetLike) -> list[AsyncCommit]:
         return self._wrap_all(await self._run(

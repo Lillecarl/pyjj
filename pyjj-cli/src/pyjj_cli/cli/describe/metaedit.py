@@ -11,8 +11,9 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
                    help="Revisions to modify (default: @)")
     p.add_argument("-r", "--revision", dest="revisions", action="append",
                    default=None, metavar="REVSETS", help="Revisions to modify")
-    p.add_argument("-m", "--message", dest="message", default=None,
-                   metavar="MESSAGE", help="Update the change description")
+    p.add_argument("-m", "--message", dest="message", action="append", default=None,
+                   metavar="MESSAGE",
+                   help="Update the change description; each -m is a paragraph")
     p.add_argument("--author", dest="author", default=None, metavar="AUTHOR",
                    help='Set the author, as "Name <email>"')
     p.add_argument("--update-author", dest="update_author", action="store_true",

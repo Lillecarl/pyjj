@@ -33,6 +33,7 @@ from . import create as _create
 from . import extensions as _extensions
 from . import fix as _fix
 from . import hunk as _hunk
+from . import metaedit as _metaedit
 from . import oplog as _oplog
 from . import parallelize as _parallelize
 from . import push as _push
@@ -72,11 +73,13 @@ from .objects import (
     Signature,
     Tag,
     WorkspaceRef,
+    _stamp,
 )
 from .revset import Revset, _text
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Sequence
+    from datetime import datetime
 
     from pyjj_bindings import ReadonlyRepo, UserSettings, Workspace
 
@@ -1860,6 +1863,39 @@ class Transaction:
         self._atomic._guard([c.raw for c in targets])
         self._resign([c for c in targets if c.raw.is_signed], "drop")
         return [self._follow(c) for c in targets]
+
+    def metaedit(self, revisions: RevsetLike = "@", *, message: str | None = None,
+                 author: tuple[str, str] | None = None, update_author: bool = False,
+                 author_timestamp: datetime | None = None,
+                 update_author_timestamp: bool = False, update_change_id: bool = False,
+                 force_rewrite: bool = False) -> list[Commit]:
+        """`jj metaedit -r REVISIONS`: change metadata, never a tree.
+
+        `message` replaces the description verbatim. `author` is a
+        ``(name, email)`` pair, and `update_author` takes the configured
+        user instead; neither moves the author date. `author_timestamp`
+        sets that date (a naive one reads as UTC), and
+        `update_author_timestamp` sets it to now. `update_change_id`
+        gives each a new change id. A commit already as asked is left
+        alone, unless `force_rewrite`. Each commit is written once, so
+        a target under another target has one new version, as in jj.
+        Returns the targets as they are now.
+        """
+        targets = self._resolve_all(revisions)
+        if not targets:
+            return []
+        self._atomic._guard([c.raw for c in targets])
+        edit = _metaedit.Edit(
+            author=author, update_author=update_author,
+            author_timestamp=None if author_timestamp is None else _stamp(author_timestamp),
+            update_author_timestamp=update_author_timestamp, description=message,
+            update_change_id=update_change_id, force_rewrite=force_rewrite)
+        walk = self._evaluate(f"descendants({_text(targets)})")
+        outcome = _metaedit.rewrite(self.raw, self.settings, self._raw_repo,
+                                    [c.raw for c in targets], [c.raw for c in walk], edit)
+        self._atomic._finish(*outcome.modified.values())
+        return [self._commit(outcome.modified[c.id]) if c.id in outcome.modified
+                else self._follow(c) for c in targets]
 
     def _resign(self, targets: list[Commit],
                 behavior: Literal["drop", "force"]) -> list[Commit]:

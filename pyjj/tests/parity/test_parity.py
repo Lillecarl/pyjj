@@ -4245,6 +4245,37 @@ def test_metaedit_several_revisions(pair: RepoPair) -> None:
     pair.assert_parity()
 
 
+def test_metaedit_with_nothing_asked_changes_nothing(pair: RepoPair) -> None:
+    chain(pair)
+    pair.op(jj=["metaedit", "-r", rev("one")])
+    pair.assert_parity()
+
+
+def test_metaedit_joins_message_paragraphs(pair: RepoPair) -> None:
+    chain(pair)
+    pair.op(jj=["metaedit", "-r", rev("one"), "-m", "subject", "-m", "body"])
+    pair.assert_parity()
+
+
+def test_metaedit_writes_a_target_under_a_target_once(pair: RepoPair) -> None:
+    """`base` and `two` are targets with `one` between: jj writes `two`
+    once, on the reparented `one`, and describes the operation by the
+    first target."""
+    chain(pair)
+    pair.op(jj=["metaedit", "-r", rev("base"), "-r", rev("two"),
+                "--author", "Bob <bob@example.com>"])
+    pair.assert_parity()
+    cli, py = pair.outputs_asymmetric(
+        ["evolog", "-r", rev("two"), "--no-graph", "-T", 'commit.commit_id().short(8) ++ "\n"'],
+        ["evolog", "-r", rev("two"), "--no-graph", "-T", "{{ commit_id_short }}"])
+    assert py == cli
+    cli, py = pair.outputs_asymmetric(
+        ["op", "log", "--no-graph", "-n", "1", "-T", 'self.description() ++ "\n"'],
+        ["op", "log", "--no-graph", "-n", "1", "-T", "{{ description }}"])
+    assert cli.startswith("edit commit metadata for commit ")
+    assert py == cli
+
+
 # -- parallelize --------------------------------------------------------
 
 

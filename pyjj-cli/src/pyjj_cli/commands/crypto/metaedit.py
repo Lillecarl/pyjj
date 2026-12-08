@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+from datetime import datetime
 from typing import TYPE_CHECKING
 
 import pyjj
@@ -25,100 +26,43 @@ def metaedit(args: argparse.Namespace) -> int:
 
     Author name and email move together, and separately from the author
     timestamp: `--author` and `--update-author` keep the existing date,
-    `--update-author-timestamp` keeps the existing name.
+    `--update-author-timestamp` keeps the existing name. The rules live
+    in `pyjj.metaedit`.
     """
-    edits = _requested_edits(args)
-    if not edits:
-        print("Error: No changes requested", file=sys.stderr)
-        return 2
-
     try:
+        edit = pyjj.metaedit.Edit(
+            author=None if args.author is None else _parse_author(args.author),
+            update_author=args.update_author,
+            author_timestamp=(None if args.author_timestamp is None
+                              else _parse_timestamp(args.author_timestamp)),
+            update_author_timestamp=args.update_author_timestamp,
+            description=(None if args.message is None
+                         else "\n".join(complete_newline(p) for p in args.message)),
+            update_change_id=args.update_change_id,
+            force_rewrite=args.force_rewrite)
         with write_tx(args) as (settings, ws, repo, tx):
-            revisions = (list(getattr(args, "revisions", None) or [])
-                         + list(getattr(args, "revisions_pos", None) or []))
+            revisions = list(args.revisions_pos or []) + list(args.revisions or [])
             targets = _resolve_all(repo, settings, revisions or ["@"])
             if not targets:
-                print("Nothing changed.", file=sys.stderr)
+                print("No revisions to modify.", file=sys.stderr)
                 return 0
-
             _check_rewritable(tx, settings, targets)
-            modified = 0
-            for commit in targets:
-                description = None
-                if args.message is not None:
-                    candidate = complete_newline(args.message)
-                    if candidate != commit.description:
-                        description = candidate
-                author = _new_author(settings, commit, args)
-                new_change_id = getattr(args, "update_change_id", False)
-                force = getattr(args, "force_rewrite", False)
-                if (description is None and author is None and not new_change_id
-                        and not force):
-                    # Asking for metadata a commit already has changes
-                    # nothing, and rewriting it anyway would move its commit
-                    # id for no reason. `--force-rewrite` is the caller
-                    # saying to move it anyway, which restamps the committer.
-                    continue
-
-                builder = tx.rewrite_commit(settings, commit)
-                if description is not None:
-                    builder.set_description(description)
-                if author is not None:
-                    builder.set_author(author)
-                if new_change_id:
-                    builder.generate_new_change_id()
-                builder.write(repo)
-                modified += 1
-
-            if not modified:
-                print("Nothing changed.", file=sys.stderr)
-                return 0
-            _finish(tx, f"metaedit {modified} commits", settings, ws, repo)
-            print(f"Modified {modified} commits")
+            union = " | ".join(c.id.hex() for c in targets)
+            walk = repo.revset(settings, f"descendants({union})")
+            outcome = pyjj.metaedit.rewrite(tx, settings, repo, targets, walk, edit)
+            if outcome.modified:
+                print(f"Modified {len(outcome.modified)} commits", file=sys.stderr)
+            if outcome.reparented:
+                print(f"Rebased {outcome.reparented} descendant commits.", file=sys.stderr)
+            _finish(tx, pyjj.metaedit.description([c.id.hex() for c in targets]),
+                    settings, ws, repo)
             return 0
     except (pyjj.JjError, CommandError) as e:
         print(f"Error: {getattr(e, 'message', str(e))}", file=sys.stderr)
         return 1
 
 
-def _requested_edits(args: argparse.Namespace) -> bool:
-    return any((
-        args.message is not None,
-        getattr(args, "author_timestamp", None) is not None,
-        args.author is not None,
-        getattr(args, "update_author", False),
-        getattr(args, "update_author_timestamp", False),
-        getattr(args, "update_change_id", False),
-        getattr(args, "force_rewrite", False),
-    ))
-
-
-def _new_author(settings: pyjj.raw.UserSettings, commit: pyjj.raw.Commit, args: argparse.Namespace):
-    """The commit's new author signature, or `None` to leave it alone."""
-    old = commit.author
-    name, email, timestamp = old.name, old.email, old.timestamp
-    changed = False
-    if args.author is not None:
-        name, email = _parse_author(args.author)
-        changed = True
-    elif getattr(args, "update_author", False):
-        name, email = settings.user_name, settings.user_email
-        changed = True
-    if getattr(args, "author_timestamp", None):
-        timestamp = _parse_timestamp(args.author_timestamp)
-        changed = True
-    elif getattr(args, "update_author_timestamp", False):
-        # `settings.signature()` carries the same "now" jj would stamp,
-        # including the pinned value when `JJ_TIMESTAMP` is set.
-        timestamp = settings.signature().timestamp
-        changed = True
-    if not changed:
-        return None
-    author = pyjj.raw.Signature(name, email, timestamp)
-    return author if author != old else None
-
-
-def _parse_author(text: str):
+def _parse_author(text: str) -> tuple[str, str]:
     """`"Name <email>"` -> `("Name", "email")`."""
     name, sep, rest = text.partition("<")
     if not sep or not rest.endswith(">"):
@@ -126,10 +70,8 @@ def _parse_author(text: str):
     return name.strip(), rest[:-1].strip()
 
 
-def _parse_timestamp(text: str):
+def _parse_timestamp(text: str) -> pyjj.raw.Timestamp:
     """An ISO-8601 date, as jj's `--author-timestamp` takes it."""
-    from datetime import datetime
-
     try:
         moment = datetime.fromisoformat(text)
     except ValueError as e:

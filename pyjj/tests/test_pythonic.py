@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import subprocess
 import sys
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -394,6 +394,52 @@ def test_untrack_refuses_a_file_that_is_not_ignored(repo) -> None:
     with pytest.raises(pyjj.PyjjError, match="not ignored"):
         repo.untrack("README.md")
     assert repo.reload().operation == before
+
+
+def test_metaedit_sets_the_author_and_keeps_the_date(repo) -> None:
+    old = repo["@-"]
+    with repo.transaction("t") as tx:
+        (edited,) = tx.metaedit("@-", author=("Bob", "bob@example.com"))
+    assert (edited.author.name, edited.author.email) == ("Bob", "bob@example.com")
+    assert edited.author.timestamp == old.author.timestamp
+    assert edited.tree == old.tree
+    assert edited.change_id == old.change_id
+
+
+def test_metaedit_sets_the_date_from_a_datetime(repo) -> None:
+    moment = datetime(2020, 5, 17, 12, 0, tzinfo=timezone(timedelta(hours=2)))
+    with repo.transaction("t") as tx:
+        (edited,) = tx.metaedit("@-", author_timestamp=moment)
+    assert edited.author.timestamp == moment
+    assert edited.author.timestamp.utcoffset() == timedelta(hours=2)
+
+
+def test_metaedit_writes_a_target_under_a_target_once(repo) -> None:
+    before = repo["subject('wire them up')"]
+    targets = "subject('add parser') | subject('wire them up')"
+    with repo.transaction("t") as tx:
+        edited = tx.metaedit(targets, message="same\n")
+    assert [c.description for c in edited] == ["same\n", "same\n"]
+    top = repo["heads(subject('same'))"]
+    assert top.evolution()[1].commit == before
+
+
+def test_metaedit_leaves_a_commit_already_as_asked(repo) -> None:
+    old = repo["@-"]
+    with repo.transaction("t") as tx:
+        (same,) = tx.metaedit("@-", message=old.description)
+    assert same == old
+    with repo.transaction("t") as tx:
+        (forced,) = tx.metaedit("@-", force_rewrite=True)
+    assert forced != old and forced.change_id == old.change_id
+
+
+def test_metaedit_new_change_id_follows_the_commit(repo) -> None:
+    old = repo["@-"]
+    with repo.transaction("t") as tx:
+        (edited,) = tx.metaedit("@-", update_change_id=True)
+    assert edited.change_id != old.change_id
+    assert repo["@-"] == edited
 
 
 def test_sign_needs_a_backend(repo) -> None:
