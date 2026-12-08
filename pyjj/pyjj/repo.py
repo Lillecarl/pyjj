@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING, Any, Generic, Literal, TypeVar, overload
 
 import pyjj_bindings as _bindings
 
+from . import converge as _converge
 from . import create as _create
 from . import extensions as _extensions
 from . import fix as _fix
@@ -46,6 +47,7 @@ from .objects import (
     Bookmark,
     BookmarkUpdate,
     ChangeEdit,
+    ChangeId,
     Commit,
     CommitId,
     Edge,
@@ -64,6 +66,7 @@ from .objects import (
     Remote,
     RemoteBookmark,
     RemoteTag,
+    Signature,
     Tag,
     WorkspaceRef,
 )
@@ -871,6 +874,41 @@ class Repo:
         if isinstance(operation, Operation):
             return operation.raw
         return _oplog.resolve(self.raw, operation)
+
+    def converge(self, revisions: RevsetLike | None = None, *,
+                 author: Signature | None = None, description: str | None = None,
+                 parents: RevsetLike | None = None) -> Commit | None:
+        """`jj converge -r REVISIONS`: merge the versions of a divergent
+        change into one commit, as one operation. `revisions` defaults
+        to `revsets.converge`.
+
+        Where jj would ask which author, description or parents to keep,
+        pass that one; `ConvergeRefused.missing` names what was left
+        open. It is also raised when the revisions hold several
+        divergent changes. Returns the converged commit, or `None` when
+        nothing there is divergent.
+        """
+        self._check_live("converge")
+        self.reload()
+        search = (_text(revisions) if revisions is not None
+                  else self.config("revsets.converge") or "none()")
+        found = _converge.divergent(self.raw, self.settings, search)
+        if not found:
+            return None
+        change = _converge.only(found)
+        solved = _converge.solve(
+            self.raw, change, author=None if author is None else author.raw,
+            description=description,
+            parents=None if parents is None else [c.raw.id for c in self._evaluate(_text(parents))])
+        short = ChangeId.from_raw(change.change_id).short(12)
+        with self._inner.atomic(f"converge {short} with {len(change.commits)} predecessors",
+                                allow_conflicts=True) as atomic:
+            atomic._guard(self.raw.revset(self.settings, search))
+            converged, _ = atomic.transaction.apply_converge_solution(
+                solved.author, solved.description, solved.parents, solved.tree,
+                change.change_id, [c.id for c in change.commits])
+            atomic.transaction.rebase_descendants()
+        return self.wrap(converged)
 
     @contextmanager
     def transaction(self, description: str, *,

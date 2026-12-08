@@ -17,6 +17,8 @@ Opening
 .. autoclass:: Repo
    :members:
 
+.. autoexception:: ConvergeRefused
+
 Revsets
 -------
 

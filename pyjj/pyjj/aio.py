@@ -538,6 +538,15 @@ class AsyncRepo:
             return await _own_thread(functools.partial(
                 self._sync.abandon_operations, operations))
 
+    async def converge(self, revisions: AsyncRevsetLike | None = None, *,
+                       author: Signature | None = None, description: str | None = None,
+                       parents: AsyncRevsetLike | None = None) -> AsyncCommit | None:
+        with self._exclusive("converge"):
+            converged = await _own_thread(functools.partial(
+                self._sync.converge, _maybe(revisions), author=author,
+                description=description, parents=_maybe(parents)))
+        return None if converged is None else self._wrap(converged)
+
     async def revert_operation(self, operation: Operation | str = "@", *,
                                what: Iterable[RestoreWhat] = ("repo", "remote-tracking")
                                ) -> None:

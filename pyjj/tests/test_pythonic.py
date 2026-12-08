@@ -550,6 +550,37 @@ def test_a_signature_round_trips_through_the_binding(repo) -> None:
     assert author.raw == repo["@-"].raw.author
 
 
+def _diverge(repo: pyjj.Repo, *descriptions: str) -> pyjj.Commit:
+    """`@-` plus one visible version of it per description."""
+    tip = repo["@-"]
+    with repo.transaction("t") as tx:
+        for description in descriptions:
+            (tx.raw.rewrite_commit(tx.settings, tip.raw).set_description(description)
+             .clear_rewrite_source().write())
+    return tip
+
+
+def test_converge_settles_what_the_heuristics_can(repo) -> None:
+    tip = _diverge(repo, "elsewhere\n")
+    assert repo.converge("main") is None
+    converged = repo.converge()
+    assert converged is not None
+    assert converged.description == "elsewhere\n"
+    assert repo.revs(f"change_id({tip.change_id})").list() == [converged]
+    assert repo["@"].parent == converged
+
+
+def test_converge_takes_what_jj_would_ask_for(repo) -> None:
+    tip = _diverge(repo, "one\n", "two\n")
+    with pytest.raises(pyjj.ConvergeRefused) as refused:
+        repo.converge()
+    assert refused.value.missing == ("description",)
+    converged = repo.converge(description="one and two\n")
+    assert converged is not None
+    assert converged.description == "one and two\n"
+    assert repo.revs(f"change_id({tip.change_id})").list() == [converged]
+
+
 def test_evolution_lists_each_version_newest_first(repo) -> None:
     first = repo["@-"]
     with repo.transaction("rename it") as tx:
