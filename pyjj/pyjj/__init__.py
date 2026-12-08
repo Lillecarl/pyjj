@@ -61,6 +61,7 @@ from .extensions import pre_push as pre_push
 from .extensions import workspace_added as workspace_added
 from .fast_forward import NonFastForwardError as NonFastForwardError
 from .objects import Absorbed as Absorbed
+from .objects import AnnotatedLine as AnnotatedLine
 from .objects import Bookmark as Bookmark
 from .objects import BookmarkUpdate as BookmarkUpdate
 from .objects import ChangeId as ChangeId
@@ -84,6 +85,7 @@ from .objects import Signature as Signature
 from .objects import SignatureStatus as SignatureStatus
 from .objects import Tree as Tree
 from .objects import Verification as Verification
+from .objects import Version as Version
 from .objects import Whitespace as Whitespace
 from .repo import Bookmarks as Bookmarks
 from .repo import MutableBookmarks as MutableBookmarks
@@ -104,20 +106,19 @@ from .session import PyjjError as PyjjError
 from .session import RevisionError as RevisionError
 
 __all__ = [
-    "Absorbed", "AsyncCommit", "AsyncRepo", "AsyncRevset", "AsyncTransaction", "AsyncTree",
-    "BackendError", "Bookmark", "BookmarkUpdate", "Bookmarks", "ChangeId", "ChangeKind",
-    "CheckoutError", "Commit", "CommitId", "ConfigError", "Conflict", "ConflictError",
-    "CrossWorkspaceError", "Edge", "EdgeKind", "Fetched", "FileChange", "FileStat",
-    "GitExportError",
-    "GitFetchError", "GitImportError", "GitObjectFormatMismatchError", "GitPushError",
-    "GraphRow", "HookPoint", "HookRefusal", "Hunk", "HunkKind", "Identity", "IdentityContext",
-    "JjError", "MutableBookmarks", "MutableTags", "NonFastForwardError", "Operation",
-    "PendingRepo", "PushContext", "PushRefused", "PushUpdate", "Pushed", "PyjjError",
-    "RemoteBookmark", "RemoteBookmarks", "Repo",
-    "RepoIndexError", "RepoInitError", "RepoLoadError", "RevisionError", "Revset",
-    "RevsetEvalError",
-    "RevsetParseError", "Signature", "SignatureStatus", "Tag", "Tags", "Transaction", "TransactionError", "Tree",
-    "Verification", "Whitespace", "Workflow", "WorkingCopyError", "WorkspaceAddedContext", "WorkspaceInitError",
+    "Absorbed", "AnnotatedLine", "AsyncCommit", "AsyncRepo", "AsyncRevset", "AsyncTransaction",
+    "AsyncTree", "BackendError", "Bookmark", "BookmarkUpdate", "Bookmarks", "ChangeId",
+    "ChangeKind", "CheckoutError", "Commit", "CommitId", "ConfigError", "Conflict",
+    "ConflictError", "CrossWorkspaceError", "Edge", "EdgeKind", "Fetched", "FileChange",
+    "FileStat", "GitExportError", "GitFetchError", "GitImportError",
+    "GitObjectFormatMismatchError", "GitPushError", "GraphRow", "HookPoint", "HookRefusal",
+    "Hunk", "HunkKind", "Identity", "IdentityContext", "JjError", "MutableBookmarks",
+    "MutableTags", "NonFastForwardError", "Operation", "PendingRepo", "PushContext",
+    "PushRefused", "PushUpdate", "Pushed", "PyjjError", "RemoteBookmark", "RemoteBookmarks",
+    "Repo", "RepoIndexError", "RepoInitError", "RepoLoadError", "RevisionError", "Revset",
+    "RevsetEvalError", "RevsetParseError", "Signature", "SignatureStatus", "Tag", "Tags",
+    "Transaction", "TransactionError", "Tree", "Verification", "Version", "Whitespace",
+    "Workflow", "WorkingCopyError", "WorkspaceAddedContext", "WorkspaceInitError",
     "WorkspaceLoadError", "WriteContext", "after_write", "aio", "before_write", "bookmark",
     "extensions", "fast_forward", "hunk", "identity", "open", "open_async", "oplog",
     "post_push", "pre_push", "push", "quote", "raw", "session", "symbol", "view_diff",

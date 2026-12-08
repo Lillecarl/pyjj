@@ -429,6 +429,49 @@ def test_a_change_with_two_visible_versions_is_divergent(repo) -> None:
     assert all(c.is_divergent for c in versions)
 
 
+def test_evolution_lists_each_version_newest_first(repo) -> None:
+    first = repo["@-"]
+    with repo.transaction("rename it") as tx:
+        tx.describe("@-", "wired")
+    now = repo["@-"]
+    versions = now.evolution()
+    assert [v.commit for v in versions[:2]] == [now, first]
+    assert versions[0].predecessors == (first.id,)
+    assert versions[0].operation is not None
+    assert versions[0].operation.description == "rename it"
+    assert versions[1].commit.is_hidden
+    assert len(now.evolution(limit=1)) == 1
+
+
+def test_evolution_waits_for_the_block(repo) -> None:
+    """The walk would find only the new version: its operation does not
+    exist until the block ends."""
+    first = repo["@-"]
+    with repo.transaction("t") as tx:
+        rewritten = tx.describe("@-", "wired")
+        with pytest.raises(pyjj.PyjjError, match="after the block"):
+            rewritten.evolution()
+    assert [v.commit.id for v in rewritten.evolution()[:2]] == [rewritten.id, first.id]
+
+
+def test_annotate_names_the_commit_behind_each_line(repo) -> None:
+    tip, initial = repo["@-"], repo["main"]
+    lines = tip.annotate("README.md")
+    assert [line.text for line in lines] == ["# calc", "", "A calculator."]
+    assert [line.commit_id for line in lines] == [initial.id, tip.id, tip.id]
+    assert not any(line.is_boundary for line in lines)
+
+
+def test_annotate_inside_a_block_reads_only_older_commits(repo) -> None:
+    with repo.transaction("t") as tx:
+        rewritten = tx.describe("@-", "wired")
+        assert len(tx["main"].annotate("README.md")) == 1
+        with pytest.raises(pyjj.PyjjError, match="after the block"):
+            rewritten.annotate("README.md")
+    lines = rewritten.annotate("README.md")
+    assert [line.commit_id for line in lines][1:] == [rewritten.id, rewritten.id]
+
+
 def test_diff_stats_whitespace_modes(repo) -> None:
     (repo.root / "src/parser.py").write_text("def parse(text):\n    return  text.split()\n")
     repo.snapshot()

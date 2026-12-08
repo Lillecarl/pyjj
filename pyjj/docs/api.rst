@@ -45,6 +45,12 @@ Values
 .. autoclass:: Signature
    :members:
 
+.. autoclass:: Version
+   :members:
+
+.. autoclass:: AnnotatedLine
+   :members:
+
 .. autoclass:: Verification
    :members:
 

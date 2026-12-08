@@ -306,6 +306,44 @@ class Pushed:
 
 
 @dataclass(frozen=True, slots=True)
+class AnnotatedLine:
+    """One line of `jj file annotate`: the commit that last changed it.
+
+    `line` is the line's bytes with its newline. `is_boundary` is true
+    when history ran out before the search found the line's origin, as
+    in a shallow clone; `commit_id` is then the oldest commit searched.
+    """
+
+    commit_id: CommitId
+    line: bytes
+    is_boundary: bool
+
+    @classmethod
+    def from_raw(cls, raw: _bindings.AnnotationLine) -> AnnotatedLine:
+        return cls(CommitId(raw.commit_id.hex()), raw.line, raw.is_boundary)
+
+    @property
+    def text(self) -> str:
+        """The line decoded as UTF-8, without its newline."""
+        return self.line.decode().removesuffix("\n")
+
+
+@dataclass(frozen=True, slots=True)
+class Version(Generic[_C]):
+    """One version of a change, from `Commit.evolution`.
+
+    `operation` made it, and is `None` once that operation has left the
+    operation log. `predecessors` are the versions it was rewritten
+    from: none for the first, several where versions were squashed
+    together.
+    """
+
+    commit: _C
+    operation: Operation | None
+    predecessors: tuple[CommitId, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class Absorbed(Generic[_C]):
     """What `Transaction.absorb` moved.
 
@@ -329,6 +367,12 @@ class _View(Protocol):
 
     @property
     def settings(self) -> UserSettings: ...
+
+    @property
+    def _in_block(self) -> bool:
+        """True for a view into an open block, whose writes are not in
+        the operation log yet."""
+        ...
 
     def _commit(self, raw: _bindings.Commit) -> Commit: ...
 
@@ -479,6 +523,33 @@ class Commit:
         """This commit as a revset, to build on: `commit.revs.descendants()`."""
         return self._view.revs(self)
 
+    # ---- history ------------------------------------------------------
+
+    def evolution(self, limit: int | None = None) -> list[Version]:
+        """Every version of this commit's change up to this one, newest
+        first: `jj evolog`.
+
+        It walks the operation log, so it finds versions no revset
+        reaches any more. `limit` caps the count. An open block's
+        rewrites join the log only when it ends, so inside one this
+        raises `PyjjError`.
+        """
+        if self._view._in_block:
+            raise PyjjError(f"evolution of {self}: an open block's rewrites are not in "
+                            "the operation log yet; read it after the block")
+        repo = self._view._raw_repo
+        entries = repo.evolution_log([self._raw.id], limit)
+        return [Version(self._view._commit(entry.commit),
+                        None if entry.operation is None else Operation.from_raw(entry.operation),
+                        tuple(CommitId(i.hex()) for i in entry.predecessor_ids))
+                for entry in entries]
+
+    def annotate(self, path: str) -> list[AnnotatedLine]:
+        """Who last changed each line of `path` here: `jj file annotate`."""
+        with self._index_reads("annotate"):
+            lines = self._raw.annotate(self._view._raw_repo, path)
+        return [AnnotatedLine.from_raw(line) for line in lines]
+
     # ---- state --------------------------------------------------------
 
     def _versions(self) -> Revset:
@@ -575,10 +646,10 @@ class Commit:
     def _index_reads(self, what: str) -> Iterator[None]:
         """Turn the binding's index miss into a reason and a way out.
 
-        Merging a merge's parents looks them up in the index, and inside
-        a block the binding has only the index of the block's base, which
-        lacks a merge the block made (`jj_lib`'s mutable index is not
-        reachable from these reads).
+        Inside a block the binding has only the index of the block's
+        base, which lacks every commit the block made (`jj_lib`'s mutable
+        index is not reachable from these reads). A read that walks
+        ancestry -- a merge's parents, annotate -- misses there.
         """
         try:
             yield
@@ -586,8 +657,8 @@ class Commit:
             if "not found in index" not in str(e):
                 raise
             raise PyjjError(
-                f"{what} of {self}: a merge made in the open block cannot be read "
-                "inside it yet; read it after the block") from e
+                f"{what} of {self}: it walks commits this open block made, which "
+                "cannot be read inside it yet; read it after the block") from e
 
     def conflicts(self) -> list[Conflict]:
         """This commit's conflicted paths. Empty when `has_conflict` is

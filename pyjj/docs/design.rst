@@ -308,9 +308,13 @@ hook that reads only ``description`` costs nothing, and the CLI's
 being decided, before a repository is loaded with them.
 
 One limit carries over from the bindings: a commit reads its diff from
-the repository the write started from. Inside ``before_write`` a merge
-whose parents the same write made raises `PyjjError` for ``is_empty``
-and ``diff``; ``after_write`` reads it.
+the repository the write started from. Inside a block, or in
+``before_write``, a read that walks commits the same write made raises
+`PyjjError`: ``is_empty``, ``diff`` and ``diff_stats`` of a merge whose
+parents it made, and ``annotate`` of any commit it made. ``evolution``
+raises inside a block for every commit, since the block's rewrites
+reach the operation log only when it ends. Each reads after the block,
+and in ``after_write``.
 
 Not covered yet
 ---------------
@@ -327,7 +331,6 @@ Beyond that, these are not covered yet, and each needs ``.raw`` today:
 - workspaces: listing, add, forget, rename, update-stale, sparse
   patterns, and creating a repository (init, clone);
 - the operation log beyond listing: diff, revert, abandon;
-- commit history: annotate and evolution;
 - the rarer rewrites: fix, converge, parallelize, the executable bit,
   signing, and running a command per commit.
 

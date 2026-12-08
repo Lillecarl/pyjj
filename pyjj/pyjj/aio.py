@@ -50,6 +50,7 @@ from .objects import (
     Operation,
     RemoteBookmark,
     Tag,
+    Version,
     Whitespace,
 )
 from .objects import Tree as _Tree
@@ -72,6 +73,7 @@ if TYPE_CHECKING:
     from pyjj_bindings import ReadonlyRepo, UserSettings, Workspace
 
     from .objects import (
+        AnnotatedLine,
         ChangeId,
         CommitId,
         Conflict,
@@ -922,6 +924,18 @@ class AsyncCommit:
                         paths: Sequence[str] | None = None) -> list[FileChange]:
         theirs = other._sync if isinstance(other, AsyncCommit) else other
         return await self._view._run(lambda: self._sync.interdiff(theirs, paths))
+
+    async def evolution(self, limit: int | None = None) -> list[Version[AsyncCommit]]:
+        view = self._view
+
+        def versions() -> list[Version[AsyncCommit]]:
+            return [Version(view._wrap(v.commit), v.operation, v.predecessors)
+                    for v in self._sync.evolution(limit)]
+
+        return await view._run(versions)
+
+    async def annotate(self, path: str) -> list[AnnotatedLine]:
+        return await self._view._run(lambda: self._sync.annotate(path))
 
     async def conflicts(self) -> list[Conflict]:
         return await self._view._run(self._sync.conflicts)

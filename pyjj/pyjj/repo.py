@@ -81,6 +81,8 @@ class Repo:
     `with repo.transaction(...)` block includes the block's work.
     """
 
+    _in_block = False
+
     def __init__(self, inner: _session.Repo, *, at: ReadonlyRepo | None = None) -> None:
         self._inner = inner
         # Set for a view of a past operation (`at`), which never moves.
@@ -481,6 +483,8 @@ class PendingRepo:
     revset over it, afterwards raises `PyjjError`.
     """
 
+    _in_block = True
+
     def __init__(self, transaction: _bindings.Transaction, base: ReadonlyRepo,
                  workspace: Workspace, settings: UserSettings) -> None:
         self._held: _bindings.Transaction | None = transaction
@@ -612,6 +616,10 @@ class Transaction:
     @property
     def settings(self) -> UserSettings:
         return self._repo.settings
+
+    @property
+    def _in_block(self) -> bool:
+        return not self._closed
 
     @property
     def _raw_repo(self) -> ReadonlyRepo:
