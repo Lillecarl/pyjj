@@ -326,8 +326,13 @@ Not covered yet
 
 Beyond that, these are not covered yet, and each needs ``.raw`` today:
 
-- the rarer rewrites: fix, converge, parallelize, setting the
-  executable bit, signing, and running a command per commit.
+- writing a file's content into a commit (``jj file edit``,
+  ``jj file delete``), and ``jj file track``/``untrack``;
+- ``jj metaedit`` (author, committer, change id), ``jj simplify-parents``,
+  and ``jj next``/``prev``;
+- renaming a bookmark, and ``jj bookmark advance``;
+- ``jj bisect``;
+- ``jj git colocation``.
 
 Conflicts read as `Conflict` values with jj's marker text, and
 `Transaction.resolve` takes that text back edited, or keeps one side
@@ -335,6 +340,33 @@ Conflicts read as `Conflict` values with jj's marker text, and
 person or an agent already edits in a working copy, and a partial edit
 leaves the rest conflicted, as there. Each will get the same treatment: a real
 script first, then the shape it asks for.
+
+The rarer rewrites
+------------------
+
+`Transaction.fix`, `Transaction.parallelize`, `Transaction.set_executable`,
+`Transaction.sign`, `Transaction.unsign`, `Transaction.run_each` and
+`Repo.converge` follow one rule: the decision lives in a pyjj module the
+CLI calls too (`pyjj.fix`, `pyjj.parallelize`, `pyjj.signing`,
+`pyjj.run`, `pyjj.converge`), so the two cannot drift apart. Porting
+each one from jj's source found the CLI wrong somewhere, and each
+finding is a parity scenario.
+
+**Where jj asks, the API takes an argument.** ``jj converge`` prompts
+for an author, a description or parents when its heuristics cannot
+decide; `Repo.converge` takes them as keywords, and `ConvergeRefused`
+names the ones it needs. ``jj fix`` runs external tools; `Transaction.fix`
+runs the configured ones by default, and ``fixer=`` replaces them with a
+Python function. ``jj run`` runs a command; `Transaction.run_each` takes
+an argv or a function.
+
+`Transaction.run_each` is not called ``run``: `AsyncTransaction.run`
+already names the way down to the synchronous transaction, and the async
+facade keeps the sync names.
+
+`Repo.converge` is a `Repo` verb, not a `Transaction` one. The
+binding reads divergence from a `ReadonlyRepo`, and inside a block that
+would be the state before the block's own writes.
 
 Refs, remotes and the past
 --------------------------
