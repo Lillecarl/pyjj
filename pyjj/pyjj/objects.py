@@ -499,6 +499,20 @@ class Commit:
                                             compare=whitespace.value)
         return [FileStat.from_raw(stat) for stat in stats]
 
+    def interdiff(self, other: Commit, paths: Sequence[str] | None = None) -> list[FileChange]:
+        """How this commit's changes differ from `other`'s: `jj interdiff
+        --from other --to self`.
+
+        A plain diff of the two commits also reports what changed
+        between their parents. This leaves that out: it applies
+        `other`'s changes to this commit's parents and compares the
+        result with this commit.
+        """
+        with self._index_reads("interdiff"):
+            entries = self._view._raw_repo.interdiff(
+                other._raw, self._raw, None if paths is None else list(paths))
+        return [FileChange.from_raw(entry) for entry in entries]
+
     @contextmanager
     def _index_reads(self, what: str) -> Iterator[None]:
         """Turn the binding's index miss into a reason and a way out.

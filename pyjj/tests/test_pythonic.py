@@ -387,6 +387,18 @@ def test_diff_stats_of_a_merge_count_only_what_it_changes(topics) -> None:
     assert [s.path for s in merge.diff_stats(topics["alpha"])] == ["beta.txt"]
 
 
+def test_interdiff_compares_changes_not_contents(topics) -> None:
+    """`@` is an empty child of `beta`; `alpha` adds alpha.txt on `base`.
+    A plain diff also sees beta.txt, which came in through `@`'s parent."""
+    here, alpha = topics["@"], topics["alpha"]
+    removed = pyjj.FileChange("alpha.txt", pyjj.ChangeKind.REMOVED)
+    added = pyjj.FileChange("alpha.txt", pyjj.ChangeKind.ADDED)
+    assert here.interdiff(alpha) == [removed]
+    assert alpha.interdiff(here) == [added]
+    assert {c.path for c in here.diff(alpha)} == {"alpha.txt", "beta.txt"}
+    assert here.interdiff(alpha, paths=["beta.txt"]) == []
+
+
 def test_diff_stats_whitespace_modes(repo) -> None:
     (repo.root / "src/parser.py").write_text("def parse(text):\n    return  text.split()\n")
     repo.snapshot()

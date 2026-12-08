@@ -901,6 +901,11 @@ class AsyncCommit:
         other = against._sync if isinstance(against, AsyncCommit) else against
         return await self._view._run(lambda: self._sync.diff_stats(other, paths, whitespace))
 
+    async def interdiff(self, other: AsyncCommit | Commit,
+                        paths: Sequence[str] | None = None) -> list[FileChange]:
+        theirs = other._sync if isinstance(other, AsyncCommit) else other
+        return await self._view._run(lambda: self._sync.interdiff(theirs, paths))
+
     async def conflicts(self) -> list[Conflict]:
         return await self._view._run(self._sync.conflicts)
 
