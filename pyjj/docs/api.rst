@@ -110,6 +110,9 @@ Changing
 .. autoclass:: Absorbed
    :members:
 
+.. autoclass:: PendingRepo
+   :members:
+
 Async
 -----
 

@@ -334,6 +334,49 @@ def test_a_raising_hook_frees_the_block_on_its_thread(root, tmp_path) -> None:
         "unraisable: []"]
 
 
+def test_a_kept_hook_context_frees_the_block_on_its_thread(root, tmp_path) -> None:
+    """A hook that keeps its context and a commit read from the pending
+    write must not keep the binding transaction for the loop to free."""
+    config = tmp_path / "home" / ".config" / "jj"
+    config.mkdir(parents=True, exist_ok=True)
+    hook = tmp_path / "hook.py"
+    hook.write_text(textwrap.dedent("""
+        import pyjj
+
+        KEPT = []
+
+        @pyjj.before_write
+        def keep(ctx):
+            KEPT.append((ctx, ctx.after.working_copy, ctx.written))
+    """))
+    (config / "config.toml").write_text(f'[pyjj]\nextensions = ["{hook}"]\n')
+    script = textwrap.dedent("""
+        import gc, sys
+        import anyio, pyjj
+
+        seen = []
+        sys.unraisablehook = lambda u: seen.append(repr(u.exc_value))
+
+        async def main():
+            repo = await pyjj.open_async()
+            async with repo.transaction("t") as tx:
+                await tx.describe("@", "kept")
+            gc.collect()
+
+        for backend in ("asyncio", "trio"):
+            anyio.run(main, backend=backend)
+        kept = sys.modules[[n for n in sys.modules if n.startswith("pyjj_extension")][0]].KEPT
+        print([wc.description.strip() for _ctx, wc, _w in kept])
+        kept.clear()
+        gc.collect()
+        print("unraisable:", seen)
+    """)
+    done = subprocess.run([sys.executable, "-c", script], cwd=root, capture_output=True,
+                          text=True, check=False)
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.splitlines() == ["['kept', 'kept']", "unraisable: []"]
+
+
 async def test_a_failed_fetch_frees_its_transaction_on_its_thread(repo) -> None:
     with pytest.raises(pyjj.JjError):
         await repo.fetch("nosuch")

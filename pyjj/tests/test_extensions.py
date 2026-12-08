@@ -248,6 +248,131 @@ def test_before_write_runs_inside_repo_atomic(repo):
     assert _op_ids(repo) == before
 
 
+REVIEW = """
+    import pyjj
+
+    @pyjj.before_write
+    @pyjj.after_write
+    def review(ctx):
+        with open({record!r}, "a") as f:
+            main = ctx.after.bookmarks.get("main")
+            f.write(" ".join([
+                type(ctx.base).__name__, type(ctx.after).__name__,
+                ",".join(c.subject for c in ctx.written) or "-",
+                ",".join(c.subject for c in ctx.hidden) or "-",
+                main.target.subject if main else "-",
+                ctx.after.working_copy.parent.subject or "-",
+            ]) + "\\n")
+        for commit in ctx.written:
+            if commit.subject.startswith("WIP"):
+                return f"{{commit.short_change_id}} is still WIP"
+        return None
+"""
+
+
+def test_hooks_read_both_sides_of_a_write_as_repos(repo, tmp_path):
+    """One hook body reads a pending write and a written one alike:
+    commits, bookmarks and the working copy, through `pyjj` objects."""
+    record = tmp_path / "review.log"
+    assert repo.run("commit", "-m", "base").returncode == 0
+    repo.extension(REVIEW.format(record=str(record)))
+    result = repo.run("describe", "-r", "@-", "-m", "WIP base")
+    assert result.returncode == 1
+    assert "is still WIP" in result.stderr
+    record.write_text("")
+    result = repo.run("bookmark", "set", "main", "-r", "@-")
+    assert result.returncode == 0, result.stderr
+    assert record.read_text().splitlines() == [
+        "Repo PendingRepo - - base base",
+        "Repo Repo - - base base",
+    ]
+    record.write_text("")
+    result = repo.run("describe", "-r", "@-", "-m", "better")
+    assert result.returncode == 0, result.stderr
+    # The rewrite rebases `@` too, an empty commit with no subject.
+    assert record.read_text().splitlines() == [
+        "Repo PendingRepo ,better ,base better better",
+        "Repo Repo ,better ,base better better",
+    ]
+
+
+def test_hooks_see_pyjj_objects_inside_a_scripted_block(repo, tmp_path):
+    record = tmp_path / "review.log"
+    repo.extension(REVIEW.format(record=str(record)))
+    result = repo.run("python", "-c", textwrap.dedent("""
+        with repo.transaction("one") as tx:
+            tx.describe("@", "scripted")
+        try:
+            with repo.transaction("two") as tx:
+                tx.describe("@", "WIP scripted")
+        except pyjj.HookRefusal as e:
+            print(e.reason.split()[-1])
+    """))
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "WIP"
+    lines = record.read_text().splitlines()
+    assert lines[0].startswith("Repo PendingRepo scripted ")
+    assert lines[1].startswith("Repo Repo scripted ")
+
+
+def test_a_pending_merge_of_new_parents_reads_its_limit_clearly(repo):
+    """The binding reads a commit's diff from the repository the write
+    started from, which lacks parents the write made: a merge of two
+    new commits says so instead of answering wrongly."""
+    repo.extension("""
+        import builtins
+        import pyjj
+
+        builtins.SEEN = []
+
+        @pyjj.before_write
+        def read(ctx):
+            for commit in ctx.written:
+                try:
+                    builtins.SEEN.append((commit.subject, commit.is_empty))
+                except pyjj.PyjjError as e:
+                    builtins.SEEN.append((commit.subject, type(e).__name__))
+    """)
+    result = repo.run("python", "-c", textwrap.dedent("""
+        import builtins
+        with repo.transaction("merge") as tx:
+            a = tx.new("@", "a")
+            b = tx.new("@", "b")
+            tx.new([a, b], "m")
+        print(sorted(builtins.SEEN))
+    """))
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "[('a', True), ('b', True), ('m', 'PyjjError')]"
+
+
+def test_a_kept_pending_view_ends_with_the_dispatch(repo):
+    """A hook may keep its context; the pending write it showed is not
+    readable afterwards, while commits read from it keep their fields."""
+    repo.extension("""
+        import builtins
+        import pyjj
+
+        @pyjj.before_write
+        def keep(ctx):
+            builtins.KEPT = (ctx, ctx.after.working_copy)
+    """)
+    result = repo.run("python", "-c", textwrap.dedent("""
+        import builtins
+        with repo.transaction("kept") as tx:
+            tx.describe("@", "kept")
+        ctx, wc = builtins.KEPT
+        assert isinstance(ctx.base, pyjj.Repo) and isinstance(ctx.after, pyjj.PendingRepo)
+        print(wc.description.strip(), repr(ctx.after).split()[1])
+        for read in (lambda: ctx.after["@"], lambda: ctx.bookmark_changes):
+            try:
+                read()
+            except pyjj.PyjjError as e:
+                print("ended:", "judged" in str(e))
+    """))
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines() == ["kept ended", "ended: True", "ended: True"]
+
+
 def test_before_write_cannot_refuse_a_fetch(repo, tmp_path):
     """A fetch records what a remote holds, so a refusal is a warning,
     as for the CLI's own fetch."""
@@ -338,6 +463,30 @@ def test_pre_push_refuses_before_anything_is_sent(pushable):
     assert "Refused by extension hook lock_first: local [('main', None, True)] dry=False" in result.stderr
     assert pushable.remote_main() is None
     assert _op_ids(pushable) == before
+
+
+def test_pre_push_reads_the_commits_it_would_send(pushable):
+    pushable.extension("""
+        import pyjj
+
+        @pyjj.pre_push
+        def no_wip(ctx):
+            for update in ctx.updates:
+                if update.new is None:
+                    continue
+                commit = ctx.repo[update.new]
+                if commit.subject.startswith("WIP"):
+                    return f"{update.name} would publish {commit.subject!r} ({type(ctx.repo).__name__})"
+            return None
+    """)
+    assert pushable.run("describe", "-r", "main", "-m", "WIP one").returncode == 0
+    result = pushable.run("git", "push", "--remote", "local", "--bookmark", "main")
+    assert result.returncode == 1
+    assert "main would publish 'WIP one' (Repo)" in result.stderr
+    assert pushable.remote_main() is None
+    assert pushable.run("describe", "-r", "main", "-m", "one").returncode == 0
+    result = pushable.run("git", "push", "--remote", "local", "--bookmark", "main")
+    assert result.returncode == 0, result.stderr
 
 
 def test_pre_push_refusal_shows_under_dry_run(pushable):

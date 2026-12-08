@@ -68,6 +68,7 @@ if TYPE_CHECKING:
         Commit,
         CommitId,
         GraphNode,
+        ReadonlyRepo,
         Transaction,
         UserSettings,
         Workspace,
@@ -172,10 +173,12 @@ open_async = _in_thread(open)
 class Repo:
     """A loaded repository, and the things worth asking it directly."""
 
-    def __init__(self, workspace: Workspace, settings: UserSettings) -> None:
+    def __init__(self, workspace: Workspace, settings: UserSettings,
+                 repo: ReadonlyRepo | None = None) -> None:
         self._workspace = workspace
         self._settings = settings
-        self._repo = workspace.load_at_head()
+        # `repo` skips the load for a caller that already holds one.
+        self._repo = workspace.load_at_head() if repo is None else repo
 
     def __enter__(self) -> Repo:
         return self

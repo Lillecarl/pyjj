@@ -618,16 +618,22 @@ imported once per process. Three registries:
   or inside a hook) so hookless runs build no context.
   - `before_write`: `_finish` after the fast-forward check, before
     `_trial` (so `--dry-run` reports a refusal), and `Repo.atomic`
-    inside its discard `try`. `WriteContext`: `base`, `after` (the
-    transaction), `description`, `command` (`None` in a session),
-    `bookmark_changes`, `written`/`hidden` (`pyjj.view_diff`, shared
-    with `_trial`). Not refusable (string becomes a warning) where the
+    inside its discard `try`. `WriteContext`: `base` (read-only
+    `pyjj.Repo`), `after` (`pyjj.PendingRepo` over the transaction,
+    released when dispatch returns -- binding transactions die on their
+    own thread), `description`, `command` (`None` in a session),
+    `bookmark_changes`, `written`/`hidden` (`pyjj.Commit`; from
+    `pyjj.view_diff`, shared with `_trial`). Built from binding objects,
+    wrapped lazily; `extensions` imports `repo`/`session` as modules
+    (cycle: `session` imports `extensions` before defining its errors). Not refusable (string becomes a warning) where the
     write records a remote's state: `fast_forward_only=False` sites and
     push's own `_finish` (`refusable=False`).
-  - `after_write`: after commit and checkout; `after` is the new repo.
+  - `after_write`: after commit and checkout; `after` is a read-only
+    `pyjj.Repo` at the new operation.
   - `pre_push`: after `_updates`, before `--dry-run` returns and
-    before `--change`/`--named` bookmarks are set. `PushContext.updates`
-    holds `PushUpdate(name, old, new)` hex. `post_push` adds `pushed`/
+    before `--change`/`--named` bookmarks are set. `PushContext.repo` is a
+    read-only `pyjj.Repo`; `.updates` holds `PushUpdate(name, old, new)`
+    as `CommitId`. `post_push` adds `pushed`/
     `rejected`. No other push path exists (session/TUI have none).
   - `workspace_added`: after checkout, `.jj/.gitignore` and the
     `.wscopy` copy (core, `commands/workspace/wscopy.py`: pathspec

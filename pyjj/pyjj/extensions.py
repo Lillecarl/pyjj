@@ -36,12 +36,21 @@ from functools import cached_property
 from pathlib import Path
 from typing import TYPE_CHECKING, ClassVar, Final
 
+import pyjj_bindings as _bindings
+from typing_extensions import override
+
+# Modules, not names: `session` imports this before it defines its
+# errors, and `objects` and `repo` import `session`.
+from . import repo as _repo
+from . import session as _session
 from . import view_diff
 
 if TYPE_CHECKING:
-    from pyjj_bindings import Commit, ReadonlyRepo, Transaction, UserSettings, Workspace
+    from pyjj_bindings import ReadonlyRepo, Transaction, UserSettings, Workspace
 
-    from .repo import Repo
+    from . import objects as _objects
+    from .objects import Commit
+    from .repo import PendingRepo, Repo
     from .view_diff import BookmarkChange
 
 
@@ -71,14 +80,19 @@ class Identity:
 
 
 class _RepoContext:
-    """Fields every hook context shares."""
+    """Fields every hook context shares. `settings` and `workspace` are
+    the binding objects; the repositories a context carries are
+    `pyjj.Repo` views, read-only, with `.raw` for the bindings."""
 
     def __init__(self, settings: UserSettings, workspace: Workspace,
                  command: Sequence[str] | None) -> None:
         self.settings = settings
         self.workspace = workspace
-        #: The pyjj command line, or `None` inside `repo.atomic()`.
+        #: The pyjj command line, or `None` inside a script's block.
         self.command = list(command) if command is not None else None
+
+    def _release(self) -> None:
+        """Called when the dispatch returns: drop what may not outlive it."""
 
     @property
     def workspace_root(self) -> Path:
@@ -145,11 +159,15 @@ class WriteContext(_RepoContext):
     """A transaction about to be written (`before_write`), or just
     written (`after_write`).
 
-    `base` is the repository the transaction started from. `after` is
-    the transaction itself before the write, and the repository at the
-    new operation after it. `refusable` is false where the write records
-    what a remote already did (fetch, import, pull, track, push): a
-    refusal there only warns.
+    `base` is the repository the transaction started from, a read-only
+    `pyjj.Repo`. `after` is what the write leaves: a `pyjj.PendingRepo`
+    before it, and a read-only `pyjj.Repo` at the new operation after
+    it. Both read alike, so one hook body serves both points.
+    `refusable` is false where the write records what a remote already
+    did (fetch, import, pull, track, push): a refusal there only warns.
+
+    The pending view ends when the hooks return. Read what you need
+    inside the hook; a `Commit` kept from it keeps its fields.
     """
 
     def __init__(
@@ -165,17 +183,47 @@ class WriteContext(_RepoContext):
     ) -> None:
         super().__init__(settings, workspace, command)
         self.description = description
-        self.base = base
-        self.after = after
         self.refusable = refusable
+        self._raw_base = base
+        self._raw_after: Transaction | ReadonlyRepo | None = after
+
+    def _after_binding(self) -> Transaction | ReadonlyRepo:
+        if self._raw_after is None:
+            raise _session.PyjjError("the pending write this context showed has been "
+                            "judged; read what you need inside the hook")
+        return self._raw_after
+
+    @cached_property
+    def base(self) -> Repo:
+        return _repo.Repo._pinned(self.workspace, self.settings, self._raw_base)
+
+    @cached_property
+    def after(self) -> PendingRepo | Repo:
+        after = self._after_binding()
+        if isinstance(after, _bindings.Transaction):
+            return _repo.PendingRepo(after, self._raw_base, self.workspace, self.settings)
+        return _repo.Repo._pinned(self.workspace, self.settings, after)
+
+    @override
+    def _release(self) -> None:
+        if isinstance(self._raw_after, _bindings.Transaction):
+            self._raw_after = None
+            pending = self.__dict__.get("after")
+            if pending is not None:
+                pending._release()
 
     @cached_property
     def bookmark_changes(self) -> list[BookmarkChange]:
-        return view_diff.bookmark_changes(self.base, self.after)
+        return view_diff.bookmark_changes(self._raw_base, self._after_binding())
 
     @cached_property
     def _written_hidden(self) -> tuple[list[Commit], list[Commit]]:
-        return view_diff.written_and_hidden(self.after, self.base, self.settings)
+        written, hidden = view_diff.written_and_hidden(
+            self._after_binding(), self._raw_base, self.settings)
+        # Hidden commits are not visible after the write, so they read
+        # through the base.
+        return ([self.after._commit(c) for c in written],
+                [self.base._commit(c) for c in hidden])
 
     @property
     def written(self) -> list[Commit]:
@@ -193,16 +241,22 @@ class PushUpdate:
     """One bookmark a push sends. `None`: absent on that side."""
 
     name: str
-    old: str | None
-    new: str | None
+    old: _objects.CommitId | None
+    new: _objects.CommitId | None
+
+
+def _commit_id(hexed: str | None) -> _objects.CommitId | None:
+    return None if hexed is None else _repo.CommitId(hexed)
 
 
 class PushContext(_RepoContext):
     """A push about to be sent (`pre_push`) or just sent (`post_push`).
 
-    `updates` is what goes to `remote`. A bookmark that `--change` or
-    `--named` creates is in `updates` but not yet in `repo`. After the
-    push, `pushed` and `rejected` hold the ref names git reported.
+    `repo` is a read-only `pyjj.Repo`, so ``ctx.repo[update.new]`` reads
+    the commit a bookmark is about to point at. `updates` is what goes to
+    `remote`. A bookmark that `--change` or `--named` creates is in
+    `updates` but not yet in `repo`. After the push, `pushed` and
+    `rejected` hold the ref names git reported.
     """
 
     def __init__(
@@ -219,12 +273,17 @@ class PushContext(_RepoContext):
         rejected: Sequence[str] = (),
     ) -> None:
         super().__init__(settings, workspace, command)
-        self.repo = repo
+        self._raw_repo = repo
         self.remote = remote
-        self.updates = list(updates)
+        self.updates = [PushUpdate(u.name, _commit_id(u.old), _commit_id(u.new))
+                        for u in updates]
         self.dry_run = dry_run
         self.pushed = list(pushed)
         self.rejected = list(rejected)
+
+    @cached_property
+    def repo(self) -> Repo:
+        return _repo.Repo._pinned(self.workspace, self.settings, self._raw_repo)
 
 
 class WorkspaceAddedContext(_RepoContext):
@@ -244,6 +303,12 @@ class WorkspaceAddedContext(_RepoContext):
     ) -> None:
         super().__init__(settings, workspace, command)
         self.source_root = source_root
+
+    @cached_property
+    def repo(self) -> Repo:
+        """The new workspace's repository, read-only."""
+        return _repo.Repo._pinned(self.workspace, self.settings,
+                                  self.workspace.load_at_head())
 
 
 def _register(point: HookPoint) -> Callable[[Callable[..., object]], Callable[..., object]]:
@@ -301,6 +366,7 @@ def run_hooks(point: HookPoint, context: _RepoContext) -> list[str]:
             ignored.append(f"{name}: {answer}")
     finally:
         _RUNNING = False
+        context._release()
     return ignored
 
 

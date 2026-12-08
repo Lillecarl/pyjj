@@ -93,14 +93,31 @@ single run.
 Decorators (or plain calls on a lambda). Each `fn(ctx)`; every `ctx` has
 `settings`, `workspace`, `workspace_root`, `workspace_name`, `repo_path`,
 `remotes`, `command` (argv list; `None` inside `repo.transaction()`).
+`settings`/`workspace` are binding objects; repositories are read-only
+`pyjj.Repo` views, commits `pyjj.Commit`, `.raw` for bindings.
 
 | hook | runs | may refuse | ctx extras |
 | --- | --- | --- | --- |
-| `pyjj.before_write` | before every CLI write and `repo.transaction()` commit | yes | `description`, `base`, `after` (transaction), `bookmark_changes`, `written`, `hidden`, `refusable` |
-| `pyjj.after_write` | after the operation is written | no | same; `after` is the new repo |
-| `pyjj.pre_push` | `git push`, before sending (also under `--dry-run`) | yes | `repo`, `remote`, `updates` (`PushUpdate(name, old, new)` hex or `None`), `dry_run` |
+| `pyjj.before_write` | before every CLI write and `repo.transaction()` commit | yes | `description`, `base` (`Repo`), `after` (`PendingRepo`), `bookmark_changes`, `written`, `hidden` (`Commit` lists), `refusable` |
+| `pyjj.after_write` | after the operation is written | no | same; `after` is a `Repo` at the new operation |
+| `pyjj.pre_push` | `git push`, before sending (also under `--dry-run`) | yes | `repo` (`Repo`), `remote`, `updates` (`PushUpdate(name, old, new)`, `CommitId` or `None`), `dry_run` |
 | `pyjj.post_push` | after the push | no | same, plus `pushed`, `rejected` (ref names) |
-| `pyjj.workspace_added` | after `workspace add` checked out | no | new workspace's fields, `source_root` |
+| `pyjj.workspace_added` | after `workspace add` checked out | no | new workspace's fields, `repo`, `source_root` |
+
+```python
+@pyjj.before_write
+def no_wip_on_main(ctx):
+    main = ctx.after.bookmarks.get("main")
+    if main and main.target.subject.startswith("WIP"):
+        return f"main would point at {main.target.short_change_id}, still WIP"
+    return None
+```
+
+- `PendingRepo` reads like `Repo` (`revs`, `[...]`, `get`,
+  `working_copy`, `bookmarks`, `tags`; no graph, no verbs). It ends when
+  the hooks return: read inside the hook. Kept `Commit`s keep their fields.
+- A written merge whose parents the same write made cannot answer
+  `is_empty`/`diff` inside `before_write` (`PyjjError`); `after_write` can.
 
 - Refuse: return a string. The command fails with `Refused by extension
   hook NAME: ...`, nothing written; `repo.transaction()` raises

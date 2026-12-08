@@ -80,6 +80,7 @@ from .objects import Signature as Signature
 from .objects import Tree as Tree
 from .repo import Bookmarks as Bookmarks
 from .repo import MutableBookmarks as MutableBookmarks
+from .repo import PendingRepo as PendingRepo
 from .repo import Repo as Repo
 from .repo import Tags as Tags
 from .repo import RemoteBookmarks as RemoteBookmarks

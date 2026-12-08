@@ -290,11 +290,27 @@ identity hooks applied. The ``repo`` in ``pyjj python`` is the same
 `Repo` without the snapshot, so a script that only reads writes no
 operation.
 
-**Not yet: hook contexts.** They still hand out binding objects
-(`WriteContext.base` is a `ReadonlyRepo`, ``after`` a binding
-`Transaction` or `ReadonlyRepo`). They should carry repositories to
-read. A ``before_write`` hook runs inside a block, against the
-block's transaction, so that change needs its own design.
+**Built: hook contexts carry repositories to read.**
+`WriteContext.base`, ``after`` once written, and `PushContext.repo` are
+read-only `Repo` views; ``written`` and ``hidden`` are `Commit` lists;
+``.raw`` still reaches the bindings. Before the write, ``after`` is a
+`PendingRepo`: the transaction's state with `Repo`'s read names and no
+verbs, so one hook body serves both points, and a hook judges a write
+without adding to it. It ends when the hooks return. A binding
+transaction may be freed only on the thread that made it, and a hook
+may keep its context, so the view must not keep the transaction alive.
+
+Contexts are built from binding objects and wrap on first read, so a
+hook that reads only ``description`` costs nothing, and the CLI's
+``_finish``, `Repo.transaction` and `pyjj.aio` build them alike.
+
+`IdentityContext` stays as it is: it runs while settings are still
+being decided, before a repository is loaded with them.
+
+One limit carries over from the bindings: a commit reads its diff from
+the repository the write started from. Inside ``before_write`` a merge
+whose parents the same write made raises `PyjjError` for ``is_empty``
+and ``diff``; ``after_write`` reads it.
 
 Not covered yet
 ---------------
@@ -302,8 +318,7 @@ Not covered yet
 `pyjj` now has everything `pyjj.session` had: `Transaction.absorb`, ``hunks=`` on
 `Transaction.squash` and `Transaction.split`,
 ``restore_descendants=`` on `Transaction.abandon`, and
-`Revset.graph` for `jj log`'s rows. pyjjui and the hook contexts use
-`pyjj.session` too.
+`Revset.graph` for `jj log`'s rows. pyjjui still uses `pyjj.session`.
 
 Beyond that, these are not covered: remote tags, and push.
 

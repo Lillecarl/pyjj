@@ -89,6 +89,11 @@ class Repo:
         settings it was loaded with."""
         return cls(_session.Repo(workspace, settings))
 
+    @classmethod
+    def _pinned(cls, workspace: Workspace, settings: UserSettings, raw: ReadonlyRepo) -> Repo:
+        """A read-only view of `raw`, without loading anything."""
+        return cls(_session.Repo(workspace, settings, raw), at=raw)
+
     def __repr__(self) -> str:
         if self._at is not None:
             return f"<pyjj.Repo {self.root} at {self.operation.short()}>"
@@ -234,15 +239,7 @@ class Repo:
         """The one commit `revision` names, or `None` when it names
         none. Several commits, or a revset that does not parse, still
         raise, as does an ambiguous id prefix."""
-        try:
-            found = self.revs(revision).list()
-        except _bindings.RevsetEvalError as e:
-            # jj's only "names nothing" error that is not a match; the
-            # message is the one way to tell it from an ambiguous prefix.
-            if "doesn't exist" in str(e):
-                return None
-            raise
-        return _single(_text(revision), found) if found else None
+        return _get(self, revision)
 
     @property
     def working_copy(self) -> Commit:
@@ -380,6 +377,108 @@ class Repo:
             # `rolled_back` on the way out.
             if tx is not None:
                 tx._release()
+
+
+class PendingRepo:
+    """A transaction's state before it is written, read-only: what a
+    `before_write` hook sees as `WriteContext.after`.
+
+    It reads like a `Repo` -- `revs`, ``[...]``, `get`, `working_copy`,
+    `bookmarks`, `tags` -- so one hook body reads either side of a
+    write. It has no verbs: a hook judges a write, it does not add to
+    it. The view ends when the hook dispatch returns; reading it, or a
+    revset over it, afterwards raises `PyjjError`.
+    """
+
+    def __init__(self, transaction: _bindings.Transaction, base: ReadonlyRepo,
+                 workspace: Workspace, settings: UserSettings) -> None:
+        self._held: _bindings.Transaction | None = transaction
+        self._base = base
+        self._workspace = workspace
+        self._settings = settings
+
+    def __repr__(self) -> str:
+        state = "ended" if self._held is None else "pending"
+        return f"<pyjj.PendingRepo {state} on {self.root}>"
+
+    @property
+    def raw(self) -> _bindings.Transaction:
+        """The binding `Transaction`. Writing through it joins the write
+        being judged; a hook has no business doing that."""
+        if self._held is None:
+            raise _session.PyjjError(
+                "the pending write this view showed has been judged; "
+                "read what you need inside the hook")
+        return self._held
+
+    @property
+    def workspace(self) -> Workspace:
+        return self._workspace
+
+    @property
+    def settings(self) -> UserSettings:
+        return self._settings
+
+    @property
+    def root(self) -> Path:
+        return Path(self._workspace.workspace_root)
+
+    @property
+    def workspace_name(self) -> str:
+        return self._workspace.workspace_name
+
+    @property
+    def _raw_repo(self) -> ReadonlyRepo:
+        # The transaction's commits are in the store, so the base finds
+        # them by id; it stays readable after the view ends.
+        return self._base
+
+    def _release(self) -> None:
+        # A binding transaction may be freed only on the thread that made
+        # it, and a hook can keep this view, or a commit read through it.
+        self._held = None
+
+    def _commit(self, raw: _bindings.Commit) -> Commit:
+        return Commit(raw, self)
+
+    def _evaluate(self, expression: str) -> list[Commit]:
+        try:
+            ids = self.raw.revset(self.settings, expression)
+        except _bindings.JjError as e:
+            e.add_note(f"revset {expression!r}")
+            raise
+        return [self._commit(self._base.get_commit(i)) for i in ids]
+
+    def _graph(self, expression: str, limit: int | None) -> list[GraphRow]:
+        raise TypeError(f"revset {expression!r}: a graph is drawn from a Repo, "
+                        "not from a pending write")
+
+    def revs(self, revisions: RevsetLike = "all()") -> Revset:
+        """A revset over the pending state."""
+        return Revset(_text(revisions), self)
+
+    def __getitem__(self, revision: RevsetLike) -> Commit:
+        text = _text(revision)
+        return _single(text, _unknown_is_lookup(self._evaluate, text))
+
+    def get(self, revision: RevsetLike) -> Commit | None:
+        """As `Repo.get`."""
+        return _get(self, revision)
+
+    @property
+    def working_copy(self) -> Commit:
+        """`@` as the write leaves it."""
+        return self["@"]
+
+    @property
+    def bookmarks(self) -> Bookmarks:
+        """Local bookmarks as the write leaves them."""
+        return Bookmarks(self)
+
+    @property
+    def tags(self) -> Tags:
+        """Local tags as the write leaves them."""
+        return Tags(self)
 
 
 class Transaction:
@@ -873,7 +972,8 @@ class Transaction:
         return self._done(written)[0]
 
 
-def _targets(view: Repo | Transaction, ids: Sequence[_bindings.CommitId]) -> tuple[Commit, ...]:
+def _targets(view: Repo | PendingRepo | Transaction,
+             ids: Sequence[_bindings.CommitId]) -> tuple[Commit, ...]:
     repo = view._raw_repo
     return tuple(view._commit(repo.get_commit(i)) for i in ids)
 
@@ -888,7 +988,7 @@ class _Refs(Mapping[str, _R], Generic[_R, _Raw]):
 
     # Callables, not values: a mapping held across `Repo.reload()` must
     # answer from the new operation, so `view.raw` is read on each use.
-    def __init__(self, view: Repo | Transaction, every: Callable[[], list[_Raw]],
+    def __init__(self, view: Repo | PendingRepo | Transaction, every: Callable[[], list[_Raw]],
                  one: Callable[[str], _Raw | None], wrap: Callable[[_Raw], _R]) -> None:
         self._view = view
         self._every = every
@@ -914,7 +1014,7 @@ class _Refs(Mapping[str, _R], Generic[_R, _Raw]):
 class Bookmarks(_Refs[Bookmark, _bindings.Bookmark]):
     """Local bookmarks, by name."""
 
-    def __init__(self, view: Repo | Transaction) -> None:
+    def __init__(self, view: Repo | PendingRepo | Transaction) -> None:
         super().__init__(
             view, lambda: view.raw.bookmarks(), lambda name: view.raw.get_bookmark(name),
             lambda raw: Bookmark(raw.name, _targets(view, raw.target_ids),
@@ -924,7 +1024,7 @@ class Bookmarks(_Refs[Bookmark, _bindings.Bookmark]):
 class Tags(_Refs[Tag, _bindings.Tag]):
     """Local tags, by name."""
 
-    def __init__(self, view: Repo | Transaction) -> None:
+    def __init__(self, view: Repo | PendingRepo | Transaction) -> None:
         super().__init__(
             view, lambda: view.raw.tags(), lambda name: view.raw.get_tag(name),
             lambda raw: Tag(raw.name, _targets(view, raw.target_ids), raw.has_conflict, raw))
@@ -1011,6 +1111,18 @@ def _single(text: str, found: list[Commit]) -> Commit:
         raise _session.RevisionError(
             f"revision {text!r} names {len(found)} commits; this needs exactly one")
     return found[0]
+
+
+def _get(view: Repo | PendingRepo, revision: RevsetLike) -> Commit | None:
+    try:
+        found = view.revs(revision).list()
+    except _bindings.RevsetEvalError as e:
+        # jj's only "names nothing" error that is not a match; the
+        # message is the one way to tell it from an ambiguous prefix.
+        if "doesn't exist" in str(e):
+            return None
+        raise
+    return _single(_text(revision), found) if found else None
 
 
 def _unknown_is_lookup(evaluate: Callable[[str], list[Commit]], text: str) -> list[Commit]:
