@@ -80,7 +80,9 @@ from .objects import Tag as Tag
 from .objects import Remote as Remote
 from .objects import RemoteBookmark as RemoteBookmark
 from .objects import RemoteTag as RemoteTag
+from .objects import Exported as Exported
 from .objects import Fetched as Fetched
+from .objects import Imported as Imported
 from .objects import HunkKind as HunkKind
 from .objects import Operation as Operation
 from .objects import Pushed as Pushed
@@ -113,10 +115,10 @@ __all__ = [
     "Absorbed", "AnnotatedLine", "AsyncCommit", "AsyncRepo", "AsyncRevset", "AsyncTransaction",
     "AsyncTree", "BackendError", "Bookmark", "BookmarkUpdate", "Bookmarks", "ChangeId",
     "ChangeKind", "CheckoutError", "Commit", "CommitId", "ConfigError", "Conflict",
-    "ConflictError", "CrossWorkspaceError", "Edge", "EdgeKind", "Fetched", "FileChange",
+    "ConflictError", "CrossWorkspaceError", "Edge", "EdgeKind", "Exported", "Fetched", "FileChange",
     "FileKind", "FileStat", "GitExportError", "GitFetchError", "GitImportError",
     "GitObjectFormatMismatchError", "GitPushError", "GraphRow", "HookPoint", "HookRefusal",
-    "Hunk", "HunkKind", "Identity", "IdentityContext", "JjError", "MutableBookmarks",
+    "Hunk", "HunkKind", "Identity", "IdentityContext", "Imported", "JjError", "MutableBookmarks",
     "MutableTags", "NonFastForwardError", "Operation", "PendingRepo", "PushContext",
     "PushRefused", "PushUpdate", "Pushed", "PyjjError", "Remote", "RemoteBookmark",
     "RemoteBookmarks", "RemoteTag", "RemoteTags", "Repo", "RepoIndexError", "RepoInitError",

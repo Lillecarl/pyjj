@@ -39,10 +39,12 @@ from .objects import (
     CommitId,
     Edge,
     EdgeKind,
+    Exported,
     Fetched,
     GraphRow,
     Hunk,
     Operation,
+    Imported,
     Pushed,
     Remote,
     RemoteBookmark,
@@ -372,6 +374,30 @@ class Repo:
         self.reload()
         return Fetched(remote, tuple(stats.failed_ref_names),
                        stats.abandoned_commits, stats.rewritten_commits)
+
+    def import_git_refs(self) -> Imported:
+        """`jj git import`, as its own operation: take in what Git's refs
+        say now. Git may have moved or rewritten anything, so, as for
+        `fetch`, neither the conflict nor the fast-forward refusal
+        applies, and a `before_write` hook's refusal is only a
+        warning."""
+        self._check_live("import_git_refs")
+        with self._inner.atomic("import git refs", allow_conflicts=True, allow_nonff=True,
+                                refusable=False) as atomic:
+            stats = atomic.transaction.git_import_refs()
+        self.reload()
+        return Imported(tuple(stats.failed_ref_names), stats.abandoned_commits,
+                        stats.rewritten_commits)
+
+    def export_git_refs(self) -> Exported:
+        """`jj git export`, as its own operation: write bookmarks and
+        tags to Git's refs. A colocated repository does this at the end
+        of every write already."""
+        self._check_live("export_git_refs")
+        with self._inner.atomic("export git refs") as atomic:
+            stats = atomic.transaction.git_export_refs()
+        self.reload()
+        return Exported(tuple(stats.failed_bookmarks), tuple(stats.failed_tags))
 
     def push(self, bookmarks: str | Iterable[str] = (), *, remote: str | None = None,
              revisions: RevsetLike | None = None, changes: RevsetLike | None = None,

@@ -137,6 +137,12 @@ Changing
 .. autoclass:: Fetched
    :members:
 
+.. autoclass:: Imported
+   :members:
+
+.. autoclass:: Exported
+   :members:
+
 .. autoclass:: Pushed
    :members:
 

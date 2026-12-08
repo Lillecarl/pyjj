@@ -78,7 +78,9 @@ if TYPE_CHECKING:
         ChangeId,
         CommitId,
         Conflict,
+        Exported,
         Fetched,
+        Imported,
         Pushed,
         Remote,
         FileChange,
@@ -393,6 +395,14 @@ class AsyncRepo:
         with self._exclusive("set_remote_url"):
             await _own_thread(functools.partial(
                 self._sync.set_remote_url, name, url, push_url=push_url))
+
+    async def import_git_refs(self) -> Imported:
+        with self._exclusive("import_git_refs"):
+            return await _own_thread(self._sync.import_git_refs)
+
+    async def export_git_refs(self) -> Exported:
+        with self._exclusive("export_git_refs"):
+            return await _own_thread(self._sync.export_git_refs)
 
     async def fetch(self, remote: str = "origin", *, bookmarks: Sequence[str] | None = None,
                     tags: Sequence[str] | None = None, tracked: bool = False) -> Fetched:

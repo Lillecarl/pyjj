@@ -274,6 +274,26 @@ class Fetched:
 
 
 @dataclass(frozen=True, slots=True)
+class Imported:
+    """What `Repo.import_git_refs` took in. `failed` names refs jj could
+    not import; the rest of the import still happened."""
+
+    failed: tuple[str, ...]
+    abandoned: int
+    rewritten: int
+
+
+@dataclass(frozen=True, slots=True)
+class Exported:
+    """What `Repo.export_git_refs` could not write: bookmarks and tags
+    whose Git ref moved, or whose name Git does not allow. Empty when
+    everything was written."""
+
+    failed_bookmarks: tuple[str, ...]
+    failed_tags: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class Remote:
     """A Git remote. `push_url` is where pushes go, the same as `url`
     unless the remote names its own."""

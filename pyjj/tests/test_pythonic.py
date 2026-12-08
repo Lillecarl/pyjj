@@ -648,6 +648,17 @@ def test_remotes_are_added_renamed_and_removed(repo, tmp_path) -> None:
         repo.set_remote_url("mirror")
 
 
+def test_git_refs_import_and_export(repo) -> None:
+    main = repo["main"]
+    subprocess.run(["git", "-C", str(repo.root), "branch", "side", main.id], check=True)
+    imported = repo.import_git_refs()
+    assert imported == pyjj.Imported(failed=(), abandoned=0, rewritten=0)
+    assert repo.operation.description == "import git refs"
+    assert repo.bookmarks["side"].target == main
+    assert repo.export_git_refs() == pyjj.Exported(failed_bookmarks=(), failed_tags=())
+    assert repo.operation.description == "export git refs"
+
+
 def add_origin(repo: pyjj.Repo, tmp_path: Path) -> None:
     """A bare clone of `repo`, added as its `origin`."""
     bare = tmp_path / "origin.git"
