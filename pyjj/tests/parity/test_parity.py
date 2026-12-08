@@ -4173,6 +4173,32 @@ def test_parallelize_leaves_a_follower_on_both(pair: RepoPair) -> None:
     pair.assert_parity()
 
 
+def test_parallelize_part_of_a_chain_keeps_the_rest_in_place(pair: RepoPair) -> None:
+    """`two` follows the targets and takes both; what follows `two`
+    stays on it."""
+    chain(pair)
+    pair.op(jj=["parallelize", rev("base"), rev("one")])
+    pair.assert_parity()
+
+
+def test_parallelize_a_follower_off_the_middle_takes_only_its_lineage(pair: RepoPair) -> None:
+    chain(pair)
+    pair.op(jj=["new", rev("one"), "-m", "side"])
+    pair.op(files={"side.txt": b"side\n"}, jj=["status"])
+    pair.op(jj=["parallelize", rev("base"), rev("one"), rev("two")])
+    pair.assert_parity()
+
+
+def test_parallelize_a_merge_keeps_its_parent_outside_the_chain(pair: RepoPair) -> None:
+    chain(pair)
+    pair.op(jj=["new", "root()", "-m", "outside"])
+    pair.op(files={"outside.txt": b"outside\n"}, jj=["status"])
+    pair.op(jj=["new", rev("two"), rev("outside"), "-m", "merge"])
+    pair.op(files={"merge.txt": b"merge\n"}, jj=["status"])
+    pair.op(jj=["parallelize", rev("two"), rev("merge")])
+    pair.assert_parity()
+
+
 # -- repo-level config --------------------------------------------------
 #
 # Repo config lives OUTSIDE the repository, under
