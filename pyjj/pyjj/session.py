@@ -326,31 +326,37 @@ class Repo:
         self.snapshot()
         transaction = self._repo.start_transaction(self._settings)
         atomic = Atomic(self, transaction, allow_immutable=allow_immutable)
-        old_wc_hex = self._repo.view()[self._workspace.workspace_name]
         try:
-            yield atomic
-            description = atomic.operation_description or description
-            if not allow_conflicts:
-                atomic._refuse_conflicts()
-            # `Transaction.commit` refuses pending rewrites. This is
-            # idempotent, so a verb that forgets it costs nothing.
-            transaction.rebase_descendants()
-            if not allow_nonff:
-                fast_forward.check(transaction, self._repo, self._settings)
-            if extensions.has_hooks(extensions.HookPoint.BEFORE_WRITE, self._settings):
-                extensions.run_hooks(extensions.HookPoint.BEFORE_WRITE, extensions.WriteContext(
-                    self._settings, self._workspace, None, description=description,
-                    base=self._repo, after=transaction, refusable=refusable))
-            self._export_git_refs(transaction)
-        except BaseException as e:
-            # Deliberately broad: an unpredicted error is exactly when a
-            # caller relies on the discard.
-            atomic._discarded = True
-            e.add_note(f"{description}: nothing was written; the block's "
-                       "transaction was discarded.")
-            raise
+            old_wc_hex = self._repo.view()[self._workspace.workspace_name]
+            try:
+                yield atomic
+                description = atomic.operation_description or description
+                if not allow_conflicts:
+                    atomic._refuse_conflicts()
+                # `Transaction.commit` refuses pending rewrites. This is
+                # idempotent, so a verb that forgets it costs nothing.
+                transaction.rebase_descendants()
+                if not allow_nonff:
+                    fast_forward.check(transaction, self._repo, self._settings)
+                if extensions.has_hooks(extensions.HookPoint.BEFORE_WRITE, self._settings):
+                    extensions.run_hooks(extensions.HookPoint.BEFORE_WRITE, extensions.WriteContext(
+                        self._settings, self._workspace, None, description=description,
+                        base=self._repo, after=transaction, refusable=refusable))
+                self._export_git_refs(transaction)
+            except BaseException as e:
+                # Deliberately broad: an unpredicted error is exactly when a
+                # caller relies on the discard.
+                atomic._discarded = True
+                e.add_note(f"{description}: nothing was written; the block's "
+                           "transaction was discarded.")
+                raise
+            transaction.commit(description)
+        finally:
+            # A raised error's traceback keeps this frame, and with it
+            # every local: drop the transaction here, on its own thread.
+            atomic._end()
+            del transaction
         base = self._repo
-        transaction.commit(description)
         self.reload()
         try:
             self._checkout_if_moved(old_wc_hex)
@@ -412,7 +418,7 @@ class Atomic:
 
     def __init__(self, repo: Repo, transaction: Transaction, *, allow_immutable: bool) -> None:
         self._repo = repo
-        self._tx = transaction
+        self._live: Transaction | None = transaction
         self._allow_immutable = allow_immutable
         self._touched: list[Commit] = []
         self._discarded = False
@@ -436,6 +442,19 @@ class Atomic:
         """The `Transaction`, for the parts of `pyjj` this does not
         cover. Anything done through it joins the same block."""
         return self._tx
+
+    @property
+    def _tx(self) -> Transaction:
+        if self._live is None:
+            raise PyjjError("the block has ended; its transaction is gone with it")
+        return self._live
+
+    def _end(self) -> None:
+        # The binding transaction is unsendable: dropped on any thread but
+        # its own it leaks with an unraisable error. A failed block's
+        # traceback keeps this object in a cycle, which the collector may
+        # free on whatever thread it runs on, so the reference goes here.
+        self._live = None
 
     def _commit(self, revision: Revision) -> Commit:
         """A revision argument, as a commit. Accepts a commit already.

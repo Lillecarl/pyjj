@@ -13,6 +13,7 @@ import os
 import subprocess
 import sys
 import time
+import traceback
 from pathlib import Path
 
 import anyio
@@ -106,6 +107,21 @@ def test_a_foreign_error_is_reraised_as_is(session):
             raise RuntimeError("boom")
     assert caught.value.__cause__ is None
     assert tx.rolled_back
+
+
+def test_a_failed_block_lets_go_of_its_transaction(session):
+    """The traceback and the handle outlive the block, and may be freed
+    by a collector on another thread; neither may hold the transaction."""
+    with pytest.raises(pyjj.JjError) as caught:
+        with session.atomic("bad revision") as tx:
+            tx.describe("nonexistent-revision", message="x")
+    held = [value
+            for frame, _ in traceback.walk_tb(caught.value.__traceback__)
+            for value in frame.f_locals.values()
+            if isinstance(value, pyjj.raw.Transaction)]
+    assert held == []
+    with pytest.raises(pyjj.session.PyjjError, match="block has ended"):
+        tx.transaction
 
 
 def _wc(session):
