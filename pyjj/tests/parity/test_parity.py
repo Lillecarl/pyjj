@@ -2531,6 +2531,31 @@ def test_prev_conflict_lands_beside_a_grandparent_conflict(
     pair.assert_parity()
 
 
+def test_next_drops_an_empty_working_copy_and_describes_the_move(pair: RepoPair) -> None:
+    """jj checks the new commit out, which abandons an empty,
+    undescribed `@`; its operation names both commits."""
+    chain(pair)
+    pair.op(jj=["new", rev("base")])
+    pair.op(jj=["next"])
+    pair.assert_parity()
+    cli, py = pair.outputs_asymmetric(
+        ["op", "log", "--no-graph", "-n", "1", "-T", 'self.description() ++ "\n"'],
+        ["op", "log", "--no-graph", "-n", "1", "-T", "{{ description }}"])
+    assert cli.startswith("next: ")
+    assert py == cli
+
+
+def test_prev_edits_when_the_config_says_so(pair: RepoPair) -> None:
+    chain(pair)
+    pair.op(jj=["--config", "ui.movement.edit=true", "prev"])
+    pair.assert_parity()
+    cli, py = pair.outputs_asymmetric(
+        ["op", "log", "--no-graph", "-n", "1", "-T", 'self.description() ++ "\n"'],
+        ["op", "log", "--no-graph", "-n", "1", "-T", "{{ description }}"])
+    assert "-> editing " in cli
+    assert py == cli
+
+
 @pytest.mark.covers("next", "--conflict")
 @pytest.mark.covers("prev", "--conflict")
 def test_conflict_rejects_an_offset_on_both(pair: RepoPair) -> None:

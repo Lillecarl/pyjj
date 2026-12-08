@@ -434,6 +434,45 @@ def test_metaedit_leaves_a_commit_already_as_asked(repo) -> None:
     assert forced != old and forced.change_id == old.change_id
 
 
+def test_prev_starts_a_new_commit_and_drops_the_empty_one(repo) -> None:
+    empty = repo["@"]
+    with repo.transaction("t") as tx:
+        landed = tx.prev()
+    assert repo["@"] == landed
+    assert landed.parent.subject == "add lexer"
+    assert repo[empty.id].is_hidden
+
+
+def test_prev_with_edit_lands_on_the_commit(repo) -> None:
+    with repo.transaction("t") as tx:
+        landed = tx.prev(edit=True)
+    assert landed.subject == "wire them up"
+    assert repo["@"] == landed
+
+
+def test_next_takes_the_other_line(repo) -> None:
+    with repo.transaction("t") as tx:
+        tx.new("subject('add parser')")
+        landed = tx.next()
+    assert landed.parent.subject == "add lexer"
+
+
+def test_next_asks_choose_when_ambiguous(repo) -> None:
+    with repo.transaction("t") as tx:
+        tx.new("subject('add parser')", "side")
+        tx.new("subject('add parser')")
+        with pytest.raises(pyjj.RevisionError, match="ambiguous"):
+            tx.next()
+        landed = tx.next(choose=lambda found: next(c for c in found if c.subject == "side"))
+    assert landed.parent.subject == "side"
+
+
+def test_next_at_the_tip_says_so(repo) -> None:
+    with pytest.raises(pyjj.RevisionError, match="No other descendant"), \
+            repo.transaction("t") as tx:
+        tx.next()
+
+
 def test_simplify_parents_sees_a_merge_the_block_made(repo) -> None:
     with repo.transaction("t") as tx:
         merge = tx.new("subject('wire them up') | subject('add parser')", "merge")

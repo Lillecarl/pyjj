@@ -38,6 +38,7 @@ from . import fast_forward as fast_forward
 from . import fix as fix
 from . import hunk as hunk
 from . import metaedit as metaedit
+from . import movement as movement
 from . import oplog as oplog
 from . import parallelize as parallelize
 from . import push as push
@@ -160,8 +161,8 @@ __all__ = [
     "WorkingCopyError", "WorkspaceAddedContext", "WorkspaceInitError", "WorkspaceLoadError",
     "WorkspaceRef", "WriteContext", "after_write", "aio", "before_write", "bookmark", "clone",
     "clone_async", "config_files", "converge", "create", "extensions", "fast_forward", "fix",
-    "hunk", "identity", "init", "init_async", "metaedit", "open", "open_async", "oplog",
-    "parallelize", "post_push", "pre_push", "push", "quote", "raw", "run", "session", "signing",
-    "simplify", "symbol", "view_diff", "workspace_added", "workspace_clean", "workspaces",
-    "wscopy",
+    "hunk", "identity", "init", "init_async", "metaedit", "movement", "open", "open_async",
+    "oplog", "parallelize", "post_push", "pre_push", "push", "quote", "raw", "run", "session",
+    "signing", "simplify", "symbol", "view_diff", "workspace_added", "workspace_clean",
+    "workspaces", "wscopy",
 ]

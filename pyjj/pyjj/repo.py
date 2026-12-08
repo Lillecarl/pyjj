@@ -34,6 +34,7 @@ from . import extensions as _extensions
 from . import fix as _fix
 from . import hunk as _hunk
 from . import metaedit as _metaedit
+from . import movement as _movement
 from . import oplog as _oplog
 from . import parallelize as _parallelize
 from . import push as _push
@@ -1919,6 +1920,52 @@ class Transaction:
         self._atomic._finish(*outcome.written.values())
         return [self._commit(outcome.written[c.id]) if c.id in outcome.written
                 else c for c in targets]
+
+    def next(self, offset: int = 1, *, edit: bool | None = None, conflict: bool = False,
+             choose: Callable[[list[Commit]], Commit] | None = None) -> Commit:
+        """`jj next OFFSET`: move the working copy forward.
+
+        Without `edit`, a new `@` starts on the commit `offset` steps
+        after `@`'s parents, skipping `@` itself, so from a side branch
+        it lands on the other line; `@` must have no children. With
+        `edit`, `@` becomes the commit `offset` steps after it. `edit`
+        defaults to the ``ui.movement.edit`` setting. `conflict` goes on
+        to the nearest conflicted descendant. Where jj would ask which
+        of several commits to take, `choose` picks one; without it the
+        move raises `RevisionError`. Returns the new `@`.
+        """
+        return self._move("next", offset, edit, conflict, choose)
+
+    def prev(self, offset: int = 1, *, edit: bool | None = None, conflict: bool = False,
+             choose: Callable[[list[Commit]], Commit] | None = None) -> Commit:
+        """`jj prev OFFSET`: move the working copy back, the way `next`
+        moves it forward. Without `edit`, the new `@` starts on the
+        commit `offset` steps before `@`'s parents."""
+        return self._move("prev", offset, edit, conflict, choose)
+
+    def _move(self, direction: _movement.Direction, offset: int, edit: bool | None,
+              conflict: bool, choose: Callable[[list[Commit]], Commit] | None) -> Commit:
+        if edit is None:
+            edit = bool(self._repo.config("ui.movement.edit", bool))
+        wc = self.working_copy
+        if not edit and self._revset_ids(f"children({wc.id})"):
+            raise _session.RevisionError(
+                f"{direction}: the working copy has children; move with edit=True, "
+                "or start a new commit on top of it first")
+        found = self._evaluate(_movement.target(direction, wc.id, offset=offset, edit=edit,
+                                                conflict=conflict))
+        if not found:
+            raise _session.RevisionError(_movement.not_found(
+                direction, offset=offset, edit=edit, conflict=conflict))
+        if len(found) > 1:
+            if choose is None:
+                raise _session.RevisionError(
+                    f"{direction}: ambiguous, it could land on any of "
+                    f"{', '.join(str(c) for c in found)}; pass choose= to pick one")
+            target = choose(found)
+        else:
+            (target,) = found
+        return self.edit(target) if edit else self.new(target)
 
     def _resign(self, targets: list[Commit],
                 behavior: Literal["drop", "force"]) -> list[Commit]:

@@ -12,7 +12,7 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
                    help="How many revisions to move forward")
     p.add_argument("--conflict", action="store_true", default=False,
                    help="Jump to the next conflicted descendant")
-    p.add_argument("-e", "--edit", dest="edit", action="store_true", default=False,
+    p.add_argument("-e", "--edit", dest="edit", action="store_true", default=None,
                    help="Edit the child directly, instead of moving the working-copy commit")
     p.add_argument("-n", "--no-edit", dest="edit", action="store_false",
                    help="The inverse of --edit")

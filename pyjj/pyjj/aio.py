@@ -900,6 +900,18 @@ class AsyncTransaction:
         return self._wrap_all(await self._run(
             lambda: self._sync.simplify_parents(_maybe(revisions))))
 
+    async def next(self, offset: int = 1, *, edit: bool | None = None, conflict: bool = False,
+                   choose: Callable[[list[Commit]], Commit] | None = None) -> AsyncCommit:
+        """`choose` runs on the block's thread and gets synchronous
+        `Commit` values, as `run_each`'s function does."""
+        return self._wrap(await self._run(lambda: self._sync.next(
+            offset, edit=edit, conflict=conflict, choose=choose)))
+
+    async def prev(self, offset: int = 1, *, edit: bool | None = None, conflict: bool = False,
+                   choose: Callable[[list[Commit]], Commit] | None = None) -> AsyncCommit:
+        return self._wrap(await self._run(lambda: self._sync.prev(
+            offset, edit=edit, conflict=conflict, choose=choose)))
+
     async def unsign(self, revisions: AsyncRevsetLike) -> list[AsyncCommit]:
         return self._wrap_all(await self._run(
             lambda: self._sync.unsign(_resolved(revisions))))
