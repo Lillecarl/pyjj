@@ -1831,7 +1831,9 @@ def _print_ref(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, ref
 
     for remote_ref, local_ids in tracked:
         head = [("  ", ""), ("@", kind), (remote_ref.remote, f"{kind} remote")]
-        head += _tracking_distance_spans(repo, remote_ref.target_ids, local_ids)
+        # jj counts the distance only to a remote ref that exists.
+        if remote_ref.target_ids or remote_ref.has_conflict:
+            head += _tracking_distance_spans(repo, remote_ref.target_ids, local_ids)
         targets(remote_ref, lambda head=head: spans(head),
                 absent=" (not created yet)")
     fmt.pop()
