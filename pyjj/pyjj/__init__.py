@@ -37,6 +37,8 @@ from . import oplog as oplog
 from . import push as push
 from . import raw as raw
 from . import session as session
+from . import workspaces as workspaces
+from . import wscopy as wscopy
 from . import view_diff as view_diff
 from .aio import AsyncCommit as AsyncCommit
 from .aio import AsyncRepo as AsyncRepo
@@ -136,5 +138,5 @@ __all__ = [
     "WorkspaceLoadError", "WriteContext", "after_write", "aio", "before_write", "bookmark",
     "extensions", "fast_forward", "hunk", "identity", "open", "open_async", "oplog",
     "post_push", "pre_push", "push", "quote", "raw", "session", "symbol", "view_diff",
-    "workspace_added",
+    "workspace_added", "workspaces", "wscopy",
 ]

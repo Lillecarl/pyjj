@@ -638,7 +638,7 @@ imported once per process. Three registries:
     `None`); both paths plan through `pyjj.push` (selection, refusals,
     `run_git_pre_push`), the CLI only parses, reports and prompts.
   - `workspace_added`: after checkout, `.jj/.gitignore` and the
-    `.wscopy` copy (core, `commands/workspace/wscopy.py`: pathspec
+    `.wscopy` copy (core, `pyjj/pyjj/wscopy.py`: pathspec
     matching, walk pruned to directories an anchored pattern can
     reach); context is the new workspace plus `source_root`.
   Contract: refusing points refuse on a returned string (`HookRefusal`);

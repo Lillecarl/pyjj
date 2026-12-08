@@ -1435,10 +1435,8 @@ def maybe_add_gitignore(ws: pyjj.raw.Workspace) -> int:
     """Keep a colocated Git worktree from tracking jj's own files, as
     `cli/src/commands/git/mod.rs::maybe_add_gitignore` does. Returns
     the exit code."""
-    if not ws.is_colocated():
-        return 0
     try:
-        Path(ws.workspace_root, ".jj", ".gitignore").write_text("/*\n")
+        pyjj.workspaces.ignore_jj_dir(ws)
     except OSError as e:
         print("Error: Failed to write .jj/.gitignore file", file=sys.stderr)
         print(f"Caused by: {e}", file=sys.stderr)
