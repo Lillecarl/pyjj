@@ -169,6 +169,8 @@ Changing
 
 .. autoexception:: PushRefused
 
+.. autoexception:: RemoveRefused
+
 .. autoclass:: MutableBookmarks
 
 .. autoclass:: MutableTags

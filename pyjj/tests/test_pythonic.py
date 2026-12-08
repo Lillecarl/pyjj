@@ -1055,3 +1055,49 @@ def test_add_workspace_refuses_no_parents_and_a_pinned_view(repo, tmp_path) -> N
     with pytest.raises(pyjj.PyjjError, match="pinned"):
         repo.at("@-").add_workspace(tmp_path / "past")
     assert list(repo.workspaces) == ["default"]
+
+
+def test_forget_workspaces_keeps_files_and_unlinks_worktrees(repo, tmp_path) -> None:
+    second = repo.add_workspace(tmp_path / "second")
+    repo.add_workspace(tmp_path / "third", colocate=False)
+    assert second.workspace.is_colocated()
+    repo.forget_workspaces([repo.workspaces["second"], "third"])
+    assert repo.operation.description == "forget workspaces second, third"
+    assert list(repo.workspaces) == ["default"]
+    assert (tmp_path / "second" / ".jj").is_dir()
+    assert not (tmp_path / "second" / ".git").exists()
+    with pytest.raises(KeyError, match="nope"):
+        repo.forget_workspaces("nope")
+    with pytest.raises(ValueError):
+        repo.forget_workspaces([])
+
+
+def test_remove_workspaces_snapshots_then_deletes(repo, tmp_path) -> None:
+    repo.add_workspace(tmp_path / "second")
+    (tmp_path / "second" / "unsaved.txt").write_text("keep me\n")
+    repo.remove_workspaces("second")
+    assert repo.operation.description == "remove workspace second"
+    assert not (tmp_path / "second").exists()
+    assert list(repo.workspaces) == ["default"]
+    kept = repo.revs("visible_heads()").list()
+    assert any("unsaved.txt" in [c.path for c in commit.diff()] for commit in kept)
+    with pytest.raises(pyjj.RemoveRefused, match="contains the repository"):
+        repo.remove_workspaces("default")
+
+
+def test_rename_workspace_moves_this_repo(repo) -> None:
+    before = repo.working_copy
+    repo.rename_workspace("main-ws")
+    assert repo.workspace_name == "main-ws"
+    assert list(repo.workspaces) == ["main-ws"]
+    assert repo.working_copy == before
+    with repo.transaction("after rename") as tx:
+        tx.describe("@", "still mine")
+    assert repo.working_copy.description == "still mine"
+
+
+def test_forgetting_its_own_workspace_leaves_no_working_copy(repo) -> None:
+    repo.forget_workspaces(repo.workspace_name)
+    assert repo.workspaces == {}
+    with pytest.raises(pyjj.RevisionError):
+        repo.working_copy

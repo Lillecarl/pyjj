@@ -326,8 +326,8 @@ Not covered yet
 
 Beyond that, these are not covered yet, and each needs ``.raw`` today:
 
-- workspaces: forget, rename, remove, clean, update-stale, sparse
-  patterns, and creating a repository (init, clone);
+- workspaces: clean, update-stale, sparse patterns, and creating a
+  repository (init, clone);
 - the rarer rewrites: fix, converge, parallelize, setting the
   executable bit, signing, and running a command per commit.
 

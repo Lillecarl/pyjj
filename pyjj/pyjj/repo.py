@@ -22,7 +22,7 @@ import warnings
 from collections.abc import Iterator, Mapping, MutableMapping
 from contextlib import contextmanager
 from pathlib import Path
-from typing import TYPE_CHECKING, Generic, Literal, TypeVar, overload
+from typing import TYPE_CHECKING, Any, Generic, Literal, TypeVar, overload
 
 import pyjj_bindings as _bindings
 
@@ -68,6 +68,10 @@ if TYPE_CHECKING:
 
     from .revset import RevsetLike
 
+    #: Workspaces named to a verb: names, `WorkspaceRef` values, or an
+    #: iterable of either.
+    WorkspaceNames = str | WorkspaceRef[Any] | Iterable[str | WorkspaceRef[Any]]
+
 
 def open(path: str | Path | None = None, *, snapshot: bool = True) -> Repo:
     """The workspace containing `path`, or the current directory: the
@@ -101,6 +105,13 @@ def _what(what: Iterable[RestoreWhat]) -> list[Literal["repo", "remote_tracking"
     if "remote-tracking" in chosen:
         out.append("remote_tracking")
     return out
+
+def _warn_unlinked(unlinked: Iterable[_workspaces.Unlinked]) -> None:
+    for u in unlinked:
+        if u.error is not None:
+            warnings.warn(f"could not remove the Git worktree for {u.path}: {u.error}",
+                          stacklevel=3)
+
 
 def _recorded_root(workspace: Workspace, name: str) -> Path | None:
     recorded = workspace.workspace_path(name)
@@ -283,8 +294,13 @@ class Repo:
 
     @property
     def working_copy(self) -> Commit:
-        """`@`: this workspace's working-copy commit."""
-        hexed = self.raw.view()[self.workspace_name]
+        """`@`: this workspace's working-copy commit. `RevisionError`
+        when the repository no longer has this workspace."""
+        hexed = self.raw.view().get(self.workspace_name)
+        if hexed is None:
+            raise _session.RevisionError(
+                f"workspace {self.workspace_name} has no working-copy commit here; "
+                "it was forgotten")
         return self._commit(self.raw.get_commit(_bindings.CommitId(hexed)))
 
     @property
@@ -380,6 +396,63 @@ class Repo:
                                       source_root=self.root))
         self.reload()
         return open(added.workspace.workspace_root, snapshot=False)
+
+    def forget_workspaces(self, names: WorkspaceNames) -> None:
+        """`jj workspace forget NAME...`, as one operation. Their files
+        stay, and so does the path the repository recorded, so undoing
+        it finds them again; each Git worktree behind them is unlinked.
+        A name the repository does not have raises `KeyError`, and
+        nothing changes. Forgetting this repository's own workspace
+        leaves it no `working_copy`."""
+        self._check_live("forget_workspaces")
+        self.reload()
+        chosen = self._workspace_names(names)
+        _warn_unlinked(_workspaces.forget(self.workspace, self.settings, chosen))
+        self.reload()
+
+    def remove_workspaces(self, names: WorkspaceNames) -> None:
+        """`jj workspace remove NAME...`: forget the workspaces and delete
+        their directories. Each is snapshotted first, so its changes
+        survive as a commit, and the whole removal is one operation.
+
+        jj refuses, raising `RemoveRefused` before anything changes, a
+        workspace whose directory is missing, holds the repository or
+        belongs to another one. A directory that cannot be deleted is a
+        warning, as in jj; the workspace is forgotten anyway.
+        """
+        self._check_live("remove_workspaces")
+        self.reload()
+        chosen = self._workspace_names(names)
+        targets = [_workspaces.removal_target(self.settings, self.workspace, name)
+                   for name in chosen]
+        heads = [commit_id for _, commit_id
+                 in _workspaces.snapshot_for_removal(self.settings, targets)]
+        _warn_unlinked(_workspaces.forget(
+            self.workspace, self.settings, chosen,
+            description=_workspaces.removal_description(chosen), forget_store=True,
+            add_heads=heads))
+        for root, error in _workspaces.delete_roots(t.root for t in targets).items():
+            if error is not None:
+                warnings.warn(f"could not delete {root}: {error}", stacklevel=2)
+        self.reload()
+
+    def rename_workspace(self, new_name: str) -> None:
+        """`jj workspace rename NEW_NAME`: this repository's own
+        workspace, as its own operation."""
+        self._check_live("rename_workspace")
+        self.workspace.rename_workspace(self.settings, new_name)
+        self.reload()
+
+    def _workspace_names(self, names: WorkspaceNames) -> list[str]:
+        items = [names] if isinstance(names, str | WorkspaceRef) else list(names)
+        chosen = list(dict.fromkeys(str(item) for item in items))
+        if not chosen:
+            raise ValueError("name at least one workspace")
+        view = self.raw.view()
+        unknown = [name for name in chosen if name not in view]
+        if unknown:
+            raise KeyError(f"no such workspace: {', '.join(unknown)}")
+        return chosen
 
     # ---- remotes ------------------------------------------------------------
 

@@ -119,6 +119,7 @@ from .revset import symbol as symbol
 from .session import ConflictError as ConflictError
 from .session import PyjjError as PyjjError
 from .session import RevisionError as RevisionError
+from .workspaces import RemoveRefused as RemoveRefused
 
 __all__ = [
     "AbandonedOperations", "Absorbed", "AnnotatedLine", "AsyncCommit", "AsyncRepo",
@@ -131,10 +132,10 @@ __all__ = [
     "IdentityContext", "Imported", "JjError", "MutableBookmarks", "MutableTags",
     "NonFastForwardError", "Operation", "OperationDiff", "PendingRepo", "PushContext",
     "PushRefused", "PushUpdate", "Pushed", "PyjjError", "RefMove", "RefState", "Remote",
-    "RemoteBookmark", "RemoteBookmarks", "RemoteTag", "RemoteTags", "Repo", "RepoIndexError",
-    "RepoInitError", "RepoLoadError", "RestoreWhat", "RevisionError", "Revset",
-    "RevsetEvalError", "RevsetParseError", "Signature", "SignatureStatus", "Tag", "Tags",
-    "Transaction", "TransactionError", "Tree", "Verification", "Version", "Whitespace",
+    "RemoteBookmark", "RemoteBookmarks", "RemoteTag", "RemoteTags", "RemoveRefused", "Repo",
+    "RepoIndexError", "RepoInitError", "RepoLoadError", "RestoreWhat", "RevisionError",
+    "Revset", "RevsetEvalError", "RevsetParseError", "Signature", "SignatureStatus", "Tag",
+    "Tags", "Transaction", "TransactionError", "Tree", "Verification", "Version", "Whitespace",
     "Workflow", "WorkingCopyError", "WorkspaceAddedContext", "WorkspaceInitError",
     "WorkspaceLoadError", "WorkspaceRef", "WriteContext", "after_write", "aio", "before_write",
     "bookmark", "extensions", "fast_forward", "hunk", "identity", "open", "open_async", "oplog",

@@ -75,6 +75,7 @@ if TYPE_CHECKING:
     from pyjj_bindings import ReadonlyRepo, UserSettings, Workspace
 
     from . import workspaces as _workspaces
+    from .repo import WorkspaceNames
     from .objects import (
         AbandonedOperations,
         OperationDiff,
@@ -400,6 +401,18 @@ class AsyncRepo:
             return AsyncRepo(await _own_thread(functools.partial(
                 self._sync.add_workspace, path, name=name, revisions=scope, message=message,
                 sparse=sparse, colocate=colocate, copy_files=copy_files)))
+
+    async def forget_workspaces(self, names: WorkspaceNames) -> None:
+        with self._exclusive("forget_workspaces"):
+            await _own_thread(functools.partial(self._sync.forget_workspaces, names))
+
+    async def remove_workspaces(self, names: WorkspaceNames) -> None:
+        with self._exclusive("remove_workspaces"):
+            await _own_thread(functools.partial(self._sync.remove_workspaces, names))
+
+    async def rename_workspace(self, new_name: str) -> None:
+        with self._exclusive("rename_workspace"):
+            await _own_thread(functools.partial(self._sync.rename_workspace, new_name))
 
     @property
     def remotes(self) -> _Pending[dict[str, Remote]]:
