@@ -82,6 +82,7 @@ from .objects import Commit as Commit
 from .objects import CommitId as CommitId
 from .objects import Conflict as Conflict
 from .objects import Edge as Edge
+from .objects import Fixed as Fixed
 from .objects import EdgeKind as EdgeKind
 from .objects import FileChange as FileChange
 from .objects import FileKind as FileKind
@@ -138,7 +139,7 @@ __all__ = [
     "BookmarkUpdate", "Bookmarks", "ChangeEdit", "ChangeId", "ChangeKind", "CheckoutError",
     "Commit", "CommitId", "ConfigError", "Conflict", "ConflictError", "CreateRefused",
     "CrossWorkspaceError", "Edge", "EdgeKind", "Exported", "Fetched", "FileChange", "FileKind",
-    "FileStat", "GitExportError", "GitFetchError", "GitImportError",
+    "FileStat", "Fixed", "GitExportError", "GitFetchError", "GitImportError",
     "GitObjectFormatMismatchError", "GitPushError", "GraphRow", "HookPoint", "HookRefusal",
     "Hunk", "HunkKind", "Identity", "IdentityContext", "Imported", "JjError",
     "MutableBookmarks", "MutableTags", "NonFastForwardError", "Operation", "OperationDiff",

@@ -30,6 +30,7 @@ import pyjj_bindings as _bindings
 
 from . import create as _create
 from . import extensions as _extensions
+from . import fix as _fix
 from . import hunk as _hunk
 from . import oplog as _oplog
 from . import parallelize as _parallelize
@@ -51,6 +52,7 @@ from .objects import (
     EdgeKind,
     Exported,
     Fetched,
+    Fixed,
     GraphRow,
     Hunk,
     Operation,
@@ -1532,6 +1534,58 @@ class Transaction:
         written = builder.write(self._raw_repo)
         self._atomic._finish(written)
         return self._done(written)[0]
+
+    def fix(self, source: RevsetLike | None = None, *,
+            fixer: Callable[[str, bytes], bytes | None] | None = None,
+            paths: Sequence[str] | None = None, include_unchanged_files: bool = False,
+            all_lines: bool = False) -> Fixed:
+        """`jj fix -s SOURCE`: rewrite files in `source` and its
+        descendants, by default `revsets.fix` (every mutable ancestor
+        of ``@``).
+
+        Without `fixer`, the `fix.tools` from config run, as in jj: a
+        tool that fails is skipped for that file, and `Fixed.runs` says
+        so. `all_lines` hands range-aware tools every line, not only the
+        changed ones. `fixer(path, content)` replaces the tools: it
+        returns the new content, or `None` to leave the file alone.
+
+        Only files changed in their commit are fixed, unless
+        `include_unchanged_files`. A fix reaches descendants that did
+        not touch the file too, so it is not undone further up.
+        """
+        revset = (self._repo.config("revsets.fix") or "reachable(@, mutable())"
+                  if source is None else _text(self._resolve_all(source)))
+        tools = None if fixer is not None else _fix.configured(self.settings).tools
+        chosen = None if paths is None else list(paths)
+        files = self.raw.fix_enumerate(
+            self.settings, revset=revset, paths=chosen,
+            include_unchanged_files=include_unchanged_files,
+            check_immutable=not self._atomic._allow_immutable)
+        fixes: dict[str, bytes] = {}
+        runs: list[_fix.ToolRun] = []
+        if tools is not None:
+            root = str(self._repo.root)
+            commits = [c.raw for c in self._evaluate(f"({revset})::")]
+            matches = {t.name: _fix.matched_paths(t, self.settings, root, commits)
+                       for t in tools}
+            for file in files:
+                outcome = _fix.run([t for t in tools if file.path in matches[t.name]],
+                                   file, root, all_lines=all_lines)
+                runs.extend(outcome.runs)
+                if outcome.content != file.content:
+                    fixes[file.key] = outcome.content
+        elif fixer is not None:
+            for file in files:
+                new = fixer(file.path, file.content)
+                if new is not None and new != file.content:
+                    fixes[file.key] = new
+        summary = self.raw.fix_apply(self.settings, fixes, revset=revset, paths=chosen,
+                                     include_unchanged_files=include_unchanged_files)
+        self.raw.rebase_descendants()
+        return Fixed(checked=summary.num_checked_commits,
+                     fixed=tuple(self._done([self._raw_repo.get_commit(i)
+                                             for i in summary.rewrites.values()])),
+                     runs=tuple(runs))
 
     def parallelize(self, revisions: RevsetLike = "@") -> list[Commit]:
         """`jj parallelize REVISIONS`: make a chain siblings.

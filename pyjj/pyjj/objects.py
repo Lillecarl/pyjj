@@ -32,6 +32,7 @@ if TYPE_CHECKING:
 
     from pyjj_bindings import ReadonlyRepo, UserSettings
 
+    from .fix import ToolRun
     from .revset import Revset, RevsetLike
 
 #: jj writes change ids in reverse hex: `z` is 0 and `k` is 15, so a
@@ -474,6 +475,21 @@ class Absorbed(Generic[_C]):
     source: _C | None
     into: tuple[_C, ...]
     rebased: int
+
+
+@dataclass(frozen=True, slots=True)
+class Fixed(Generic[_C]):
+    """What `Transaction.fix` did.
+
+    `checked` counts the commits that had a file to fix. `fixed` holds
+    the commits a fix changed, as they are now. `runs` holds each tool
+    run that failed or wrote to stderr; a failed run left its file as
+    it was before that tool, as in jj.
+    """
+
+    checked: int
+    fixed: tuple[_C, ...]
+    runs: tuple[ToolRun, ...] = ()
 
 
 class _View(Protocol):

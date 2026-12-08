@@ -192,6 +192,50 @@ def test_rebase_source_brings_descendants(repo) -> None:
     assert repo["subject('add lexer')"].parent.subject == "Initial commit"
 
 
+def test_fix_with_a_function_reaches_the_descendants(repo) -> None:
+    def shout(path: str, content: bytes) -> bytes | None:
+        return content.upper() if path.endswith("parser.py") else None
+
+    with repo.transaction("t") as tx:
+        fixed = tx.fix("subject('add parser')", fixer=shout)
+    assert "add parser" in {c.subject for c in fixed.fixed}
+    assert repo["subject('add parser')"].tree["src/parser.py"].startswith(b"DEF PARSE")
+    assert repo["@"].tree["src/parser.py"].startswith(b"DEF PARSE")
+    assert repo["subject('add lexer')"].tree["src/lexer.py"].startswith(b"def lex")
+
+
+def _fix_tools(repo: pyjj.Repo, tools: str) -> pyjj.Repo:
+    config = repo.root.parent / "home" / ".config" / "jj" / "config.toml"
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text(tools)
+    return pyjj.open(repo.root)
+
+
+def test_fix_runs_the_configured_tools_and_skips_a_failing_one(repo) -> None:
+    repo = _fix_tools(repo, f"""
+[fix.tools.a-broken]
+command = ["{sys.executable}", "-c", "import sys; sys.exit('broken')"]
+patterns = ["src"]
+[fix.tools.b-upper]
+command = ["tr", "a-z", "A-Z"]
+patterns = ["glob:**/lexer.py"]
+""")
+    with repo.transaction("t") as tx:
+        fixed = tx.fix("subject('add lexer')")
+    assert repo["subject('add lexer')"].tree["src/lexer.py"].startswith(b"DEF LEX")
+    assert repo["@"].tree["src/main.py"].startswith(b"from parser")
+    failed = {(r.tool.name, r.path) for r in fixed.runs if r.failed}
+    assert failed == {("a-broken", "src/lexer.py"), ("a-broken", "src/main.py")}
+    # Every commit visited counts, the empty `@` too, as in jj's summary.
+    assert fixed.checked == 3
+
+
+def test_fix_without_tools_is_a_config_error(repo) -> None:
+    with pytest.raises(pyjj.fix.ConfigError, match="No `fix.tools`"), \
+            repo.transaction("t") as tx:
+        tx.fix()
+
+
 def test_parallelize_makes_the_chain_siblings(repo) -> None:
     with repo.transaction("t") as tx:
         siblings = tx.parallelize("main..@-")

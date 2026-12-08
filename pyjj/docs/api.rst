@@ -195,6 +195,26 @@ Changing
 .. autoclass:: Absorbed
    :members:
 
+.. autoclass:: Fixed
+   :members:
+
+`Transaction.fix` runs the configured tools through `pyjj.fix`, which
+also works on its own: read the tools, match a file, run the chain.
+
+.. autoclass:: pyjj.fix.Tool
+   :members:
+
+.. autoclass:: pyjj.fix.ToolRun
+   :members:
+
+.. autoexception:: pyjj.fix.ConfigError
+
+.. autofunction:: pyjj.fix.configured
+
+.. autofunction:: pyjj.fix.matched_paths
+
+.. autofunction:: pyjj.fix.run
+
 `Transaction.parallelize` moves commits by `pyjj.parallelize.plan`, which
 reads ids only and can be called on its own:
 
