@@ -75,6 +75,14 @@ async def test_history_reads_hand_out_async_commits(repo) -> None:
     assert await versions[1].commit.is_hidden
 
 
+async def test_add_workspace_hands_back_an_async_repo(repo, tmp_path) -> None:
+    second = await repo.add_workspace(tmp_path / "second", revisions="main")
+    assert isinstance(second, pyjj.AsyncRepo)
+    refs = await repo.workspaces
+    assert isinstance(refs["second"].target, pyjj.AsyncCommit)
+    assert (await repo.revs(refs["second"]).one()).id == refs["second"].target.id
+
+
 async def test_revsets_build_as_the_sync_ones_do(repo) -> None:
     sync = repo.sync
     built = (repo.revs("main") | "@-").ancestors().since("root()") - repo.revs("@")

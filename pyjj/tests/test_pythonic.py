@@ -995,3 +995,63 @@ def test_track_and_untrack_a_remote_bookmark(repo, tmp_path) -> None:
     with repo.transaction("t", allow_nonff=True) as tx:
         tx.track("main", "origin")
     assert repo.remote_bookmarks["main", "origin"].tracked
+
+
+def test_add_workspace_lists_it_and_names_it_as_a_revision(repo, tmp_path) -> None:
+    assert list(repo.workspaces) == ["default"]
+    default = repo.workspaces["default"]
+    assert default.target == repo.working_copy
+    assert default.root == repo.root
+    second = repo.add_workspace(tmp_path / "second", revisions="main", message="side work")
+    assert repo.operation.description == "create initial working-copy commit in workspace second"
+    assert sorted(repo.workspaces) == ["default", "second"]
+    ref = repo.workspaces["second"]
+    assert str(ref) == "second"
+    assert ref.root == tmp_path / "second"
+    assert ref.target.parents == (repo["main"],)
+    assert ref.target.description == "side work"
+    assert repo.revs(ref).one() == ref.target
+    assert second.workspace_name == "second"
+    assert second.root == tmp_path / "second"
+    assert second.working_copy == ref.target
+    assert (tmp_path / "second" / "README.md").exists()
+    with repo.transaction("on top of second") as tx:
+        assert tx.new(ref).parents == (ref.target,)
+
+
+def test_add_workspace_follows_the_colocation_choice(repo, tmp_path) -> None:
+    colocated = repo.add_workspace(tmp_path / "worktree")
+    assert colocated.workspace.is_colocated()
+    assert (tmp_path / "worktree" / ".jj" / ".gitignore").read_text() == "/*\n"
+    plain = repo.add_workspace(tmp_path / "plain", name="plain", colocate=False)
+    assert not plain.workspace.is_colocated()
+    assert not (tmp_path / "plain" / ".git").exists()
+
+
+def test_add_workspace_copies_wscopy_and_runs_hooks(repo, tmp_path, monkeypatch) -> None:
+    (repo.root / ".wscopy").write_text("/local.md\n")
+    (repo.root / "local.md").write_text("mine\n")
+    seen = []
+    monkeypatch.setitem(pyjj.extensions._HOOKS, pyjj.HookPoint.WORKSPACE_ADDED,
+                        [lambda ctx: seen.append((ctx.workspace_name, ctx.source_root))])
+    repo.add_workspace(tmp_path / "copied", name="copied")
+    assert (tmp_path / "copied" / "local.md").read_text() == "mine\n"
+    assert seen == [("copied", repo.root)]
+    repo.add_workspace(tmp_path / "bare", copy_files=False)
+    assert not (tmp_path / "bare" / "local.md").exists()
+
+
+def test_add_workspace_sparse_choices(repo, tmp_path) -> None:
+    empty = repo.add_workspace(tmp_path / "empty", sparse="empty")
+    assert not (tmp_path / "empty" / "README.md").exists()
+    assert empty.workspace.sparse_patterns() == []
+    with pytest.raises(ValueError, match="copy"):
+        repo.add_workspace(tmp_path / "bad", sparse="some")
+
+
+def test_add_workspace_refuses_no_parents_and_a_pinned_view(repo, tmp_path) -> None:
+    with pytest.raises(pyjj.RevisionError):
+        repo.add_workspace(tmp_path / "none", revisions="none()")
+    with pytest.raises(pyjj.PyjjError, match="pinned"):
+        repo.at("@-").add_workspace(tmp_path / "past")
+    assert list(repo.workspaces) == ["default"]

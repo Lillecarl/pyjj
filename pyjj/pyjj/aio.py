@@ -53,6 +53,7 @@ from .objects import (
     Tag,
     Version,
     Whitespace,
+    WorkspaceRef,
 )
 from .objects import Tree as _Tree
 from .revset import Revset, _text
@@ -73,6 +74,7 @@ if TYPE_CHECKING:
     import pyjj_bindings as _bindings
     from pyjj_bindings import ReadonlyRepo, UserSettings, Workspace
 
+    from . import workspaces as _workspaces
     from .objects import (
         AbandonedOperations,
         OperationDiff,
@@ -168,7 +170,8 @@ def _plain(value: AsyncRevsetLike) -> RevsetLike:
         return value._sync
     if isinstance(value, AsyncRevset):
         return Revset(str(value))
-    if isinstance(value, str | Revset | Commit | Bookmark | Tag | RemoteBookmark | RemoteTag):
+    if isinstance(value, str | Revset | Commit | Bookmark | Tag | RemoteBookmark | RemoteTag
+                  | WorkspaceRef):
         return value
     return [_plain(item) for item in value]  # type: ignore[misc]
 
@@ -180,7 +183,8 @@ def _resolved(value: AsyncRevsetLike) -> RevsetLike:
         return value._sync
     if isinstance(value, AsyncRevset):
         return Revset(value._render())
-    if isinstance(value, str | Revset | Commit | Bookmark | Tag | RemoteBookmark | RemoteTag):
+    if isinstance(value, str | Revset | Commit | Bookmark | Tag | RemoteBookmark | RemoteTag
+                  | WorkspaceRef):
         return value
     return [_resolved(item) for item in value]  # type: ignore[misc]
 
@@ -205,6 +209,10 @@ def _lift_remote_tag(ref: RemoteTag, view: _View) -> RemoteTag[AsyncCommit]:
     return RemoteTag(name=ref.name, targets=tuple(map(view._wrap, ref.targets)),
                      is_conflicted=ref.is_conflicted, remote=ref.remote,
                      tracked=ref.tracked, raw=ref.raw)
+
+
+def _lift_workspace(ref: WorkspaceRef, view: _View) -> WorkspaceRef[AsyncCommit]:
+    return WorkspaceRef(ref.name, view._wrap(ref.target), ref.root)
 
 
 # ---- the repository -------------------------------------------------------
@@ -375,6 +383,23 @@ class AsyncRepo:
         return self._wrap(found) if isinstance(found, Commit) else found
 
     # ---- writing ------------------------------------------------------------
+
+    @property
+    def workspaces(self) -> _Pending[dict[str, WorkspaceRef[AsyncCommit]]]:
+        return _Pending(lambda: self._run(lambda: {
+            name: _lift_workspace(ref, self) for name, ref in self._sync.workspaces.items()}))
+
+    async def add_workspace(self, path: str | Path, *, name: str | None = None,
+                            revisions: AsyncRevsetLike | None = None,
+                            message: str | None = None,
+                            sparse: _workspaces.SparseChoice | Sequence[str] = "copy",
+                            colocate: bool | None = None, copy_files: bool = True
+                            ) -> AsyncRepo:
+        scope = None if revisions is None else _plain(revisions)
+        with self._exclusive("add_workspace"):
+            return AsyncRepo(await _own_thread(functools.partial(
+                self._sync.add_workspace, path, name=name, revisions=scope, message=message,
+                sparse=sparse, colocate=colocate, copy_files=copy_files)))
 
     @property
     def remotes(self) -> _Pending[dict[str, Remote]]:
@@ -724,7 +749,7 @@ def _maybe(value: AsyncRevsetLike | None) -> RevsetLike | None:
 
 # ---- revsets --------------------------------------------------------------
 
-_ONE = (str, Revset, Commit, Bookmark, Tag, RemoteBookmark, RemoteTag)
+_ONE = (str, Revset, Commit, Bookmark, Tag, RemoteBookmark, RemoteTag, WorkspaceRef)
 
 
 class _Leaf:
@@ -1097,7 +1122,7 @@ _inherit_docs(AsyncTree, _Tree)
 
 if TYPE_CHECKING:
     _AsyncOne = (str | Revset | Commit | Bookmark[Any] | Tag[Any] | RemoteBookmark[Any]
-                 | RemoteTag[Any]
+                 | RemoteTag[Any] | WorkspaceRef[Any]
                  | AsyncRevset | AsyncCommit)
     #: A revision argument: what `pyjj` takes, and the async values.
     AsyncRevsetLike = _AsyncOne | Iterable[_AsyncOne]

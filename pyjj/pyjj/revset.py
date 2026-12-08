@@ -18,7 +18,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import TYPE_CHECKING, Protocol
 
-from .objects import Bookmark, Commit, RemoteBookmark, RemoteTag, Tag, _Ref
+from .objects import Bookmark, Commit, RemoteBookmark, RemoteTag, Tag, WorkspaceRef, _Ref
 from .session import RevisionError
 
 if TYPE_CHECKING:
@@ -197,7 +197,8 @@ class Revset:
 
 
 if TYPE_CHECKING:
-    _One = str | Revset | Commit | Bookmark | Tag | RemoteBookmark | RemoteTag
+    _One = (str | Revset | Commit | Bookmark | Tag | RemoteBookmark | RemoteTag
+            | WorkspaceRef)
     RevsetLike = _One | Iterable[_One]
 
 
@@ -213,7 +214,7 @@ def _text(value: RevsetLike) -> str:
         return value
     if isinstance(value, Revset):
         return value.expression
-    if isinstance(value, Commit | _Ref):
+    if isinstance(value, Commit | _Ref | WorkspaceRef):
         return _one_text(value)
     if isinstance(value, Iterable):
         parts = [_one_text(item) for item in value]
@@ -222,7 +223,7 @@ def _text(value: RevsetLike) -> str:
 
 
 _ACCEPTED = ("a revision is a revset string, a Revset, a Commit, a Bookmark, "
-             "a Tag, a RemoteBookmark, a RemoteTag or an iterable of those")
+             "a Tag, a RemoteBookmark, a RemoteTag, a WorkspaceRef or an iterable of those")
 
 
 def _one_text(value: object) -> str:
@@ -240,4 +241,6 @@ def _one_text(value: object) -> str:
         return f"bookmarks(exact:{quote(value.name)})"
     if isinstance(value, Tag):
         return f"tags(exact:{quote(value.name)})"
+    if isinstance(value, WorkspaceRef):
+        return f"{quote(value.name)}@"
     raise TypeError(_ACCEPTED + f", not {type(value).__name__}")

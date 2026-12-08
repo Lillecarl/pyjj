@@ -326,7 +326,7 @@ Not covered yet
 
 Beyond that, these are not covered yet, and each needs ``.raw`` today:
 
-- workspaces: listing, add, forget, rename, update-stale, sparse
+- workspaces: forget, rename, remove, clean, update-stale, sparse
   patterns, and creating a repository (init, clone);
 - the rarer rewrites: fix, converge, parallelize, setting the
   executable bit, signing, and running a command per commit.
@@ -389,6 +389,14 @@ transaction opens; the block only sends and records. A bookmark named
 outright that jj will not push raises `PushRefused`; one a bulk form
 picked is skipped and named in `Pushed.skipped`, where jj warns. A
 push Git rejects in full writes no operation, as in jj.
+
+**`Repo.add_workspace` returns the new workspace's `Repo`.** It
+shares `pyjj.workspaces` with ``pyjj workspace add``: the default
+parents from ``revsets.workspace-add``, the Git worktree, the sparse
+patterns and the ``.wscopy`` copy. The CLI words what that module
+returns; `Repo` runs the ``workspace_added`` hooks itself. A
+`WorkspaceRef` from `Repo.workspaces` passed as a revision is jj's
+``NAME@``.
 
 **`Repo.at` is a pinned view.** It reads the repository as an earlier
 operation left it, jj's ``--at-op``, and refuses every verb that would

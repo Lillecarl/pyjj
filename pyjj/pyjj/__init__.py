@@ -83,6 +83,7 @@ from .objects import Tag as Tag
 from .objects import Remote as Remote
 from .objects import RemoteBookmark as RemoteBookmark
 from .objects import RemoteTag as RemoteTag
+from .objects import WorkspaceRef as WorkspaceRef
 from .objects import Exported as Exported
 from .objects import Fetched as Fetched
 from .objects import Imported as Imported
@@ -135,8 +136,8 @@ __all__ = [
     "RevsetEvalError", "RevsetParseError", "Signature", "SignatureStatus", "Tag", "Tags",
     "Transaction", "TransactionError", "Tree", "Verification", "Version", "Whitespace",
     "Workflow", "WorkingCopyError", "WorkspaceAddedContext", "WorkspaceInitError",
-    "WorkspaceLoadError", "WriteContext", "after_write", "aio", "before_write", "bookmark",
-    "extensions", "fast_forward", "hunk", "identity", "open", "open_async", "oplog",
+    "WorkspaceLoadError", "WorkspaceRef", "WriteContext", "after_write", "aio", "before_write",
+    "bookmark", "extensions", "fast_forward", "hunk", "identity", "open", "open_async", "oplog",
     "post_push", "pre_push", "push", "quote", "raw", "session", "symbol", "view_diff",
     "workspace_added", "workspaces", "wscopy",
 ]

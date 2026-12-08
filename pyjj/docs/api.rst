@@ -112,6 +112,9 @@ Values
    :members:
    :inherited-members:
 
+.. autoclass:: WorkspaceRef
+   :members:
+
 .. autoclass:: Operation
    :members:
 

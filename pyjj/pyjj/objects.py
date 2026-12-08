@@ -28,6 +28,7 @@ from .session import PyjjError, RevisionError
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
+    from pathlib import Path
 
     from pyjj_bindings import ReadonlyRepo, UserSettings
 
@@ -912,6 +913,24 @@ class RemoteTag(_Ref[_C]):
 
     def __str__(self) -> str:
         return self.raw.symbol
+
+
+@dataclass(frozen=True, slots=True)
+class WorkspaceRef(Generic[_C]):
+    """A workspace and its working-copy commit: a `jj workspace list`
+    row, and jj's ``NAME@``.
+
+    `root` is where its files are, or `None` when the repository has no
+    record of the path. Passed as a revision, it names the working-copy
+    commit the workspace has where the revision is evaluated.
+    """
+
+    name: str
+    target: _C
+    root: Path | None
+
+    def __str__(self) -> str:
+        return self.name
 
 
 @dataclass(frozen=True, slots=True)

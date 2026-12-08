@@ -18,6 +18,7 @@ this module wraps rather than repeats.
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Iterator, Mapping, MutableMapping
 from contextlib import contextmanager
 from pathlib import Path
@@ -30,6 +31,7 @@ from . import hunk as _hunk
 from . import oplog as _oplog
 from . import push as _push
 from . import session as _session
+from . import workspaces as _workspaces
 from .objects import (
     AbandonedOperations,
     Absorbed,
@@ -55,6 +57,7 @@ from .objects import (
     RemoteBookmark,
     RemoteTag,
     Tag,
+    WorkspaceRef,
 )
 from .revset import Revset, _text
 
@@ -98,6 +101,11 @@ def _what(what: Iterable[RestoreWhat]) -> list[Literal["repo", "remote_tracking"
     if "remote-tracking" in chosen:
         out.append("remote_tracking")
     return out
+
+def _recorded_root(workspace: Workspace, name: str) -> Path | None:
+    recorded = workspace.workspace_path(name)
+    return None if recorded is None else Path(recorded)
+
 
 class Repo:
     """A repository, read at one operation.
@@ -322,6 +330,56 @@ class Repo:
         if isinstance(raw, _bindings.Commit):
             return self._commit(raw)
         return Operation.from_raw(raw)
+
+    # ---- workspaces -------------------------------------------------------
+
+    @property
+    def workspaces(self) -> dict[str, WorkspaceRef[Commit]]:
+        """Every workspace of the repository, by name: `jj workspace
+        list`, as this operation has them."""
+        raw = self.raw
+        return {name: WorkspaceRef(name, self._commit(raw.get_commit(_bindings.CommitId(hex_id))),
+                                   _recorded_root(self.workspace, name))
+                for name, hex_id in sorted(raw.view().items())}
+
+    def add_workspace(self, path: str | Path, *, name: str | None = None,
+                      revisions: RevsetLike | None = None, message: str | None = None,
+                      sparse: _workspaces.SparseChoice | Sequence[str] = "copy",
+                      colocate: bool | None = None, copy_files: bool = True) -> Repo:
+        """`jj workspace add PATH`, as its own operation: a second
+        working copy on this repository. Returns the new workspace's
+        repository.
+
+        `name` defaults to the directory's name. The new working-copy
+        commit sits on `revisions`, by default ``revsets.workspace-add``
+        (jj's ``heads(::@ & immutable())``), and `message` describes it.
+        `sparse` is ``"copy"`` (this workspace's patterns), ``"full"``,
+        ``"empty"`` or the patterns themselves. A Git worktree backs it
+        when `colocate` says so, or by default when this workspace has
+        one and ``git.colocate`` allows. `copy_files` copies what this
+        workspace's ``.wscopy`` names. The ``workspace_added`` hooks run.
+        """
+        self._check_live("add_workspace")
+        revision_ids = None
+        if revisions is not None:
+            commits = self._evaluate(_text(revisions))
+            if not commits:
+                raise _session.RevisionError(f"{_text(revisions)} names no commit")
+            revision_ids = [c.raw.id for c in commits]
+        added = _workspaces.add(
+            self.workspace, self.raw, self.settings, Path(path).resolve(), name=name,
+            revision_ids=revision_ids, description=message, sparse=sparse,
+            colocate=colocate, copy_files=copy_files)
+        if added.gitignore_error is not None:
+            warnings.warn(f"could not write .jj/.gitignore: {added.gitignore_error}",
+                          stacklevel=2)
+        if _extensions.has_hooks(_extensions.HookPoint.WORKSPACE_ADDED, self.settings):
+            _extensions.run_hooks(_extensions.HookPoint.WORKSPACE_ADDED,
+                                  _extensions.WorkspaceAddedContext(
+                                      self.settings, added.workspace, None,
+                                      source_root=self.root))
+        self.reload()
+        return open(added.workspace.workspace_root, snapshot=False)
 
     # ---- remotes ------------------------------------------------------------
 
@@ -935,7 +993,7 @@ class Transaction:
         self._check_open()
         if isinstance(revisions, Commit):
             return [self._follow(revisions)]
-        if isinstance(revisions, str | Revset | _Ref):
+        if isinstance(revisions, str | Revset | _Ref | WorkspaceRef):
             return self._evaluate(_text(revisions))
         # Each item on its own: a Commit follows its change, the rest are
         # evaluated now. _text refuses what is not a revision.
