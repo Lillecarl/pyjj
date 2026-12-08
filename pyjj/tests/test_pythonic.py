@@ -544,6 +544,12 @@ def test_a_change_with_two_visible_versions_is_divergent(repo) -> None:
     assert all(c.is_divergent for c in versions)
 
 
+def test_a_signature_round_trips_through_the_binding(repo) -> None:
+    author = repo["@-"].author
+    assert pyjj.Signature.from_raw(author.raw) == author
+    assert author.raw == repo["@-"].raw.author
+
+
 def test_evolution_lists_each_version_newest_first(repo) -> None:
     first = repo["@-"]
     with repo.transaction("rename it") as tx:

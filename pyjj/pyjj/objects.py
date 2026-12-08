@@ -95,6 +95,15 @@ class Signature:
     def from_raw(cls, raw: _bindings.Signature) -> Signature:
         return cls(raw.name, raw.email, _moment(raw.timestamp))
 
+    @property
+    def raw(self) -> _bindings.Signature:
+        """The binding `Signature`. A naive `timestamp` reads as UTC."""
+        moment = self.timestamp if self.timestamp.tzinfo else self.timestamp.replace(tzinfo=dt.UTC)
+        offset = moment.utcoffset() or dt.timedelta()
+        millis = (moment - dt.datetime(1970, 1, 1, tzinfo=dt.UTC)) // dt.timedelta(milliseconds=1)
+        return _bindings.Signature(self.name, self.email, _bindings.Timestamp(
+            millis, offset // dt.timedelta(minutes=1)))
+
     def __str__(self) -> str:
         return f"{self.name} <{self.email}>"
 
