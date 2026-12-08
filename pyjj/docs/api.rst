@@ -191,6 +191,7 @@ Changing
    :undoc-members:
 
 .. autoclass:: MutableBookmarks
+   :members: rename, advance
 
 .. autoclass:: MutableTags
 

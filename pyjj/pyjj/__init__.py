@@ -30,6 +30,7 @@ from pyjj_bindings import WorkspaceLoadError as WorkspaceLoadError
 from pyjj_bindings import __version__ as __version__
 
 from . import aio as aio
+from . import colocation as colocation
 from . import config_files as config_files
 from . import converge as converge
 from . import create as create
@@ -159,10 +160,10 @@ __all__ = [
     "RunFailed", "RunResult", "Signature", "SignatureStatus", "Tag", "Tags", "Transaction",
     "TransactionError", "Tree", "Verification", "Version", "Whitespace", "Workflow",
     "WorkingCopyError", "WorkspaceAddedContext", "WorkspaceInitError", "WorkspaceLoadError",
-    "WorkspaceRef", "WriteContext", "after_write", "aio", "before_write", "bookmark", "clone",
-    "clone_async", "config_files", "converge", "create", "extensions", "fast_forward", "fix",
-    "hunk", "identity", "init", "init_async", "metaedit", "movement", "open", "open_async",
-    "oplog", "parallelize", "post_push", "pre_push", "push", "quote", "raw", "run", "session",
-    "signing", "simplify", "symbol", "view_diff", "workspace_added", "workspace_clean",
-    "workspaces", "wscopy",
+    "WorkspaceRef", "WriteContext", "after_write", "aio", "before_write", "bookmark",
+    "bookmark_moves", "clone", "clone_async", "config_files", "converge", "create",
+    "extensions", "fast_forward", "fix", "hunk", "identity", "init", "init_async", "metaedit",
+    "movement", "open", "open_async", "oplog", "parallelize", "post_push", "pre_push", "push",
+    "quote", "raw", "run", "session", "signing", "simplify", "symbol", "view_diff",
+    "workspace_added", "workspace_clean", "workspaces", "wscopy",
 ]

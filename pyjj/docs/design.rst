@@ -389,6 +389,14 @@ and `str()` of a remote bookmark is jj's spelling. A mapping read from
 a `Repo` asks the repository on each use, so one held across
 `Repo.reload` answers from the newer operation.
 
+**Renaming moves the ref, not a commit id.** `MutableBookmarks.rename`
+gives the new name the old one's target as it is, so a conflicted
+bookmark stays conflicted under its new name, and each remote that
+tracked the old name tracks the new one. Setting the new name to the
+old one's commit cannot express either. `MutableBookmarks.advance` is
+``jj bookmark advance``: it refuses to move a bookmark backwards or
+sideways, where ``tx.bookmarks[name] = rev`` moves it anywhere.
+
 **`Repo.get` is `None` only when nothing is named.** A revision that
 names several commits, an ambiguous id prefix and a revset that does
 not parse still raise: those are mistakes, not absences. jj reports an

@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING, Any, Generic, Literal, TypeVar, overload
 
 import pyjj_bindings as _bindings
 
+from . import bookmark_moves as _bookmark_moves
 from . import converge as _converge
 from . import create as _create
 from . import extensions as _extensions
@@ -2054,6 +2055,43 @@ class MutableBookmarks(Bookmarks, MutableMapping[str, Bookmark]):
         if name not in self:
             raise KeyError(name)
         self._tx.raw.delete_bookmark(name)
+
+    def rename(self, old: str, new: str, *, overwrite: bool = False) -> None:
+        """`jj bookmark rename OLD NEW`. The target moves as it is, a
+        conflict included, and each remote that tracked `old` tracks
+        `new`. `overwrite` replaces an existing `new`
+        (``--overwrite-existing``). What jj warns about comes as a
+        `UserWarning`; a missing `old` or an existing `new` raises
+        `PyjjError`."""
+        for notice in _bookmark_moves.rename(
+                self._tx.raw, old, new, remotes=self._tx._raw_repo.remote_bookmarks(),
+                overwrite=overwrite):
+            warnings.warn(notice.warning, stacklevel=2)
+
+    def advance(self, names: str | Sequence[str] | None = None, *,
+                to: RevsetLike | None = None) -> list[str]:
+        """`jj bookmark advance NAMES --to TO`: move bookmarks forward
+        onto `to`, by default ``revsets.bookmark-advance-to`` (``@``).
+
+        `names` are jj's string patterns (a bare one is a glob). Without
+        them, the bookmarks on ``revsets.bookmark-advance-from`` move:
+        by default the nearest ones below `to`. A bookmark that would
+        move backwards or sideways raises `PyjjError`, and nothing
+        moves. Returns the names moved.
+        """
+        tx = self._tx
+        target = tx._resolve(to if to is not None
+                             else tx._repo.config("revsets.bookmark-advance-to") or "@")
+        patterns = [names] if isinstance(names, str) else None if names is None else list(names)
+        moving, unmatched = _bookmark_moves.advancing(
+            tx.raw.bookmarks(), lambda s, e: [i.hex() for i in tx.raw.revset(s, e)],
+            tx.settings, target.id, patterns)
+        if unmatched:
+            warnings.warn(f"no matching bookmarks for names: {', '.join(unmatched)}",
+                          stacklevel=2)
+        for name in moving:
+            tx.raw.set_bookmark(name, target.raw.id)
+        return moving
 
 
 class MutableTags(Tags, MutableMapping[str, Tag]):

@@ -434,6 +434,29 @@ def test_metaedit_leaves_a_commit_already_as_asked(repo) -> None:
     assert forced != old and forced.change_id == old.change_id
 
 
+def test_bookmark_rename_moves_the_target(repo) -> None:
+    main = repo.bookmarks["main"].target
+    with repo.transaction("t") as tx:
+        tx.bookmarks.rename("main", "trunk")
+        with pytest.raises(pyjj.PyjjError, match="No such bookmark"):
+            tx.bookmarks.rename("main", "x")
+    assert "main" not in repo.bookmarks
+    assert repo.bookmarks["trunk"].target == main
+
+
+def test_bookmark_advance_takes_the_nearest_below(repo) -> None:
+    with repo.transaction("t") as tx:
+        assert tx.bookmarks.advance(to="@-") == ["main"]
+    assert repo.bookmarks["main"].target.subject == "wire them up"
+
+
+def test_bookmark_advance_refuses_backwards(repo) -> None:
+    with pytest.raises(pyjj.PyjjError, match="backwards or sideways: side"), \
+            repo.transaction("t") as tx:
+        tx.bookmarks["side"] = "subject('add lexer')"
+        tx.bookmarks.advance("side", to="subject('add parser')")
+
+
 def test_prev_starts_a_new_commit_and_drops_the_empty_one(repo) -> None:
     empty = repo["@"]
     with repo.transaction("t") as tx:

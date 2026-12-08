@@ -1875,6 +1875,40 @@ def test_bookmark_rename_onto_itself_is_a_noop(pair: RepoPair) -> None:
     pair.assert_parity()
 
 
+def test_bookmark_rename_keeps_a_conflict(pair: RepoPair) -> None:
+    """Two concurrent operations leave `main` conflicted; jj renames the
+    conflict as it is.
+
+    The order of the conflict's added terms follows the merged operations'
+    ids, which differ per side and per run, so the listing is compared as
+    a set of lines."""
+    chain(pair)
+    pair.op(jj=["bookmark", "set", "main", "-r", rev("two")])
+    pair.op(jj=["--at-op", "@-", "bookmark", "set", "main", "-r", rev("base")])
+    pair.op(jj=["bookmark", "rename", "main", "trunk"])
+    pair.assert_parity()
+    jj_out, py_out = pair.outputs(["bookmark", "list", "trunk"])
+    assert jj_out.startswith("trunk (conflicted):")
+    assert sorted(jj_out.splitlines()) == sorted(py_out.splitlines())
+
+
+def test_bookmark_rename_carries_remote_tracking(pair: RepoPair) -> None:
+    base = Path(tempfile.mkdtemp())
+    try:
+        remote = _make_bare_remote(base)
+        pair.init()
+        pair.op(jj=["git", "remote", "add", "origin", str(remote)])
+        pair.op(jj=["git", "fetch"])
+        pair.op(jj=["bookmark", "track", "main@origin"])
+        # pyjj's own fast-forward policy guards `main`; jj has no such key.
+        pair.op(jj=["config", "set", "--repo", "pyjj.fast-forward-bookmarks", "[]"])
+        pair.op(jj=["bookmark", "rename", "main", "trunk"])
+        pair.assert_parity()
+        pair.assert_output(["bookmark", "list", "--all-remotes"])
+    finally:
+        shutil.rmtree(str(base), ignore_errors=True)
+
+
 def test_bookmark_move_to_revision(pair: RepoPair) -> None:
     chain(pair)
     pair.op(jj=["bookmark", "move", "main", "--to", rev("two")])
@@ -3423,6 +3457,28 @@ def test_bookmark_track_and_untrack_a_remote_bookmark(pair: RepoPair) -> None:
 def test_bookmark_advance_moves_to_the_working_copy_parent(pair: RepoPair) -> None:
     chain(pair)
     pair.op(jj=["bookmark", "advance", "main"])
+    pair.assert_parity()
+
+
+def test_bookmark_advance_without_names_takes_the_nearest(pair: RepoPair) -> None:
+    """No names: jj moves the bookmarks `revsets.bookmark-advance-from`
+    finds below the target, and names them in its operation."""
+    chain(pair)
+    pair.op(jj=["bookmark", "advance", "--to", rev("two")])
+    pair.assert_parity()
+    cli, py = pair.outputs_asymmetric(
+        ["op", "log", "--no-graph", "-n", "1", "-T", 'self.description() ++ "\n"'],
+        ["op", "log", "--no-graph", "-n", "1", "-T", "{{ description }}"])
+    assert cli.startswith("point bookmark main to commit ")
+    assert py == cli
+
+
+def test_bookmark_advance_refuses_sideways(pair: RepoPair) -> None:
+    chain(pair)
+    pair.op(jj=["bookmark", "create", "side", "-r", rev("two")])
+    pair.op(jj=["bookmark", "advance", "side", "--to", rev("base")], may_fail=True)
+    pair.assert_parity()
+    pair.op(jj=["bookmark", "advance", "glob:s*", "--to", rev("base")], may_fail=True)
     pair.assert_parity()
 
 

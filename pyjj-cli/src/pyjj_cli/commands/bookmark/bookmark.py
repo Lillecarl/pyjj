@@ -138,28 +138,18 @@ def bookmark(args: argparse.Namespace) -> int:
     if cmd == "rename":
         try:
             with write_tx(args) as (settings, ws, repo, tx):
-                old_bm = repo.get_bookmark(args.old)
-                if old_bm is None:
-                    raise CommandError(f"No such bookmark: {args.old}")
+                notices = pyjj.bookmark_moves.rename(
+                    tx, args.old, args.new, remotes=repo.remote_bookmarks(),
+                    overwrite=getattr(args, "overwrite_existing", False))
                 if args.old == args.new:
-                    if not getattr(args, "overwrite_existing", False):
-                        raise CommandError(f"Bookmark already exists: {args.new}")
-                    # Renaming onto itself changes nothing (and records no
-                    # operation, like real jj).
                     return 0
-                if repo.get_bookmark(args.new) is not None:
-                    if not getattr(args, "overwrite_existing", False):
-                        raise CommandError(f"Bookmark already exists: {args.new}")
-                    # else: fall through and overwrite below.
-                if not old_bm.target_ids:
-                    raise CommandError(f"Bookmark {args.old} has no target")
-                # For conflicted bookmarks, rename is ambiguous; require non-conflicted for now.
-                if old_bm.has_conflict:
-                    raise CommandError(f"Bookmark {args.old} is conflicted, cannot rename")
-                tx.set_bookmark(args.new, old_bm.target_ids[0])
-                tx.delete_bookmark(args.old)
-                _finish(tx, f"rename bookmark {args.old} to {args.new}", settings, ws, repo)
-        except (pyjj.JjError, CommandError) as e:
+                _finish(tx, pyjj.bookmark_moves.rename_description(args.old, args.new),
+                        settings, ws, repo)
+            for notice in notices:
+                print(f"Warning: {notice.warning}", file=sys.stderr)
+                if notice.hint:
+                    print(f"Hint: {notice.hint}", file=sys.stderr)
+        except (pyjj.JjError, pyjj.PyjjError, CommandError) as e:
             print(f"Error: {getattr(e, 'message', e)}", file=sys.stderr)
             return 1
         return 0

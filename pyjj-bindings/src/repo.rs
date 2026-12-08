@@ -868,6 +868,21 @@ impl PyTransaction {
         })
     }
 
+    /// `jj bookmark rename`'s ref move: `new` takes `old`'s target as it
+    /// is, a conflict included, and `old` is removed. Remote tracking is
+    /// the caller's to carry over.
+    fn rename_bookmark(&self, old: &str, new: &str) -> PyResult<()> {
+        if old == new {
+            return Ok(());
+        }
+        with_mut_repo(self, |mut_repo| {
+            let target = mut_repo.get_local_bookmark(RefName::new(old)).clone();
+            mut_repo.set_local_bookmark_target(RefName::new(new), target);
+            mut_repo.set_local_bookmark_target(RefName::new(old), RefTarget::absent());
+            Ok(())
+        })
+    }
+
     /// Delete a local bookmark. No-op if it didn't exist.
     fn delete_bookmark(&self, name: &str) -> PyResult<()> {
         with_mut_repo(self, |mut_repo| {

@@ -94,6 +94,7 @@ def add_parsers(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> Non
     p_bma = bm_sub.add_parser("advance", help="Advance the closest bookmarks to a target revision")
     p_bma.add_argument("names", nargs="*", metavar="NAMES",
                        help="Bookmarks to advance")
-    p_bma.add_argument("-t", "--to", dest="to", default="@", metavar="REVSET",
-                       help="Revision to advance the bookmarks to (default: @)")
+    p_bma.add_argument("-t", "--to", dest="to", default=None, metavar="REVSET",
+                       help="Revision to advance the bookmarks to "
+                            "(default: revsets.bookmark-advance-to)")
     p_bma.set_defaults(_handler="pyjj_cli.commands.bookmark.bookmark_advance:bookmark_advance")

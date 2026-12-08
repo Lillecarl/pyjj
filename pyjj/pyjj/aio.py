@@ -715,6 +715,16 @@ class AsyncTransaction:
             del self._sync.bookmarks[name]
         await self._run(go)
 
+    async def rename_bookmark(self, old: str, new: str, *, overwrite: bool = False) -> None:
+        """``tx.bookmarks.rename(old, new)`` in `pyjj.Transaction`."""
+        await self._run(lambda: self._sync.bookmarks.rename(old, new, overwrite=overwrite))
+
+    async def advance_bookmarks(self, names: str | Sequence[str] | None = None, *,
+                                to: AsyncRevsetLike | None = None) -> list[str]:
+        """``tx.bookmarks.advance(names, to=to)`` in `pyjj.Transaction`."""
+        return await self._run(
+            lambda: self._sync.bookmarks.advance(names, to=_maybe(to)))
+
     async def set_tag(self, name: str, revision: AsyncRevsetLike) -> None:
         def go() -> None:
             self._sync.tags[name] = _resolved(revision)  # type: ignore[assignment]
