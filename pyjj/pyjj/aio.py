@@ -90,6 +90,7 @@ if TYPE_CHECKING:
         Signature,
         Verification,
     )
+    from .repo import RestoreWhat
     from .revset import RevsetLike
 
 _T = TypeVar("_T")
@@ -433,9 +434,19 @@ class AsyncRepo:
         with self._exclusive("redo"):
             await _own_thread(self._sync.redo)
 
-    async def restore_operation(self, operation: Operation | str) -> None:
+    async def restore_operation(self, operation: Operation | str, *,
+                                what: Iterable[RestoreWhat] = ("repo", "remote-tracking")
+                                ) -> None:
         with self._exclusive("restore_operation"):
-            await _own_thread(functools.partial(self._sync.restore_operation, operation))
+            await _own_thread(functools.partial(
+                self._sync.restore_operation, operation, what=what))
+
+    async def revert_operation(self, operation: Operation | str = "@", *,
+                               what: Iterable[RestoreWhat] = ("repo", "remote-tracking")
+                               ) -> None:
+        with self._exclusive("revert_operation"):
+            await _own_thread(functools.partial(
+                self._sync.revert_operation, operation, what=what))
 
     @asynccontextmanager
     async def transaction(self, description: str, *,

@@ -77,6 +77,23 @@ def open(path: str | Path | None = None, *, snapshot: bool = True) -> Repo:
     return repo
 
 
+#: What `Repo.restore_operation` and `Repo.revert_operation` act on:
+#: jj's ``--what``.
+RestoreWhat = Literal["repo", "remote-tracking"]
+
+
+def _what(what: Iterable[RestoreWhat]) -> list[Literal["repo", "remote_tracking"]]:
+    chosen = set(what)
+    unknown = chosen - {"repo", "remote-tracking"}
+    if unknown or not chosen:
+        raise ValueError(f"what is 'repo', 'remote-tracking' or both, not {sorted(unknown)}")
+    out: list[Literal["repo", "remote_tracking"]] = []
+    if "repo" in chosen:
+        out.append("repo")
+    if "remote-tracking" in chosen:
+        out.append("remote_tracking")
+    return out
+
 class Repo:
     """A repository, read at one operation.
 
@@ -503,15 +520,38 @@ class Repo:
             # undo reads it from there to keep stepping back.
             _, _, atomic.operation_description = step(self.workspace_name)
 
-    def restore_operation(self, operation: Operation | str) -> None:
+    def restore_operation(self, operation: Operation | str, *,
+                          what: Iterable[RestoreWhat] = ("repo", "remote-tracking")) -> None:
         """`jj op restore OPERATION`: make the repository as `operation`
-        left it, as a new operation. Names as for `at`."""
+        left it, as a new operation. Names as for `at`.
+
+        `what` is jj's ``--what``: ``"repo"`` for commits, local refs and
+        working copies, ``"remote-tracking"`` for what the remotes were
+        last seen to hold. Restoring only ``"repo"`` keeps what a fetch
+        learned since.
+        """
         self._check_live("restore_operation")
         name = operation.id if isinstance(operation, Operation) else operation
-        target = (operation.raw if isinstance(operation, Operation)
-                  else _oplog.resolve(self.raw, operation))
+        target = self._operation(operation)
         with self._inner.atomic(f"restore operation {name}", allow_conflicts=True) as atomic:
-            atomic.transaction.restore_operation(target, None)
+            atomic.transaction.restore_operation(target, _what(what))
+
+    def revert_operation(self, operation: Operation | str = "@", *,
+                         what: Iterable[RestoreWhat] = ("repo", "remote-tracking")) -> None:
+        """`jj op revert OPERATION`: take back one operation's changes
+        and keep everything after it, as a new operation. `restore_operation`
+        instead returns to that state and drops what came after. `what`
+        is as for `restore_operation`."""
+        self._check_live("revert_operation")
+        target = self._operation(operation)
+        with self._inner.atomic("revert operation", allow_conflicts=True) as atomic:
+            atomic.operation_description = atomic.transaction.revert_operation(
+                target, _what(what))
+
+    def _operation(self, operation: Operation | str) -> _bindings.Operation:
+        if isinstance(operation, Operation):
+            return operation.raw
+        return _oplog.resolve(self.raw, operation)
 
     @contextmanager
     def transaction(self, description: str, *,

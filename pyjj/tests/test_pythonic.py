@@ -912,6 +912,28 @@ def test_restore_operation_takes_a_short_id(repo) -> None:
     assert repo.operation.description == f"restore operation {before.short()}"
 
 
+def test_revert_operation_takes_back_one_and_keeps_the_rest(repo) -> None:
+    with repo.transaction("rename") as tx:
+        tx.describe("@-", "renamed")
+    renamed = repo.operation
+    with repo.transaction("bookmark") as tx:
+        tx.bookmarks["later"] = "@-"
+    repo.revert_operation(renamed)
+    assert repo.operation.description.startswith("revert operation")
+    assert repo["@-"].subject == "wire them up"
+    assert repo.bookmarks["later"].target == repo["@-"]
+
+
+def test_restore_what_names_jj_s_choices(repo) -> None:
+    before = repo.operation
+    with repo.transaction("t") as tx:
+        tx.describe("@-", "renamed")
+    with pytest.raises(ValueError, match="remote-tracking"):
+        repo.restore_operation(before, what=["remote_tracking"])  # type: ignore[list-item]
+    repo.restore_operation(before, what=["repo"])
+    assert repo["@-"].subject == "wire them up"
+
+
 def test_config_reads_typed_values(repo) -> None:
     for key, value in [("test.flag", "true"), ("test.count", "7"),
                        ("test.names", '["a", "b"]'), ("test.word", '"w"')]:
