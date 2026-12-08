@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from pyjj_cli.commands.git.clone import clone_destination_for_source
+from pyjj.create import destination_for_source
 
 CASES = [
     ("https://github.com/user/repo", "repo"),
@@ -33,4 +33,4 @@ CASES = [
 
 @pytest.mark.parametrize(("source", "expected"), CASES)
 def test_clone_destination_for_source(source: str, expected: str | None) -> None:
-    assert clone_destination_for_source(source) == expected
+    assert destination_for_source(source) == expected

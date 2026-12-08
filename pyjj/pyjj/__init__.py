@@ -31,6 +31,7 @@ from pyjj_bindings import __version__ as __version__
 
 from . import aio as aio
 from . import config_files as config_files
+from . import create as create
 from . import extensions as extensions
 from . import fast_forward as fast_forward
 from . import hunk as hunk
@@ -139,7 +140,7 @@ __all__ = [
     "Tags", "Transaction", "TransactionError", "Tree", "Verification", "Version", "Whitespace",
     "Workflow", "WorkingCopyError", "WorkspaceAddedContext", "WorkspaceInitError",
     "WorkspaceLoadError", "WorkspaceRef", "WriteContext", "after_write", "aio", "before_write",
-    "bookmark", "extensions", "fast_forward", "hunk", "identity", "open", "open_async", "oplog",
-    "post_push", "pre_push", "push", "quote", "raw", "session", "symbol", "view_diff",
-    "workspace_added", "workspaces", "wscopy",
+    "bookmark", "config_files", "create", "extensions", "fast_forward", "hunk", "identity",
+    "open", "open_async", "oplog", "post_push", "pre_push", "push", "quote", "raw", "session",
+    "symbol", "view_diff", "workspace_added", "workspaces", "wscopy",
 ]
