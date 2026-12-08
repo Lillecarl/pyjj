@@ -4728,6 +4728,25 @@ def test_op_revert_an_earlier_operation_keeps_later_ones(pair: RepoPair) -> None
     pair.assert_parity()
 
 
+def test_op_revert_takes_a_short_operation_id(pair: RepoPair) -> None:
+    chain(pair)
+    pair.op(jj=["bookmark", "set", "main", "-r", rev("two")])
+    pair.op(jj=["new", "-m", "three"])
+    pair.op(
+        jj=["op", "revert", pair.op_id("cli", 1)[:12]],
+        py=["op", "revert", pair.op_id("py", 1)[:12]],
+    )
+    pair.assert_parity()
+
+
+def test_op_revert_takes_at_minus(pair: RepoPair) -> None:
+    chain(pair)
+    pair.op(jj=["bookmark", "set", "main", "-r", rev("two")])
+    pair.op(jj=["new", "-m", "three"])
+    pair.op(jj=["op", "revert", "@-"])
+    pair.assert_parity()
+
+
 @pytest.mark.covers("describe", "-m")
 def test_op_revert_a_describe(pair: RepoPair) -> None:
     chain(pair)

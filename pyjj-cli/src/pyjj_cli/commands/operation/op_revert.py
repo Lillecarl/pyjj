@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from ..common import _finish, _restore_what, command, write_tx
+from ..common import _finish, _resolve_operation, _restore_what, command, write_tx
 
 if TYPE_CHECKING:
     import argparse
@@ -19,10 +19,7 @@ def op_revert(args: argparse.Namespace) -> int:
     operation back out, so only its own changes disappear.
     """
     with write_tx(args) as (settings, ws, repo, tx):
-        # `@` is jj's name for the current operation; the binding only
-        # takes real ids.
-        wanted = getattr(args, "operation", None) or "@"
-        target = repo.operation if wanted == "@" else repo.load_operation(wanted)
+        target = _resolve_operation(repo, getattr(args, "operation", None))
         description = tx.revert_operation(target, _restore_what(args))
         # Not `_restore_view_command`: merging an operation out records
         # rewrites, and `Transaction.commit` asserts they have been
