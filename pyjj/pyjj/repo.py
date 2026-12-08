@@ -44,6 +44,7 @@ from .objects import (
     Hunk,
     Operation,
     Pushed,
+    Remote,
     RemoteBookmark,
     RemoteTag,
     Tag,
@@ -298,6 +299,56 @@ class Repo:
             return self._commit(raw)
         return Operation.from_raw(raw)
 
+    # ---- remotes ------------------------------------------------------------
+
+    @property
+    def remotes(self) -> dict[str, Remote]:
+        """The Git remotes, by name: `jj git remote list`. Read from the
+        Git config each time, so a remote another process added shows."""
+        urls = self._fresh()._repo.git_remote_urls()
+        return {name: Remote(name, url, push_url) for name, url, push_url in sorted(urls)}
+
+    def add_remote(self, name: str, url: str, *, push_url: str | None = None) -> None:
+        """`jj git remote add NAME URL`, as its own operation."""
+        self._on_remotes("add_remote", f"add git remote {name}",
+                         lambda tx: tx.git_add_remote(name, url, push_url=push_url))
+
+    def remove_remote(self, name: str) -> None:
+        """`jj git remote remove NAME`, as its own operation. The
+        remote's bookmarks and tags go with it. jj refuses a remote whose
+        Git config holds more than it writes, such as a push URL."""
+        self._on_remotes("remove_remote", f"remove git remote {name}",
+                         lambda tx: tx.git_remove_remote(name))
+
+    def rename_remote(self, old: str, new: str) -> None:
+        """`jj git remote rename OLD NEW`, as its own operation. The
+        remote's bookmarks and tags follow it."""
+        self._on_remotes("rename_remote", f"rename git remote {old} to {new}",
+                         lambda tx: tx.git_rename_remote(old, new))
+
+    def set_remote_url(self, name: str, url: str | None = None, *,
+                       push_url: str | None = None) -> None:
+        """`jj git remote set-url NAME`, as its own operation: `url` for
+        fetching, `push_url` for pushing. Name at least one."""
+        if url is None and push_url is None:
+            raise TypeError("set_remote_url needs url, push_url or both")
+        self._on_remotes("set_remote_url", f"set git remote {name} URL",
+                         lambda tx: tx.git_set_remote_urls(name, url=url, push_url=push_url))
+
+    def _fresh(self) -> _session.Repo:
+        # A Workspace caches the Git config, remotes included, for its
+        # lifetime, so work on remotes needs one loaded now.
+        return _session.Repo(_bindings.Workspace.load(self.settings, str(self.root)),
+                             self.settings)
+
+    def _on_remotes(self, verb: str, description: str,
+                    change: Callable[[_bindings.Transaction], None]) -> None:
+        self._check_live(verb)
+        fresh = self._fresh()
+        with fresh.atomic(description) as atomic:
+            change(atomic.transaction)
+        self.reload()
+
     # ---- writing ------------------------------------------------------------
 
     def fetch(self, remote: str = "origin", *, bookmarks: Sequence[str] | None = None,
@@ -312,10 +363,7 @@ class Repo:
         hook's refusal is only a warning.
         """
         self._check_live("fetch")
-        # A Workspace caches the Git config, remotes included, for its
-        # lifetime, so a remote added since `open()` needs a fresh one.
-        fresh = _session.Repo(_bindings.Workspace.load(self.settings, str(self.root)),
-                              self.settings)
+        fresh = self._fresh()
         with fresh.atomic(f"fetch from git remote(s) {remote}",
                           allow_conflicts=True, allow_nonff=True, refusable=False) as atomic:
             stats = atomic.transaction.git_fetch(
@@ -363,9 +411,7 @@ class Repo:
             all=all, tracked=tracked, deleted=deleted,
             allow_empty=allow_empty_description, allow_conflicts=allow_conflicts,
             allow_private=allow_private)
-        # As for fetch: a Workspace caches the Git remotes it loaded with.
-        fresh = _session.Repo(_bindings.Workspace.load(self.settings, str(self.root)),
-                              self.settings).snapshot()
+        fresh = self._fresh().snapshot()
         settings, base = self.settings, fresh._repo
         name = _push.default_remote(base, settings, remote)
         skipped: list[str] = []

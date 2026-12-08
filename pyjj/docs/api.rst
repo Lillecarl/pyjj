@@ -131,6 +131,9 @@ Changing
 .. autoclass:: RemoteTags
    :members: on
 
+.. autoclass:: Remote
+   :members:
+
 .. autoclass:: Fetched
    :members:
 

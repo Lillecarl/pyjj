@@ -627,6 +627,27 @@ def test_remote_tags_are_keyed_tracked_and_revisions(repo, tmp_path) -> None:
     assert repo.remote_tags["v1", "origin"].tracked
 
 
+def test_remotes_are_added_renamed_and_removed(repo, tmp_path) -> None:
+    assert repo.remotes == {}
+    add_origin(repo, tmp_path)
+    repo.fetch("origin")
+    url = repo.remotes["origin"].url
+    repo.rename_remote("origin", "upstream")
+    assert repo.operation.description == "rename git remote origin to upstream"
+    assert list(repo.remotes) == ["upstream"]
+    assert ("main", "upstream") in repo.remote_bookmarks
+    repo.add_remote("mirror", "file:///mirror.git")
+    assert repo.operation.description == "add git remote mirror"
+    assert sorted(repo.remotes) == ["mirror", "upstream"]
+    repo.remove_remote("upstream")
+    assert list(repo.remotes) == ["mirror"]
+    assert not repo.remote_bookmarks.on("upstream")
+    repo.set_remote_url("mirror", url, push_url="file:///elsewhere.git")
+    assert repo.remotes["mirror"] == pyjj.Remote("mirror", url, "file:///elsewhere.git")
+    with pytest.raises(TypeError):
+        repo.set_remote_url("mirror")
+
+
 def add_origin(repo: pyjj.Repo, tmp_path: Path) -> None:
     """A bare clone of `repo`, added as its `origin`."""
     bare = tmp_path / "origin.git"

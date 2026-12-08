@@ -274,6 +274,16 @@ class Fetched:
 
 
 @dataclass(frozen=True, slots=True)
+class Remote:
+    """A Git remote. `push_url` is where pushes go, the same as `url`
+    unless the remote names its own."""
+
+    name: str
+    url: str
+    push_url: str
+
+
+@dataclass(frozen=True, slots=True)
 class BookmarkUpdate:
     """One bookmark a push moves on the remote: from `old` to `new`,
     `None` for absent on that side."""

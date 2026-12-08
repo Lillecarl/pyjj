@@ -80,6 +80,7 @@ if TYPE_CHECKING:
         Conflict,
         Fetched,
         Pushed,
+        Remote,
         FileChange,
         FileKind,
         FileStat,
@@ -369,6 +370,29 @@ class AsyncRepo:
         return self._wrap(found) if isinstance(found, Commit) else found
 
     # ---- writing ------------------------------------------------------------
+
+    @property
+    def remotes(self) -> _Pending[dict[str, Remote]]:
+        return _Pending(lambda: self._run(lambda: self._sync.remotes))
+
+    async def add_remote(self, name: str, url: str, *, push_url: str | None = None) -> None:
+        with self._exclusive("add_remote"):
+            await _own_thread(functools.partial(
+                self._sync.add_remote, name, url, push_url=push_url))
+
+    async def remove_remote(self, name: str) -> None:
+        with self._exclusive("remove_remote"):
+            await _own_thread(functools.partial(self._sync.remove_remote, name))
+
+    async def rename_remote(self, old: str, new: str) -> None:
+        with self._exclusive("rename_remote"):
+            await _own_thread(functools.partial(self._sync.rename_remote, old, new))
+
+    async def set_remote_url(self, name: str, url: str | None = None, *,
+                             push_url: str | None = None) -> None:
+        with self._exclusive("set_remote_url"):
+            await _own_thread(functools.partial(
+                self._sync.set_remote_url, name, url, push_url=push_url))
 
     async def fetch(self, remote: str = "origin", *, bookmarks: Sequence[str] | None = None,
                     tags: Sequence[str] | None = None, tracked: bool = False) -> Fetched:
