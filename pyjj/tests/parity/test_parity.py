@@ -2532,6 +2532,14 @@ def test_file_chmod_executable(pair: RepoPair) -> None:
 
 
 @pytest.mark.covers("file chmod")
+def test_file_chmod_several_paths_one_rewrite(pair: RepoPair) -> None:
+    """Every path lands in one commit, not one divergent copy each."""
+    chain(pair)
+    pair.op(jj=["file", "chmod", "x", "base.txt", "two.txt"])
+    pair.assert_parity()
+
+
+@pytest.mark.covers("file chmod")
 def test_file_chmod_back_to_normal(pair: RepoPair) -> None:
     chain(pair)
     pair.op(jj=["file", "chmod", "x", "two.txt"])

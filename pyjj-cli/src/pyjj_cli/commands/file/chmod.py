@@ -30,7 +30,8 @@ def file_chmod(args: argparse.Namespace) -> int:
         for path in paths:
             if commit.file_kind(path) == "absent":
                 continue
-            b = tx.set_executable(commit, path, executable)
-            b.write(repo)
+            # Each path builds on the last write: two rewrites of one
+            # commit leave its change divergent.
+            commit = tx.set_executable(commit, path, executable).write(repo)
         _finish(tx, f"chmod {rev}", settings, ws, repo, trial=args)
         return 0
