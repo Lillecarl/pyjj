@@ -550,9 +550,12 @@ class Repo:
     def update_stale(self) -> Commit | None:
         """`jj workspace update-stale`: bring a working copy another
         workspace's write left behind up to date. Its files are
-        snapshotted first, so edits made there survive: then the
-        snapshot can become `@` with the files as they are. Returns the
-        commit checked out, or `None` when no checkout was needed.
+        snapshotted first, so edits made there survive in a commit.
+        When the other write rewrote this `@`, the snapshot and the
+        rewrite are two versions of one change, and jj keeps either one
+        as `@`: the edits can then sit in the other, divergent version.
+        Returns the commit checked out, or `None` when no checkout was
+        needed.
 
         A stale working copy refuses the snapshot `open` takes, so open
         it with ``pyjj.open(path, snapshot=False)``.
