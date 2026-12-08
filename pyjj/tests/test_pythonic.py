@@ -934,6 +934,20 @@ def test_restore_what_names_jj_s_choices(repo) -> None:
     assert repo["@-"].subject == "wire them up"
 
 
+def test_abandon_operations_drops_them_from_the_log(repo) -> None:
+    with repo.transaction("first") as tx:
+        tx.describe("@-", "first")
+    first = repo.operation
+    with repo.transaction("second") as tx:
+        tx.describe("@-", "second")
+    abandoned = repo.abandon_operations(first)
+    assert abandoned == pyjj.AbandonedOperations(abandoned=1, rewritten=1)
+    assert first.id not in [op.id for op in repo.operations()]
+    assert repo["@-"].subject == "second"
+    with pytest.raises(pyjj.JjError):
+        repo.abandon_operations(repo.operation)
+
+
 def test_config_reads_typed_values(repo) -> None:
     for key, value in [("test.flag", "true"), ("test.count", "7"),
                        ("test.names", '["a", "b"]'), ("test.word", '"w"')]:

@@ -74,6 +74,7 @@ if TYPE_CHECKING:
     from pyjj_bindings import ReadonlyRepo, UserSettings, Workspace
 
     from .objects import (
+        AbandonedOperations,
         AnnotatedLine,
         ChangeId,
         CommitId,
@@ -440,6 +441,11 @@ class AsyncRepo:
         with self._exclusive("restore_operation"):
             await _own_thread(functools.partial(
                 self._sync.restore_operation, operation, what=what))
+
+    async def abandon_operations(self, operations: Operation | str) -> AbandonedOperations:
+        with self._exclusive("abandon_operations"):
+            return await _own_thread(functools.partial(
+                self._sync.abandon_operations, operations))
 
     async def revert_operation(self, operation: Operation | str = "@", *,
                                what: Iterable[RestoreWhat] = ("repo", "remote-tracking")

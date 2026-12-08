@@ -115,6 +115,9 @@ Values
 .. autoclass:: Operation
    :members:
 
+.. autoclass:: AbandonedOperations
+   :members:
+
 Changing
 --------
 

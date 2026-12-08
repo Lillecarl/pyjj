@@ -274,6 +274,16 @@ class Fetched:
 
 
 @dataclass(frozen=True, slots=True)
+class AbandonedOperations:
+    """What `Repo.abandon_operations` did: how many operations left the
+    log, and how many later ones it re-parented. Both 0 when nothing
+    changed."""
+
+    abandoned: int
+    rewritten: int
+
+
+@dataclass(frozen=True, slots=True)
 class Imported:
     """What `Repo.import_git_refs` took in. `failed` names refs jj could
     not import; the rest of the import still happened."""

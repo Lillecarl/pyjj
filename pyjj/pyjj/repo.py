@@ -31,6 +31,7 @@ from . import oplog as _oplog
 from . import push as _push
 from . import session as _session
 from .objects import (
+    AbandonedOperations,
     Absorbed,
     _Ref,
     Bookmark,
@@ -547,6 +548,18 @@ class Repo:
         with self._inner.atomic("revert operation", allow_conflicts=True) as atomic:
             atomic.operation_description = atomic.transaction.revert_operation(
                 target, _what(what))
+
+    def abandon_operations(self, operations: Operation | str) -> AbandonedOperations:
+        """`jj op abandon`: drop operations from the log, keeping the
+        repository as it is. `operations` is one operation, or jj's
+        range text ``"FROM..TO"`` with either end left out for the root
+        or the current operation. It edits the log rather than adding an
+        operation, and refuses the current one, the root and a merge."""
+        self._check_live("abandon_operations")
+        text = operations.id if isinstance(operations, Operation) else operations
+        stats = self.workspace.op_abandon(text)
+        self.reload()
+        return AbandonedOperations(stats.abandoned_count, stats.rewritten_count)
 
     def _operation(self, operation: Operation | str) -> _bindings.Operation:
         if isinstance(operation, Operation):
