@@ -34,11 +34,6 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
 
-def _short_change(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, change_id: pyjj.raw.ChangeId) -> str:
-    n = repo.shortest_change_id_prefix_len(change_id, settings)
-    return change_id.hex()[:n]
-
-
 def _report(found: Sequence[pyjj.raw.DivergentChange]) -> None:
     """`Found N divergent change(s)...`, jj's shape, on stderr."""
     print(f"Found {len(found)} divergent change(s) in the specified "
@@ -102,7 +97,8 @@ def converge(args: argparse.Namespace) -> int:
                   f"{solution.id.hex()[:12]}.", file=sys.stderr)
             if num_rebased > 0:
                 print(f"Rebased {num_rebased} descendants", file=sys.stderr)
-            short = _short_change(repo, settings, change.change_id)
+            # jj's short_change_hash: twelve digits of the reverse hex.
+            short = change.change_id.reverse_hex()[:12]
             _finish(tx,
                     f"converge {short} with {len(change.commits)} predecessors",
                     settings, ws, repo)

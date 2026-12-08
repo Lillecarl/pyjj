@@ -2033,6 +2033,17 @@ def test_converge_resolves_a_divergent_change(pair: RepoPair) -> None:
     pair.assert_parity()
 
 
+def test_converge_describes_its_operation_as_jj_does(pair: RepoPair) -> None:
+    """`converge <12 digits of the change id> with N predecessors`."""
+    divergence(pair)
+    pair.op(jj=["converge", "--no-interactive"])
+    cli, py = pair.outputs_asymmetric(
+        ["op", "log", "--no-graph", "-n", "1", "-T", 'self.description() ++ "\n"'],
+        ["op", "log", "--no-graph", "-n", "1", "-T", "{{ description }}"])
+    assert cli.startswith("converge ")
+    assert py == cli
+
+
 def two_divergent_changes(pair: RepoPair) -> None:
     """Two independent divergent changes, each a describe-rewrite with
     its predecessor resurrected under a bookmark (`at_operation` with a
