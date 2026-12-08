@@ -472,6 +472,12 @@ class AsyncRepo:
         with self._exclusive("untrack"):
             await _own_thread(functools.partial(self._sync.untrack, paths))
 
+    async def track(self, filesets: str | Sequence[str], *, include_ignored: bool = False
+                    ) -> None:
+        with self._exclusive("track"):
+            await _own_thread(functools.partial(
+                self._sync.track, filesets, include_ignored=include_ignored))
+
     @property
     def remotes(self) -> _Pending[dict[str, Remote]]:
         return _Pending(lambda: self._run(lambda: self._sync.remotes))

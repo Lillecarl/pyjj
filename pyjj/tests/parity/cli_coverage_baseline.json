@@ -75,9 +75,6 @@
     "--revision",
     "-r"
   ],
-  "file track": [
-    "--include-ignored"
-  ],
   "fix": [
     "--include-unchanged-files",
     "--source"

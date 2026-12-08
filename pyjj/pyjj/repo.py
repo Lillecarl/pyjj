@@ -593,6 +593,18 @@ class Repo:
                 "are added back by the next snapshot")
         self.reload()
 
+    def track(self, filesets: str | Sequence[str], *, include_ignored: bool = False) -> None:
+        """`jj file track FILESETS`: start tracking files a snapshot
+        leaves out -- ones ``snapshot.auto-track`` does not name, and
+        with `include_ignored` ones a ``.gitignore`` excludes. Bare
+        paths are relative to the workspace root. jj takes them into
+        `@` at the next snapshot; this takes that snapshot too, so
+        `working_copy` has them on return."""
+        self._check_live("track")
+        chosen = [filesets] if isinstance(filesets, str) else list(filesets)
+        self.workspace.track_paths(self.settings, chosen, include_ignored=include_ignored)
+        self.snapshot()
+
     def _workspace_names(self, names: WorkspaceNames) -> list[str]:
         items = [names] if isinstance(names, str | WorkspaceRef) else list(names)
         chosen = list(dict.fromkeys(str(item) for item in items))

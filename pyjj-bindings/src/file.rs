@@ -183,24 +183,7 @@ pub fn match_filesets(
     patterns: Vec<String>,
     cwd: Option<&str>,
 ) -> PyResult<(Vec<String>, Vec<String>)> {
-    let path_converter = RepoPathUiConverter::Fs {
-        cwd: std::path::PathBuf::from(cwd.unwrap_or(workspace_root)),
-        base: std::path::PathBuf::from(workspace_root),
-    };
-    let aliases_map: FilesetAliasesMap =
-        crate::revset::load_aliases_map(settings.0.config(), "fileset-aliases");
-    let context = FilesetParseContext {
-        aliases_map: &aliases_map,
-        path_converter: &path_converter,
-    };
-    let mut diagnostics = FilesetDiagnostics::new();
-    let mut expressions = Vec::with_capacity(patterns.len());
-    for pattern in &patterns {
-        let expression = jj_lib::fileset::parse_maybe_bare(&mut diagnostics, pattern, &context)
-            .map_err(|err| JjError::new_err(err.to_string()))?;
-        expressions.push(expression);
-    }
-    let expression = FilesetExpression::union_all(expressions);
+    let expression = fileset_union(settings, workspace_root, &patterns, cwd)?;
     let matcher = expression.to_matcher();
     let tree = commit.inner.tree();
     let mut matched = Vec::new();
@@ -218,6 +201,35 @@ pub fn match_filesets(
         }
     }
     Ok((matched, unmatched))
+}
+
+/// `patterns` as jj's `parse_file_patterns` reads them: each a fileset,
+/// a bare path relative to `cwd` (the workspace root when omitted),
+/// all of them unioned.
+pub(crate) fn fileset_union(
+    settings: &PyUserSettings,
+    workspace_root: &str,
+    patterns: &[String],
+    cwd: Option<&str>,
+) -> PyResult<FilesetExpression> {
+    let path_converter = RepoPathUiConverter::Fs {
+        cwd: std::path::PathBuf::from(cwd.unwrap_or(workspace_root)),
+        base: std::path::PathBuf::from(workspace_root),
+    };
+    let aliases_map: FilesetAliasesMap =
+        crate::revset::load_aliases_map(settings.0.config(), "fileset-aliases");
+    let context = FilesetParseContext {
+        aliases_map: &aliases_map,
+        path_converter: &path_converter,
+    };
+    let mut diagnostics = FilesetDiagnostics::new();
+    let mut expressions = Vec::with_capacity(patterns.len());
+    for pattern in patterns {
+        let expression = jj_lib::fileset::parse_maybe_bare(&mut diagnostics, pattern, &context)
+            .map_err(|err| JjError::new_err(err.to_string()))?;
+        expressions.push(expression);
+    }
+    Ok(FilesetExpression::union_all(expressions))
 }
 
 /// `paths` as jj reads a bare path argument: relative to `cwd`, or

@@ -2755,6 +2755,25 @@ def test_file_track_is_a_no_op_by_default(pair: RepoPair) -> None:
     pair.assert_parity()
 
 
+@pytest.mark.covers("file track", "--include-ignored")
+def test_file_track_an_ignored_path(pair: RepoPair) -> None:
+    """The next snapshot takes the forced path into `@`."""
+    chain(pair)
+    pair.op(files={".gitignore": b"*.log\n", "build.log": b"noise\n"}, jj=["status"])
+    pair.op(jj=["file", "track", "--include-ignored", "build.log"])
+    pair.op(jj=["status"])
+    pair.assert_parity()
+
+
+def test_file_track_what_auto_track_leaves_out(pair: RepoPair) -> None:
+    chain(pair)
+    pair.op(jj=["config", "set", "--repo", "snapshot.auto-track", "none()"])
+    pair.op(files={"new.txt": b"new\n"}, jj=["status"])
+    pair.op(jj=["file", "track", "new.txt"])
+    pair.op(jj=["status"])
+    pair.assert_parity()
+
+
 @pytest.mark.covers("file untrack")
 def test_file_untrack_an_ignored_path(pair: RepoPair) -> None:
     """`file untrack` drops a path from the tree but leaves it on disk."""

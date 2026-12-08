@@ -796,6 +796,26 @@ impl PyWorkspace {
         })
     }
 
+    /// `jj file track <filesets>`: start tracking what `patterns` match,
+    /// and with `include_ignored` what `.gitignore` excludes too. Bare
+    /// paths are relative to `cwd`, the workspace root when omitted.
+    /// Returns the repository at the `track paths` operation. See
+    /// `pyjj_bindings.checkout::track_paths`.
+    #[pyo3(signature = (settings, patterns, include_ignored=false, cwd=None, args=None))]
+    fn track_paths(
+        &self,
+        py: Python<'_>,
+        settings: &PyUserSettings,
+        patterns: Vec<String>,
+        include_ignored: bool,
+        cwd: Option<String>,
+        args: Option<String>,
+    ) -> PyResult<PyReadonlyRepo> {
+        self.with_ws(py, move |inner| {
+            crate::checkout::track_paths(inner, settings, patterns, include_ignored, cwd, args)
+        })
+    }
+
     /// Write `commit`'s tree out to the working-copy files and record
     /// `repo`'s operation as current. Returns a stats dict.
     fn check_out(

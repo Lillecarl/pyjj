@@ -410,6 +410,43 @@ fn snapshot_from(
     Ok((new_repo, outcome))
 }
 
+/// `jj file track PATTERNS`: a snapshot, then a second one in which only
+/// `patterns` start being tracked, and with `include_ignored` also when
+/// ignored. As in `cmd_file_track`, the second snapshot updates the
+/// working copy's own state and commits a `track paths` operation, and
+/// the working-copy commit takes the new files at the next snapshot.
+pub fn track_paths(
+    workspace: &mut Workspace,
+    settings: &PyUserSettings,
+    patterns: Vec<String>,
+    include_ignored: bool,
+    cwd: Option<String>,
+    args: Option<String>,
+) -> PyResult<PyReadonlyRepo> {
+    let (repo, _) = snapshot(workspace, settings, args.clone())?;
+    let repo = Arc::clone(&repo.inner);
+    let workspace_name = workspace.workspace_name().to_owned();
+    let workspace_root = workspace.workspace_root().to_path_buf();
+    let root_text = workspace_root.to_string_lossy().into_owned();
+    let matcher =
+        crate::file::fileset_union(settings, &root_text, &patterns, cwd.as_deref())?.to_matcher();
+    let config = SnapshotConfig::load(settings, &workspace_root, repo.store())?;
+    let options = SnapshotOptions {
+        start_tracking_matcher: matcher.as_ref(),
+        force_tracking_matcher: if include_ignored { matcher.as_ref() } else { &NothingMatcher },
+        ..config.options()
+    };
+    let mut tx = crate::repo::open_tx(&repo, &workspace_name, args);
+    let mut locked_ws = pollster::block_on(workspace.start_working_copy_mutation())
+        .map_err(map_working_copy_err)?;
+    pollster::block_on(locked_ws.locked_wc().snapshot(&options)).map_err(map_working_copy_err)?;
+    pollster::block_on(tx.repo_mut().rebase_descendants()).map_err(map_transaction_err)?;
+    let new_repo = pollster::block_on(tx.commit("track paths")).map_err(map_transaction_err)?;
+    pollster::block_on(locked_ws.finish(new_repo.operation().id().clone()))
+        .map_err(map_working_copy_err)?;
+    Ok(wrap_repo(workspace, new_repo))
+}
+
 /// `recover_stale_working_copy` in jj's cli_util.rs, for `jj workspace
 /// update-stale`.
 ///

@@ -380,6 +380,15 @@ def test_untrack_keeps_an_ignored_file_on_disk(repo) -> None:
     assert (repo.root / "build.log").read_text() == "noise\n"
 
 
+def test_track_an_ignored_file(repo) -> None:
+    (repo.root / ".gitignore").write_text("*.log\n")
+    (repo.root / "build.log").write_text("noise\n")
+    repo.snapshot()
+    assert "build.log" not in repo.working_copy.tree
+    repo.track("build.log", include_ignored=True)
+    assert repo.working_copy.tree["build.log"] == b"noise\n"
+
+
 def test_untrack_refuses_a_file_that_is_not_ignored(repo) -> None:
     before = repo.operation
     with pytest.raises(pyjj.PyjjError, match="not ignored"):
