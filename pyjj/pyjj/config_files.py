@@ -5,21 +5,20 @@ Repo- and workspace-level config live *outside* the repository, under
 jj stores in the repository, and the directory also holds a
 `metadata.binpb` recording which repository it belongs to.
 
-**Minting the id here is not enough.** A directory without that
-metadata is one jj treats as absent, so config written that way was
-invisible to `jj` -- and to pyjj itself once it started loading the
-layer. `pyjj_bindings.secure_config_file` makes jj create the
-directory, which is the only way the two tools agree on it.
+**Minting the id here is not enough.** jj treats a directory without
+that metadata as absent, and ignores config written there.
+`pyjj_bindings.secure_config_file` makes jj create the directory, which
+is the only way the two tools agree on it.
 """
 
 from __future__ import annotations
 
 import os
+import tomllib
 from pathlib import Path
 from typing import Any, Literal, overload
 
 import pyjj_bindings
-import tomllib
 
 Scope = Literal["user", "repo", "workspace"]
 
@@ -139,11 +138,11 @@ def _dump(data: dict[str, Any], prefix: list[str]) -> list[str]:
     if scalars:
         lines.append("")
     for key, value in tables.items():
-        nested = _dump(value, prefix + [key])
+        nested = _dump(value, [*prefix, key])
         if nested:
             lines += nested
         else:
-            lines += ["[" + ".".join(map(_key, prefix + [key])) + "]", ""]
+            lines += ["[" + ".".join(map(_key, [*prefix, key])) + "]", ""]
     return lines
 
 

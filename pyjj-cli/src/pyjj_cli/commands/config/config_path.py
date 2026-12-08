@@ -9,7 +9,7 @@ import pyjj
 
 from ..common import CommandError
 from .config_set import _scope, _workspace_root
-from .paths import config_path
+from pyjj.config_files import config_path
 
 if TYPE_CHECKING:
     import argparse

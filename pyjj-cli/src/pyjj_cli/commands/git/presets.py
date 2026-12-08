@@ -8,7 +8,7 @@ import re
 import sys
 from typing import TYPE_CHECKING
 
-from ..config.paths import config_path, read_config, set_key, write_config
+from pyjj.config_files import config_path, read_config, set_key, write_config
 
 if TYPE_CHECKING:
     from collections.abc import Sequence

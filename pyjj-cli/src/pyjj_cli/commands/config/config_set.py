@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 import pyjj
 
 from ..common import CommandError, read_repo
-from .paths import Scope, config_path, read_config, set_key, write_config
+from pyjj.config_files import Scope, config_path, read_config, set_key, write_config
 
 if TYPE_CHECKING:
     import argparse

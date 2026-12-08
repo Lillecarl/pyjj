@@ -30,6 +30,7 @@ from pyjj_bindings import WorkspaceLoadError as WorkspaceLoadError
 from pyjj_bindings import __version__ as __version__
 
 from . import aio as aio
+from . import config_files as config_files
 from . import extensions as extensions
 from . import fast_forward as fast_forward
 from . import hunk as hunk

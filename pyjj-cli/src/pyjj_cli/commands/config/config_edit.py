@@ -12,7 +12,7 @@ import pyjj
 
 from ..common import CommandError, apply_config_args
 from .config_set import _workspace_root
-from .paths import Scope, config_path, write_config
+from pyjj.config_files import Scope, config_path, write_config
 
 if TYPE_CHECKING:
     import argparse
