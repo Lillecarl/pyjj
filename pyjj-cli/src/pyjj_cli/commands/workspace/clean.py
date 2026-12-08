@@ -13,14 +13,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pyjj
+from pyjj import workspaces
 
 from ..common import _format_timestamp, _workspace_path, command, settings_for
 from .remove import (
-    Refused,
     forget_and_delete,
-    holds_repository,
     refuse_unwritable_working_copy,
-    removal_target,
     report_deleted,
 )
 
@@ -87,13 +85,13 @@ def decide(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, ws: pyj
     if not os.path.exists(recorded):
         return Decision(name, Path(recorded), Action.FORGET, "directory missing")
     path = Path(os.path.realpath(recorded))
-    if holds_repository(ws, name):
+    if workspaces.holds_repository(ws, name):
         return Decision(name, path, Action.KEEP, "holds the repository")
     try:
-        other = removal_target(settings, ws, name).workspace
+        other = workspaces.removal_target(settings, ws, name).workspace
         if other.has_unrecorded_changes(settings):
             return Decision(name, path, Action.KEEP, "unrecorded changes")
-    except (Refused, pyjj.JjError) as e:
+    except (workspaces.RemoveRefused, pyjj.JjError) as e:
         return Decision(name, path, Action.KEEP, getattr(e, "message", str(e)), failed=True)
     stamp = repo.get_commit(pyjj.raw.CommitId(repo.view()[name])).committer.timestamp
     if stamp.millis_since_epoch > grace_millis:

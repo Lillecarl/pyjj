@@ -1,15 +1,19 @@
-"""What `jj workspace add` decides, shared by `pyjj workspace add` and
-`Repo.add_workspace`.
+"""What `jj workspace add`, `forget` and `remove` decide, shared by
+`pyjj workspace` and `Repo`.
 
 `add` makes the workspace, ignores `.jj` in a Git worktree and copies
-what `.wscopy` names. It returns facts and prints nothing: the CLI
-words them as jj does, and `Repo` hands them back as values. Neither
-runs the ``workspace_added`` hooks here, because each reports a hook's
-refusal its own way.
+what `.wscopy` names. `forget` drops workspaces and the Git worktrees
+behind them, and `removal_target` is `remove`'s refusals. Each returns
+facts and prints nothing: the CLI words them as jj does, and `Repo`
+hands them back as values or warnings. Neither runs the
+``workspace_added`` hooks here, because each reports a hook's refusal
+its own way.
 """
 
 from __future__ import annotations
 
+import os
+import shutil
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Literal
@@ -20,7 +24,7 @@ from . import wscopy
 from .session import PyjjError
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Iterable, Sequence
 
     from pyjj_bindings import CommitId, ReadonlyRepo, UserSettings, Workspace
 
@@ -137,3 +141,140 @@ def add(workspace: Workspace, repo: ReadonlyRepo, settings: UserSettings,
     if copy_files:
         copied = wscopy.copy(Path(workspace.workspace_root), Path(new_ws.workspace_root))
     return Added(new_ws, new_repo, colocated, moved, tuple(copied), error)
+
+
+#: What jj suggests when it will not remove a workspace's directory.
+FORGET_HINT: Final = ("Use `jj workspace forget` to stop tracking a workspace "
+                      "without deleting files.")
+
+
+class RemoveRefused(PyjjError):
+    """`jj workspace remove` will not delete this workspace. Nothing was
+    changed. The message and `hint` are jj's."""
+
+    def __init__(self, message: str, hint: str | None = None) -> None:
+        super().__init__(message)
+        self.message = message
+        self.hint = hint
+
+
+@dataclass(frozen=True, slots=True)
+class RemovalTarget:
+    """A workspace `remove` may delete, loaded."""
+
+    name: str
+    workspace: Workspace
+    root: Path
+
+
+@dataclass(frozen=True, slots=True)
+class Unlinked:
+    """The Git worktree behind a forgotten workspace.
+
+    `removed` is false when there was none. `error` is jj's message when
+    unlinking failed; jj warns and goes on, since a leftover gitlink is
+    not worth failing over.
+    """
+
+    path: str
+    removed: bool
+    error: str | None = None
+
+
+def holds_repository(workspace: Workspace, name: str) -> bool:
+    """Whether workspace `name`'s directory holds the repository itself."""
+    recorded = workspace.workspace_path(name)
+    if recorded is None:
+        return False
+    return Path(os.path.realpath(workspace.repo_path)).is_relative_to(
+        Path(os.path.realpath(recorded)))
+
+
+def removal_target(settings: UserSettings, workspace: Workspace, name: str) -> RemovalTarget:
+    """Load workspace `name` for removal, or raise `RemoveRefused`."""
+    repo_path = Path(os.path.realpath(workspace.repo_path))
+    recorded = workspace.workspace_path(name)
+    if recorded is None:
+        raise RemoveRefused(f"Cannot remove unreachable workspace '{name}'", FORGET_HINT)
+    if not os.path.exists(recorded):
+        raise RemoveRefused(f"Cannot access workspace '{name}' directory\n"
+                            "Caused by: No such file or directory (os error 2)",
+                            FORGET_HINT)
+    canon = Path(os.path.realpath(recorded))
+    if holds_repository(workspace, name):
+        raise RemoveRefused(f"Cannot remove workspace '{name}' because it "
+                            "contains the repository")
+    try:
+        other = _bindings.Workspace.load(settings, str(canon))
+    except _bindings.JjError as e:
+        raise RemoveRefused(getattr(e, "message", str(e))) from e
+    if Path(os.path.realpath(other.repo_path)) != repo_path:
+        raise RemoveRefused(f"Cannot remove workspace '{name}' because it "
+                            "belongs to another repository", FORGET_HINT)
+    return RemovalTarget(name, other, canon)
+
+
+def snapshot_for_removal(settings: UserSettings, targets: Iterable[RemovalTarget]
+                         ) -> list[tuple[str, CommitId]]:
+    """Snapshot each workspace before its directory goes away, so its
+    working-copy changes survive as a commit. Returns each new commit by
+    workspace name; pass the ids to `forget` as `add_heads`. Each is a
+    hidden child of the workspace's `@` until `forget` records it."""
+    taken = []
+    for target in targets:
+        commit_id = target.workspace.snapshot_for_removal(settings)
+        if commit_id is not None:
+            taken.append((target.name, commit_id))
+    return taken
+
+
+def unlink_worktree(workspace: Workspace, settings: UserSettings, name: str) -> Unlinked | None:
+    """Drop the Git worktree behind workspace `name`, if any. `None`
+    when the repository has no path for it."""
+    try:
+        recorded = workspace.workspace_path(name)
+    except _bindings.JjError:
+        return None
+    if recorded is None:
+        return None
+    try:
+        removed = workspace.unlink_git_worktree(settings, recorded)
+    except _bindings.JjError as e:
+        return Unlinked(recorded, removed=False, error=getattr(e, "message", str(e)))
+    return Unlinked(recorded, removed=removed)
+
+
+def forget(workspace: Workspace, settings: UserSettings, names: Sequence[str], *,
+           description: str | None = None, forget_store: bool = False,
+           add_heads: Sequence[CommitId] = ()) -> list[Unlinked]:
+    """`jj workspace forget`: one operation that stops tracking `names`,
+    then unlinks each one's Git worktree.
+
+    `forget_store` drops the recorded path too, as `remove` does; plain
+    forget keeps it, so undoing the forget can find the directory again.
+    `description` and `add_heads` are `remove`'s.
+    """
+    workspace.forget_workspaces(settings, list(names), description,
+                                forget_store=forget_store, add_heads=list(add_heads))
+    unlinked = [unlink_worktree(workspace, settings, name) for name in names]
+    return [u for u in unlinked if u is not None]
+
+
+def removal_description(names: Sequence[str]) -> str:
+    """jj's description for removing `names`. `undo` keys its
+    directory-not-restored warning on its first words."""
+    noun = "workspace" if len(names) == 1 else "workspaces"
+    return f"remove {noun} {', '.join(names)}"
+
+
+def delete_roots(roots: Iterable[Path]) -> dict[Path, OSError | None]:
+    """Delete each directory; return each with the error that kept it."""
+    deleted: dict[Path, OSError | None] = {}
+    for root in roots:
+        try:
+            shutil.rmtree(root)
+        except OSError as e:
+            deleted[root] = e
+        else:
+            deleted[root] = None
+    return deleted

@@ -6,6 +6,7 @@ import sys
 from typing import TYPE_CHECKING
 
 import pyjj
+from pyjj import workspaces
 
 from ..common import (
     command,
@@ -34,30 +35,21 @@ def workspace_forget(args: argparse.Namespace) -> int:
         # The recorded path intentionally outlives the forget (undoing
         # it restores the workspace, which needs the directory), so
         # the entry is kept -- unlike `remove`, which drops it.
-        ws.forget_workspaces(settings, known, forget_store=False)
-        for name in known:
-            _unlink_worktree(settings, ws, name)
+        report_unlinked(workspaces.forget(ws, settings, known))
         return 0
 
 
-def _unlink_worktree(settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace, name: str) -> None:
-    """Drop the Git worktree backing a forgotten workspace, if any.
+def report_unlinked(unlinked: list[workspaces.Unlinked]) -> None:
+    """jj's words for each Git worktree a forget dropped or kept."""
+    for u in unlinked:
+        if u.error is not None:
+            print(f"Warning: Failed to remove Git worktree for \"{u.path}\".",
+                  file=sys.stderr)
+            print(f"Error: {u.error}", file=sys.stderr)
+        elif u.removed:
+            print(f"Removed Git worktree for \"{u.path}\".")
 
-    A leftover gitlink or stale metadata is not worth failing over,
-    so errors become warnings -- jj's `unlink_git_worktree` contract.
-    """
-    try:
-        recorded = ws.workspace_path(name)
-    except pyjj.JjError:
-        return
-    if recorded is None:
-        return
-    try:
-        removed = ws.unlink_git_worktree(settings, recorded)
-    except pyjj.JjError as e:
-        print(f"Warning: Failed to remove Git worktree for \"{recorded}\".",
-              file=sys.stderr)
-        print(f"Error: {getattr(e, 'message', str(e))}", file=sys.stderr)
-        return
-    if removed:
-        print(f"Removed Git worktree for \"{recorded}\".")
+
+def _unlink_worktree(settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace, name: str) -> None:
+    unlinked = workspaces.unlink_worktree(ws, settings, name)
+    report_unlinked([] if unlinked is None else [unlinked])
