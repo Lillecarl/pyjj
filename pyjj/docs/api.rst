@@ -217,6 +217,24 @@ also works on its own: read the tools, match a file, run the chain.
 
 .. autofunction:: pyjj.fix.run
 
+.. autoclass:: Ran
+   :members:
+
+.. autoclass:: RunResult
+   :members:
+
+.. autoexception:: RunFailed
+
+`Transaction.run_each` is ``jj run``. It is not called ``run`` because
+`AsyncTransaction.run` already names the way down to the synchronous
+transaction. Its loop is `pyjj.run.execute`, which yields each
+revision's outcome as it finishes:
+
+.. autofunction:: pyjj.run.execute
+
+.. autoclass:: pyjj.run.Outcome
+   :members:
+
 `Transaction.parallelize` moves commits by `pyjj.parallelize.plan`, which
 reads ids only and can be called on its own:
 

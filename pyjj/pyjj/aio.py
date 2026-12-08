@@ -50,8 +50,10 @@ from .objects import (
     Fixed,
     GraphRow,
     Operation,
+    Ran,
     RemoteBookmark,
     RemoteTag,
+    RunResult,
     Tag,
     Version,
     Whitespace,
@@ -80,6 +82,7 @@ if TYPE_CHECKING:
     from . import workspaces as _workspaces
     from .create import ObjectHash
     from .repo import WorkspaceNames
+    from .run import Sparse
     from .objects import (
         AbandonedOperations,
         OperationDiff,
@@ -818,6 +821,23 @@ class AsyncTransaction:
             include_unchanged_files=include_unchanged_files, all_lines=all_lines))
         return Fixed(checked=done.checked, fixed=tuple(self._wrap_all(done.fixed)),
                      runs=done.runs)
+
+    async def run_each(self, command: Sequence[str] | Callable[[Path, Commit], bool | None],
+                       revisions: AsyncRevsetLike | None = None, *, ignore_errors: bool = False,
+                       keep_changes: bool = False, ignore_changes: bool = False,
+                       restore_descendants: bool = False, subdirectory: str = "",
+                       sparse: Sparse = "copy", clean: bool = False,
+                       jobs: int | None = None) -> Ran[AsyncCommit]:
+        """A function `command` runs on the block's thread and gets the
+        synchronous `Commit`."""
+        done = await self._run(lambda: self._sync.run_each(
+            command, _maybe(revisions), ignore_errors=ignore_errors,
+            keep_changes=keep_changes, ignore_changes=ignore_changes,
+            restore_descendants=restore_descendants, subdirectory=subdirectory,
+            sparse=sparse, clean=clean, jobs=jobs))
+        return Ran(tuple(RunResult(self._wrap(r.commit), r.returncode, r.stdout, r.stderr,
+                                   r.changed) for r in done.results),
+                   done.rewritten, done.rebased)
 
     async def parallelize(self, revisions: AsyncRevsetLike = "@") -> list[AsyncCommit]:
         return self._wrap_all(await self._run(

@@ -501,6 +501,40 @@ class Fixed(Generic[_C]):
     runs: tuple[ToolRun, ...] = ()
 
 
+@dataclass(frozen=True, slots=True)
+class RunResult(Generic[_C]):
+    """One revision's run in `Transaction.run`.
+
+    `commit` is the revision as it is now. `returncode` is `None` when
+    the subdirectory does not exist there, so nothing ran. `changed`
+    says whether the run's tree was kept.
+    """
+
+    commit: _C
+    returncode: int | None
+    stdout: bytes
+    stderr: bytes
+    changed: bool
+
+    @property
+    def skipped(self) -> bool:
+        return self.returncode is None
+
+    @property
+    def failed(self) -> bool:
+        return self.returncode is not None and self.returncode != 0
+
+
+@dataclass(frozen=True, slots=True)
+class Ran(Generic[_C]):
+    """What `Transaction.run` did: each revision's result, in the order
+    they ran, and how many commits the kept trees rewrote and rebased."""
+
+    results: tuple[RunResult[_C], ...]
+    rewritten: int = 0
+    rebased: int = 0
+
+
 class _View(Protocol):
     """What a commit asks when a question needs more than the commit:
     a `Repo`, or a `Transaction` while one is open."""

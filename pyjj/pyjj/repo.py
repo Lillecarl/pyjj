@@ -36,6 +36,7 @@ from . import hunk as _hunk
 from . import oplog as _oplog
 from . import parallelize as _parallelize
 from . import push as _push
+from . import run as _run
 from . import session as _session
 from . import signing as _signing
 from . import workspace_clean as _clean
@@ -61,11 +62,13 @@ from .objects import (
     OperationDiff,
     Imported,
     Pushed,
+    Ran,
     RefMove,
     RefState,
     Remote,
     RemoteBookmark,
     RemoteTag,
+    RunResult,
     Signature,
     Tag,
     WorkspaceRef,
@@ -1624,6 +1627,68 @@ class Transaction:
                      fixed=tuple(self._done([self._raw_repo.get_commit(i)
                                              for i in summary.rewrites.values()])),
                      runs=tuple(runs))
+
+    def run_each(self, command: Sequence[str] | Callable[[Path, Commit], bool | None],
+                 revisions: RevsetLike | None = None, *, ignore_errors: bool = False,
+                 keep_changes: bool = False, ignore_changes: bool = False,
+                 restore_descendants: bool = False, subdirectory: str = "",
+                 sparse: _run.Sparse = "copy", clean: bool = False,
+                 jobs: int | None = None) -> Ran:
+        """`jj run`: run `command` in a scratch checkout of each
+        revision, by default `revsets.run` (every mutable ancestor of
+        ``@``), and keep the tree each run leaves.
+
+        `command` is an argv, run in `subdirectory` of the checkout with
+        its output captured, or a function called with that directory
+        and the revision; it fails by returning `False`. A failed run
+        raises `RunFailed` and the block writes nothing, unless
+        `ignore_errors` (keep going, drop that run's changes) or
+        `keep_changes` (keep going, keep them). `ignore_changes` keeps
+        no tree at all. `restore_descendants` keeps each descendant's
+        content instead of rebasing it onto the new trees.
+
+        Checkouts live under ``.jj/run`` and persist between runs;
+        `clean` wipes them first, and `jobs` sizes the pool.
+        """
+        if ignore_changes and restore_descendants:
+            raise _session.PyjjError("ignore_changes cannot go with restore_descendants")
+        targets = self._resolve_all(
+            revisions if revisions is not None
+            else self._repo.config("revsets.run") or "reachable(@, mutable())")
+        if not ignore_changes:
+            self._atomic._guard([c.raw for c in targets])
+        action: Sequence[str] | Callable[[Path, _bindings.Commit], bool | None]
+        if callable(command):
+            function = command
+
+            def call(path: Path, raw: _bindings.Commit) -> bool | None:
+                return function(path, self._commit(raw))
+
+            action, spec = call, getattr(command, "__name__", "function")
+        else:
+            action = list(command)
+            spec = " ".join(action)
+        outcomes = _run.execute(
+            self._repo.workspace, [c.raw for c in targets], action,
+            jobs=_run.jobs(self.settings, jobs), clean=clean,
+            sparse=_run.sparsity(self._repo.workspace, sparse), subdir=subdirectory,
+            keep_changes=keep_changes)
+        done: list[_run.Outcome] = []
+        trees: dict[str, _bindings.TreeId] = {}
+        for outcome in outcomes:
+            if outcome.failed and not ignore_errors and not keep_changes:
+                outcomes.close()
+                raise _run.RunFailed(spec, outcome)
+            done.append(outcome)
+            if outcome.tree is not None and not ignore_changes:
+                trees[outcome.commit.id.hex()] = outcome.tree
+        rewritten = rebased = 0
+        if trees:
+            rewritten, rebased = self.raw.run_rewrite(
+                [c.raw.id for c in targets], trees, restore_descendants=restore_descendants)
+        return Ran(tuple(RunResult(self._follow(self._commit(o.commit)), o.returncode,
+                                   o.stdout, o.stderr, o.commit.id.hex() in trees)
+                         for o in done), rewritten, rebased)
 
     def parallelize(self, revisions: RevsetLike = "@") -> list[Commit]:
         """`jj parallelize REVISIONS`: make a chain siblings.

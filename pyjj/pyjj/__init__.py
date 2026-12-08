@@ -41,6 +41,7 @@ from . import oplog as oplog
 from . import parallelize as parallelize
 from . import push as push
 from . import raw as raw
+from . import run as run
 from . import session as session
 from . import signing as signing
 from . import workspace_clean as workspace_clean
@@ -57,6 +58,7 @@ from .aio import init_async as init_async
 from .aio import open_async as open_async
 from .converge import ConvergeRefused as ConvergeRefused
 from .create import CreateRefused as CreateRefused
+from .run import RunFailed as RunFailed
 from .extensions import HookPoint as HookPoint
 from .extensions import HookRefusal as HookRefusal
 from .extensions import Identity as Identity
@@ -85,6 +87,8 @@ from .objects import CommitId as CommitId
 from .objects import Conflict as Conflict
 from .objects import Edge as Edge
 from .objects import Fixed as Fixed
+from .objects import Ran as Ran
+from .objects import RunResult as RunResult
 from .objects import EdgeKind as EdgeKind
 from .objects import FileChange as FileChange
 from .objects import FileKind as FileKind
@@ -145,16 +149,16 @@ __all__ = [
     "GitImportError", "GitObjectFormatMismatchError", "GitPushError", "GraphRow", "HookPoint",
     "HookRefusal", "Hunk", "HunkKind", "Identity", "IdentityContext", "Imported", "JjError",
     "MutableBookmarks", "MutableTags", "NonFastForwardError", "Operation", "OperationDiff",
-    "PendingRepo", "PushContext", "PushRefused", "PushUpdate", "Pushed", "PyjjError", "RefMove",
-    "RefState", "Remote", "RemoteBookmark", "RemoteBookmarks", "RemoteTag", "RemoteTags",
-    "RemoveRefused", "Repo", "RepoIndexError", "RepoInitError", "RepoLoadError", "RestoreWhat",
-    "RevisionError", "Revset", "RevsetEvalError", "RevsetParseError", "Signature",
-    "SignatureStatus", "Tag", "Tags", "Transaction", "TransactionError", "Tree", "Verification",
-    "Version", "Whitespace", "Workflow", "WorkingCopyError", "WorkspaceAddedContext",
-    "WorkspaceInitError", "WorkspaceLoadError", "WorkspaceRef", "WriteContext", "after_write",
-    "aio", "before_write", "bookmark", "clone", "clone_async", "config_files", "converge",
-    "create", "extensions", "fast_forward", "fix", "hunk", "identity", "init", "init_async",
-    "open", "open_async", "oplog", "parallelize", "post_push", "pre_push", "push", "quote",
-    "raw", "session", "signing", "symbol", "view_diff", "workspace_added", "workspace_clean",
-    "workspaces", "wscopy",
+    "PendingRepo", "PushContext", "PushRefused", "PushUpdate", "Pushed", "PyjjError", "Ran",
+    "RefMove", "RefState", "Remote", "RemoteBookmark", "RemoteBookmarks", "RemoteTag",
+    "RemoteTags", "RemoveRefused", "Repo", "RepoIndexError", "RepoInitError", "RepoLoadError",
+    "RestoreWhat", "RevisionError", "Revset", "RevsetEvalError", "RevsetParseError",
+    "RunFailed", "RunResult", "Signature", "SignatureStatus", "Tag", "Tags", "Transaction",
+    "TransactionError", "Tree", "Verification", "Version", "Whitespace", "Workflow",
+    "WorkingCopyError", "WorkspaceAddedContext", "WorkspaceInitError", "WorkspaceLoadError",
+    "WorkspaceRef", "WriteContext", "after_write", "aio", "before_write", "bookmark", "clone",
+    "clone_async", "config_files", "converge", "create", "extensions", "fast_forward", "fix",
+    "hunk", "identity", "init", "init_async", "open", "open_async", "oplog", "parallelize",
+    "post_push", "pre_push", "push", "quote", "raw", "run", "session", "signing", "symbol",
+    "view_diff", "workspace_added", "workspace_clean", "workspaces", "wscopy",
 ]

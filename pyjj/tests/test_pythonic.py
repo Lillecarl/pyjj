@@ -230,6 +230,37 @@ patterns = ["glob:**/lexer.py"]
     assert fixed.checked == 3
 
 
+def test_run_each_a_function_in_each_revision(repo) -> None:
+    def stamp(path: Path, commit: pyjj.Commit) -> None:
+        # One file per change: the same path in parent and child would
+        # conflict when the child's kept tree merges with the rebase.
+        (path / f"{commit.change_id}.stamp").write_text(commit.subject)
+
+    with repo.transaction("t") as tx:
+        ran = tx.run_each(stamp, "main..@-")
+    assert ran.rewritten == 3
+    assert all(r.changed and not r.failed for r in ran.results)
+    lexer = repo["subject('add lexer')"]
+    assert lexer.tree[f"{lexer.change_id}.stamp"] == b"add lexer"
+
+
+def test_run_each_a_failing_command_writes_nothing(repo) -> None:
+    before = repo.operation
+    with pytest.raises(pyjj.RunFailed, match="exit status: 3") as failed, \
+            repo.transaction("t") as tx:
+        tx.run_each(["sh", "-c", "echo hi; touch new; exit 3"], "@-")
+    assert failed.value.stdout == b"hi\n"
+    assert repo.operation == before
+
+
+def test_run_each_keep_changes_keeps_a_failed_run(repo) -> None:
+    with repo.transaction("t") as tx:
+        ran = tx.run_each(["sh", "-c", "touch new; exit 3"], "@-", keep_changes=True)
+    (result,) = ran.results
+    assert result.failed and result.changed
+    assert "new" in repo["@-"].tree
+
+
 def test_fix_without_tools_is_a_config_error(repo) -> None:
     with pytest.raises(pyjj.fix.ConfigError, match="No `fix.tools`"), \
             repo.transaction("t") as tx:
