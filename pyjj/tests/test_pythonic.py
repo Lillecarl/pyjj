@@ -228,6 +228,19 @@ def test_parallelize_a_single_commit_changes_nothing(repo) -> None:
     assert repo["@-"] == before
 
 
+def test_set_executable_flips_every_file_under_a_path_in_one_rewrite(repo) -> None:
+    with repo.transaction("t") as tx, pytest.warns(UserWarning, match="nope"):
+        tx.set_executable(["src", "nope"], revision="@-")
+    tree = repo["@-"].tree
+    assert tree.is_executable("src/main.py")
+    assert tree.is_executable("src/parser.py")
+    assert not tree.is_executable("README.md")
+    assert not repo.revs("divergent()")
+    with repo.transaction("t") as tx:
+        tx.set_executable(["src/main.py"], False, revision="@-")
+    assert not repo["@-"].tree.is_executable("src/main.py")
+
+
 def test_rebase_before_inserts(repo) -> None:
     with repo.transaction("t") as tx:
         tx.rebase(revisions="subject('wire them up')", before="subject('add parser')")

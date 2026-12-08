@@ -801,6 +801,11 @@ class AsyncTransaction:
         return self._wrap_all(await self._run(
             lambda: self._sync.parallelize(_resolved(revisions))))
 
+    async def set_executable(self, paths: Sequence[str], executable: bool = True, *,
+                             revision: AsyncRevsetLike = "@") -> AsyncCommit:
+        return self._wrap(await self._run(lambda: self._sync.set_executable(
+            paths, executable, revision=_resolved(revision))))
+
 
 def _maybe(value: AsyncRevsetLike | None) -> RevsetLike | None:
     return None if value is None else _resolved(value)

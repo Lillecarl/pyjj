@@ -1562,6 +1562,28 @@ class Transaction:
         self.raw.rebase_descendants()
         return [self._follow(c) for c in targets]
 
+    def set_executable(self, paths: Sequence[str], executable: bool = True, *,
+                       revision: RevsetLike = "@") -> Commit:
+        """`jj file chmod x PATHS -r REVISION`, or `n` with
+        ``executable=False``: set the executable bit on every file under
+        `paths`, in one rewrite. A path that matches no file warns, as
+        jj does. Returns the rewritten commit."""
+        target = self._resolve(revision)
+        files = target.raw.list_files(list(paths))
+        unmatched = [p for p in paths
+                     if not any(f == p or f.startswith(f"{p.rstrip('/')}/") for f in files)]
+        if unmatched:
+            warnings.warn(f"no matching entries for paths: {', '.join(unmatched)}",
+                          stacklevel=2)
+        if not files:
+            return target
+        self._atomic._guard([target.raw])
+        current = target.raw
+        for path in files:
+            current = self.raw.set_executable(current, path, executable).write(self._raw_repo)
+        self._atomic._finish(current)
+        return self._done(current)[0]
+
 
 def _targets(view: Repo | PendingRepo | Transaction,
              ids: Sequence[_bindings.CommitId]) -> tuple[Commit, ...]:
