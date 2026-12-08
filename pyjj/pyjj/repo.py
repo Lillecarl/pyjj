@@ -45,6 +45,7 @@ from .objects import (
     Operation,
     Pushed,
     RemoteBookmark,
+    RemoteTag,
     Tag,
 )
 from .revset import Revset, _text
@@ -267,6 +268,11 @@ class Repo:
     def remote_bookmarks(self) -> RemoteBookmarks:
         """Remote-tracking bookmarks, keyed ``(name, remote)``."""
         return RemoteBookmarks(self)
+
+    @property
+    def remote_tags(self) -> RemoteTags:
+        """Remote tags, keyed ``(name, remote)``."""
+        return RemoteTags(self)
 
     @property
     def operation(self) -> Operation:
@@ -711,6 +717,15 @@ class Transaction:
     def untrack(self, name: str, remote: str) -> None:
         """`jj bookmark untrack NAME --remote REMOTE`."""
         self.raw.git_untrack_remote_bookmark(remote, name)
+
+    def track_tag(self, name: str, remote: str) -> None:
+        """`jj tag track NAME --remote REMOTE`: the local tag follows
+        ``name@remote`` from the next fetch on."""
+        self.raw.git_track_remote_tag(remote, name)
+
+    def untrack_tag(self, name: str, remote: str) -> None:
+        """`jj tag untrack NAME --remote REMOTE`."""
+        self.raw.git_untrack_remote_tag(remote, name)
 
     # ---- argument handling ------------------------------------------------
 
@@ -1167,25 +1182,21 @@ class MutableTags(Tags, MutableMapping[str, Tag]):
         self._tx.raw.delete_tag(name)
 
 
-class RemoteBookmarks(Mapping[tuple[str, str], RemoteBookmark]):
-    """Remote-tracking bookmarks, keyed ``(name, remote)``:
-    ``repo.remote_bookmarks["main", "origin"]`` is jj's ``main@origin``.
+_RawRemote = TypeVar("_RawRemote", _bindings.RemoteBookmark, _bindings.RemoteTag)
 
-    A colocated repository has a ``git`` remote that mirrors every
-    exported local bookmark; `on` narrows to one remote.
-    """
 
-    def __init__(self, repo: Repo) -> None:
-        self._repo = repo
+class _RemoteRefs(Mapping[tuple[str, str], _R], Generic[_R, _RawRemote]):
+    """Remote refs of one kind, keyed ``(name, remote)``."""
 
-    def _wrap(self, raw: _bindings.RemoteBookmark) -> RemoteBookmark:
-        return RemoteBookmark(raw.name, _targets(self._repo, raw.target_ids),
-                              raw.has_conflict, raw.remote, raw.tracked, raw)
+    def __init__(self, every: Callable[[], list[_RawRemote]],
+                 wrap: Callable[[_RawRemote], _R]) -> None:
+        self._every = every
+        self._wrap = wrap
 
-    def _all(self) -> list[_bindings.RemoteBookmark]:
-        return [raw for raw in self._repo.raw.remote_bookmarks() if raw.target_ids]
+    def _all(self) -> list[_RawRemote]:
+        return [raw for raw in self._every() if raw.target_ids]
 
-    def __getitem__(self, key: tuple[str, str]) -> RemoteBookmark:
+    def __getitem__(self, key: tuple[str, str]) -> _R:
         for raw in self._all():
             if (raw.name, raw.remote) == key:
                 return self._wrap(raw)
@@ -1197,12 +1208,41 @@ class RemoteBookmarks(Mapping[tuple[str, str], RemoteBookmark]):
     def __len__(self) -> int:
         return len(self._all())
 
-    def on(self, remote: str) -> dict[str, RemoteBookmark]:
-        """One remote's bookmarks, by name."""
+    def on(self, remote: str) -> dict[str, _R]:
+        """One remote's refs, by name."""
         return {raw.name: self._wrap(raw) for raw in self._all() if raw.remote == remote}
 
     def __repr__(self) -> str:
-        return f"RemoteBookmarks({[f'{n}@{r}' for n, r in self]!r})"
+        return f"{type(self).__name__}({[f'{n}@{r}' for n, r in self]!r})"
+
+
+class RemoteBookmarks(_RemoteRefs[RemoteBookmark, _bindings.RemoteBookmark]):
+    """Remote-tracking bookmarks, keyed ``(name, remote)``:
+    ``repo.remote_bookmarks["main", "origin"]`` is jj's ``main@origin``.
+
+    A colocated repository has a ``git`` remote that mirrors every
+    exported local bookmark; `on` narrows to one remote.
+    """
+
+    def __init__(self, repo: Repo) -> None:
+        super().__init__(
+            lambda: repo.raw.remote_bookmarks(),
+            lambda raw: RemoteBookmark(raw.name, _targets(repo, raw.target_ids),
+                                       raw.has_conflict, raw.remote, raw.tracked, raw))
+
+
+class RemoteTags(_RemoteRefs[RemoteTag, _bindings.RemoteTag]):
+    """Remote tags, keyed ``(name, remote)``: jj's ``v1@origin``.
+
+    A colocated repository has a ``git`` remote that mirrors every
+    exported local tag, as for bookmarks.
+    """
+
+    def __init__(self, repo: Repo) -> None:
+        super().__init__(
+            lambda: repo.raw.remote_tags(),
+            lambda raw: RemoteTag(raw.name, _targets(repo, raw.target_ids),
+                                  raw.has_conflict, raw.remote, raw.tracked, raw))
 
 
 class _NothingSent(Exception):

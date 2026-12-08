@@ -326,7 +326,7 @@ Not covered yet
 
 Beyond that, these are not covered yet, and each needs ``.raw`` today:
 
-- remote tags, remote management (add, remove, rename, set-url), and
+- remote management (add, remove, rename, set-url), and
   git import and export;
 - workspaces: listing, add, forget, rename, update-stale, sparse
   patterns, and creating a repository (init, clone);

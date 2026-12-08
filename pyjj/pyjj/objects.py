@@ -783,6 +783,21 @@ class RemoteBookmark(_Ref[_C]):
 
 
 @dataclass(frozen=True, slots=True)
+class RemoteTag(_Ref[_C]):
+    """A tag as a remote last had it: jj's ``name@remote``.
+
+    `tracked` is whether the local tag of the same name follows it.
+    """
+
+    remote: str
+    tracked: bool
+    raw: _bindings.RemoteTag = field(compare=False, repr=False)
+
+    def __str__(self) -> str:
+        return self.raw.symbol
+
+
+@dataclass(frozen=True, slots=True)
 class Operation:
     """One entry of the operation log."""
 

@@ -18,7 +18,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import TYPE_CHECKING, Protocol
 
-from .objects import Bookmark, Commit, RemoteBookmark, Tag, _Ref
+from .objects import Bookmark, Commit, RemoteBookmark, RemoteTag, Tag, _Ref
 from .session import RevisionError
 
 if TYPE_CHECKING:
@@ -197,7 +197,7 @@ class Revset:
 
 
 if TYPE_CHECKING:
-    _One = str | Revset | Commit | Bookmark | Tag | RemoteBookmark
+    _One = str | Revset | Commit | Bookmark | Tag | RemoteBookmark | RemoteTag
     RevsetLike = _One | Iterable[_One]
 
 
@@ -222,7 +222,7 @@ def _text(value: RevsetLike) -> str:
 
 
 _ACCEPTED = ("a revision is a revset string, a Revset, a Commit, a Bookmark, "
-             "a Tag, a RemoteBookmark or an iterable of those")
+             "a Tag, a RemoteBookmark, a RemoteTag or an iterable of those")
 
 
 def _one_text(value: object) -> str:
@@ -234,6 +234,8 @@ def _one_text(value: object) -> str:
         return f"({value.expression})"
     if isinstance(value, RemoteBookmark):
         return f"remote_bookmarks(exact:{quote(value.name)}, exact:{quote(value.remote)})"
+    if isinstance(value, RemoteTag):
+        return f"remote_tags(exact:{quote(value.name)}, exact:{quote(value.remote)})"
     if isinstance(value, Bookmark):
         return f"bookmarks(exact:{quote(value.name)})"
     if isinstance(value, Tag):

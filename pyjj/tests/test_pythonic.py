@@ -610,6 +610,23 @@ def test_remote_bookmarks_are_keyed_name_and_remote(repo) -> None:
     assert ("main", "origin") not in repo.remote_bookmarks
 
 
+def test_remote_tags_are_keyed_tracked_and_revisions(repo, tmp_path) -> None:
+    with repo.transaction("tag") as tx:
+        tx.tags["v1"] = "main"
+    mirrored = repo.remote_tags["v1", "git"]
+    assert str(mirrored) == "v1@git"
+    assert repo.revs(mirrored).one() == repo["main"]
+    add_origin(repo, tmp_path)
+    repo.fetch("origin", tags=["v1"])
+    assert repo.remote_tags.on("origin")["v1"].target == repo["main"]
+    with repo.transaction("untrack") as tx:
+        tx.untrack_tag("v1", "origin")
+    assert not repo.remote_tags["v1", "origin"].tracked
+    with repo.transaction("track") as tx:
+        tx.track_tag("v1", "origin")
+    assert repo.remote_tags["v1", "origin"].tracked
+
+
 def add_origin(repo: pyjj.Repo, tmp_path: Path) -> None:
     """A bare clone of `repo`, added as its `origin`."""
     bare = tmp_path / "origin.git"

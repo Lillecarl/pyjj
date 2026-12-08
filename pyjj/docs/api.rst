@@ -108,6 +108,10 @@ Values
    :members:
    :inherited-members:
 
+.. autoclass:: RemoteTag
+   :members:
+   :inherited-members:
+
 .. autoclass:: Operation
    :members:
 
@@ -122,6 +126,9 @@ Changing
 .. autoclass:: Tags
 
 .. autoclass:: RemoteBookmarks
+   :members: on
+
+.. autoclass:: RemoteTags
    :members: on
 
 .. autoclass:: Fetched

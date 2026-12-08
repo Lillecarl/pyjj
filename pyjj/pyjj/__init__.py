@@ -78,6 +78,7 @@ from .objects import GraphRow as GraphRow
 from .objects import Hunk as Hunk
 from .objects import Tag as Tag
 from .objects import RemoteBookmark as RemoteBookmark
+from .objects import RemoteTag as RemoteTag
 from .objects import Fetched as Fetched
 from .objects import HunkKind as HunkKind
 from .objects import Operation as Operation
@@ -94,6 +95,7 @@ from .repo import PendingRepo as PendingRepo
 from .repo import Repo as Repo
 from .repo import Tags as Tags
 from .repo import RemoteBookmarks as RemoteBookmarks
+from .repo import RemoteTags as RemoteTags
 from .repo import MutableTags as MutableTags
 from .repo import Transaction as Transaction
 from .repo import open as open
@@ -116,6 +118,7 @@ __all__ = [
     "Hunk", "HunkKind", "Identity", "IdentityContext", "JjError", "MutableBookmarks",
     "MutableTags", "NonFastForwardError", "Operation", "PendingRepo", "PushContext",
     "PushRefused", "PushUpdate", "Pushed", "PyjjError", "RemoteBookmark", "RemoteBookmarks",
+    "RemoteTag", "RemoteTags",
     "Repo", "RepoIndexError", "RepoInitError", "RepoLoadError", "RevisionError", "Revset",
     "RevsetEvalError", "RevsetParseError", "Signature", "SignatureStatus", "Tag", "Tags",
     "Transaction", "TransactionError", "Tree", "Verification", "Version", "Whitespace",

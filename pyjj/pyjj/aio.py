@@ -49,6 +49,7 @@ from .objects import (
     GraphRow,
     Operation,
     RemoteBookmark,
+    RemoteTag,
     Tag,
     Version,
     Whitespace,
@@ -161,7 +162,7 @@ def _plain(value: AsyncRevsetLike) -> RevsetLike:
         return value._sync
     if isinstance(value, AsyncRevset):
         return Revset(str(value))
-    if isinstance(value, str | Revset | Commit | Bookmark | Tag | RemoteBookmark):
+    if isinstance(value, str | Revset | Commit | Bookmark | Tag | RemoteBookmark | RemoteTag):
         return value
     return [_plain(item) for item in value]  # type: ignore[misc]
 
@@ -173,7 +174,7 @@ def _resolved(value: AsyncRevsetLike) -> RevsetLike:
         return value._sync
     if isinstance(value, AsyncRevset):
         return Revset(value._render())
-    if isinstance(value, str | Revset | Commit | Bookmark | Tag | RemoteBookmark):
+    if isinstance(value, str | Revset | Commit | Bookmark | Tag | RemoteBookmark | RemoteTag):
         return value
     return [_resolved(item) for item in value]  # type: ignore[misc]
 
@@ -192,6 +193,12 @@ def _lift_remote(ref: RemoteBookmark, view: _View) -> RemoteBookmark[AsyncCommit
     return RemoteBookmark(name=ref.name, targets=tuple(map(view._wrap, ref.targets)),
                           is_conflicted=ref.is_conflicted, remote=ref.remote,
                           tracked=ref.tracked, raw=ref.raw)
+
+
+def _lift_remote_tag(ref: RemoteTag, view: _View) -> RemoteTag[AsyncCommit]:
+    return RemoteTag(name=ref.name, targets=tuple(map(view._wrap, ref.targets)),
+                     is_conflicted=ref.is_conflicted, remote=ref.remote,
+                     tracked=ref.tracked, raw=ref.raw)
 
 
 # ---- the repository -------------------------------------------------------
@@ -340,6 +347,11 @@ class AsyncRepo:
     def remote_bookmarks(self) -> _Pending[dict[tuple[str, str], RemoteBookmark[AsyncCommit]]]:
         return _Pending(lambda: self._run(lambda: {
             key: _lift_remote(ref, self) for key, ref in self._sync.remote_bookmarks.items()}))
+
+    @property
+    def remote_tags(self) -> _Pending[dict[tuple[str, str], RemoteTag[AsyncCommit]]]:
+        return _Pending(lambda: self._run(lambda: {
+            key: _lift_remote_tag(ref, self) for key, ref in self._sync.remote_tags.items()}))
 
     def operations(self) -> _Items[Operation]:
         """``async for op in repo.operations()``: newest first."""
@@ -546,6 +558,12 @@ class AsyncTransaction:
     async def untrack(self, name: str, remote: str) -> None:
         await self._run(functools.partial(self._sync.untrack, name, remote))
 
+    async def track_tag(self, name: str, remote: str) -> None:
+        await self._run(functools.partial(self._sync.track_tag, name, remote))
+
+    async def untrack_tag(self, name: str, remote: str) -> None:
+        await self._run(functools.partial(self._sync.untrack_tag, name, remote))
+
     # ---- verbs --------------------------------------------------------------
 
     async def describe(self, revision: AsyncRevsetLike, message: str) -> AsyncCommit:
@@ -641,7 +659,7 @@ def _maybe(value: AsyncRevsetLike | None) -> RevsetLike | None:
 
 # ---- revsets --------------------------------------------------------------
 
-_ONE = (str, Revset, Commit, Bookmark, Tag, RemoteBookmark)
+_ONE = (str, Revset, Commit, Bookmark, Tag, RemoteBookmark, RemoteTag)
 
 
 class _Leaf:
@@ -1014,6 +1032,7 @@ _inherit_docs(AsyncTree, _Tree)
 
 if TYPE_CHECKING:
     _AsyncOne = (str | Revset | Commit | Bookmark[Any] | Tag[Any] | RemoteBookmark[Any]
+                 | RemoteTag[Any]
                  | AsyncRevset | AsyncCommit)
     #: A revision argument: what `pyjj` takes, and the async values.
     AsyncRevsetLike = _AsyncOne | Iterable[_AsyncOne]
