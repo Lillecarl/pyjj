@@ -39,6 +39,7 @@ from . import oplog as oplog
 from . import push as push
 from . import raw as raw
 from . import session as session
+from . import workspace_clean as workspace_clean
 from . import workspaces as workspaces
 from . import wscopy as wscopy
 from . import view_diff as view_diff
@@ -148,5 +149,5 @@ __all__ = [
     "aio", "before_write", "bookmark", "clone", "clone_async", "config_files", "create",
     "extensions", "fast_forward", "hunk", "identity", "init", "init_async", "open",
     "open_async", "oplog", "post_push", "pre_push", "push", "quote", "raw", "session", "symbol",
-    "view_diff", "workspace_added", "workspaces", "wscopy",
+    "view_diff", "workspace_added", "workspace_clean", "workspaces", "wscopy",
 ]
