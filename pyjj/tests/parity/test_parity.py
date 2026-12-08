@@ -930,6 +930,66 @@ def test_fix_all_lines_formats_beyond_the_changed_lines(
     assert pair.read_wc_file("py", "a.txt") == b"AAA\nBBB\nCCC\n"
 
 
+def _fix_config(pair: RepoPair, toml: str) -> None:
+    with open(pair.home / ".config" / "jj" / "config.toml", "a") as f:
+        f.write("\n" + toml)
+
+
+def _fix_one_change(pair: RepoPair, files: dict[str, bytes]) -> None:
+    pair.init()
+    pair.op(files={"a.txt": b"hello\n"}, jj=["describe", "-m", "base"])
+    pair.op(jj=["new"])
+    pair.op(files=files, jj=["status"])
+
+
+def test_fix_without_tools_fails_and_writes_nothing(pair: RepoPair) -> None:
+    _fix_one_change(pair, {"a.txt": b"hello world\n"})
+    assert pair.op(jj=["fix"], may_fail=True) != 0
+    pair.assert_parity()
+
+
+def test_fix_skips_a_failing_tool_and_runs_the_next(pair: RepoPair) -> None:
+    _fix_config(pair, '[fix.tools.a]\ncommand = ["false"]\npatterns = ["a.txt"]\n'
+                      '[fix.tools.b]\ncommand = ["tr", "a-z", "A-Z"]\npatterns = ["a.txt"]\n')
+    _fix_one_change(pair, {"a.txt": b"hello world\n"})
+    pair.op(jj=["fix"])
+    pair.assert_parity()
+    assert pair.read_wc_file("py", "a.txt") == b"HELLO WORLD\n"
+
+
+def test_fix_patterns_are_filesets(pair: RepoPair) -> None:
+    """A bare directory is a prefix, as on the command line."""
+    _fix_config(pair, '[fix.tools.up]\ncommand = ["tr", "a-z", "A-Z"]\npatterns = ["sub"]\n')
+    _fix_one_change(pair, {"a.txt": b"hello world\n", "sub/b.txt": b"bee\n"})
+    pair.op(jj=["fix"])
+    pair.assert_parity()
+    assert pair.read_wc_file("py", "sub/b.txt") == b"BEE\n"
+
+
+def test_fix_takes_a_command_string_and_leaves_empty_files_alone(pair: RepoPair) -> None:
+    _fix_config(pair, '[fix.tools.x]\ncommand = "sed s/^/x/"\npatterns = ["glob:*.txt"]\n')
+    _fix_one_change(pair, {"a.txt": b"hello world\n", "e.txt": b""})
+    pair.op(jj=["fix"])
+    pair.assert_parity()
+    assert pair.read_wc_file("py", "e.txt") == b""
+
+
+@pytest.mark.covers("fix")
+def test_fix_line_range_args_is_a_list(pair: RepoPair) -> None:
+    _fix_config(pair, "[fix.tools.ranges]\n"
+                      f"command = [{json.dumps(sys.executable)}, \"-c\", "
+                      f"{json.dumps(_RANGE_TOOL_SCRIPT)}]\n"
+                      "patterns = [\"glob:'**/*.txt'\"]\n"
+                      "line-range-args = [\"--lines=$first-$last\"]\n")
+    pair.init()
+    pair.op(files={"a.txt": b"aaa\nbbb\nccc\n"}, jj=["describe", "-m", "base"])
+    pair.op(jj=["new", "-m", "child"])
+    pair.op(files={"a.txt": b"aaa\nbbb!\nccc\n"}, jj=["status"])
+    pair.op(jj=["fix", "-s", rev("child")])
+    pair.assert_parity()
+    assert pair.read_wc_file("py", "a.txt") == b"aaa\nBBB!\nccc\n"
+
+
 @pytest.mark.covers("fix")
 def test_fix_default_formats_only_changed_lines(pair: RepoPair) -> None:
     """The same setup without `-a`: the tool only ever sees line 2,

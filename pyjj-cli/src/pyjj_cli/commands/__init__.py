@@ -10,7 +10,6 @@ from .common import (
     _changed_files,
     _checkout_if_moved,
     _finish,
-    _fix_pattern_matches,
     _load,
     _merge_marker_len,
     _resolve_all,
@@ -228,5 +227,4 @@ __all__ = [
     "_selection_is_empty",
     "_merge_marker_len",
     "_run_merge_tool",
-    "_fix_pattern_matches",
 ]

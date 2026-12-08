@@ -34,6 +34,7 @@ from . import config_files as config_files
 from . import create as create
 from . import extensions as extensions
 from . import fast_forward as fast_forward
+from . import fix as fix
 from . import hunk as hunk
 from . import oplog as oplog
 from . import parallelize as parallelize
@@ -149,7 +150,7 @@ __all__ = [
     "Version", "Whitespace", "Workflow", "WorkingCopyError", "WorkspaceAddedContext",
     "WorkspaceInitError", "WorkspaceLoadError", "WorkspaceRef", "WriteContext", "after_write",
     "aio", "before_write", "bookmark", "clone", "clone_async", "config_files", "create",
-    "extensions", "fast_forward", "hunk", "identity", "init", "init_async", "open",
+    "extensions", "fast_forward", "fix", "hunk", "identity", "init", "init_async", "open",
     "open_async", "oplog", "parallelize", "post_push", "pre_push", "push", "quote", "raw",
     "session", "signing", "symbol", "view_diff", "workspace_added", "workspace_clean",
     "workspaces", "wscopy",

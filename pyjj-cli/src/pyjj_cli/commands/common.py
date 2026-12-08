@@ -1804,36 +1804,6 @@ def _run_merge_tool(settings: pyjj.raw.UserSettings, tool: str, sides: Mapping[s
             )
         return Path(variables["$output"]).read_bytes()
 
-def _fix_pattern_matches(pattern: str, path: str) -> bool:
-    """Match a fix.tools pattern (e.g. ``glob:'**/*.py'``) against a repo path."""
-    pat = pattern.strip()
-    # Strip ``glob:`` prefix if present
-    if pat.startswith("glob:"):
-        pat = pat[5:].strip()
-        # Strip surrounding quotes (single or double)
-        if len(pat) >= 2 and ((pat[0] == "'" and pat[-1] == "'") or (pat[0] == '"' and pat[-1] == '"')):
-            pat = pat[1:-1]
-    else:
-        # Also strip quotes for bare patterns like ``"word_list.txt"``
-        if len(pat) >= 2 and ((pat[0] == "'" and pat[-1] == "'") or (pat[0] == '"' and pat[-1] == '"')):
-            pat = pat[1:-1]
-    # Exact match fast-path
-    if pat == path:
-        return True
-    # Handle ``**/`` prefix which PurePosixPath.match doesn't match at top-level
-    # (e.g. ``**/*.txt`` should match ``a.txt`` as well as ``sub/a.txt``).
-    # Real jj's fileset/glob does, so we try both with and without the ``**/``.
-    candidates = [pat]
-    if pat.startswith("**/"):
-        candidates.append(pat[3:])
-    # Also handle ``**/`` in the middle? For now handle the common prefix case.
-    for cand in candidates:
-        try:
-            if PurePosixPath(path).match(cand):
-                return True
-        except Exception:
-            continue
-    return False
 
 
 def _jj_config_get(key: str, cwd: str | None = None) -> str | None:

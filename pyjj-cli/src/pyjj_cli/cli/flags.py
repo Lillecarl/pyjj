@@ -415,7 +415,9 @@ def add_include_unchanged_flag(parser: argparse.ArgumentParser) -> None:
 
 
 def add_source_revset_flag(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("-s", "--source", dest="source", default=None, metavar="REVSETS", help="Fix files in revision(s) and descendants (default: reachable(@, mutable()))")
+    parser.add_argument("-s", "--source", dest="source", action="append", default=None,
+                        metavar="REVSETS",
+                        help="Fix files in revision(s) and descendants (default: revsets.fix)")
 
 
 def add_add_flag(parser: argparse.ArgumentParser) -> None:
