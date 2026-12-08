@@ -598,6 +598,10 @@ class AsyncTransaction:
     async def untrack_tag(self, name: str, remote: str) -> None:
         await self._run(functools.partial(self._sync.untrack_tag, name, remote))
 
+    async def forget_bookmark(self, name: str, *, include_remotes: bool = False) -> None:
+        await self._run(functools.partial(
+            self._sync.forget_bookmark, name, include_remotes=include_remotes))
+
     # ---- verbs --------------------------------------------------------------
 
     async def describe(self, revision: AsyncRevsetLike, message: str) -> AsyncCommit:

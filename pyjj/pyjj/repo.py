@@ -799,6 +799,25 @@ class Transaction:
         """`jj tag untrack NAME --remote REMOTE`."""
         self.raw.git_untrack_remote_tag(remote, name)
 
+    def forget_bookmark(self, name: str, *, include_remotes: bool = False) -> None:
+        """`jj bookmark forget NAME`: delete the local bookmark and stop
+        tracking it, so the next push does not delete it on a remote,
+        as `del tx.bookmarks[name]` would. `include_remotes` also drops
+        the remote bookmarks, until the next fetch brings them back.
+        Raises `KeyError` when there is no such local bookmark."""
+        if name not in self.bookmarks:
+            raise KeyError(name)
+        self.raw.delete_bookmark(name)
+        for ref in self._repo.raw.remote_bookmarks():
+            if ref.name != name:
+                continue
+            if include_remotes:
+                self.raw.remove_remote_bookmark(ref.remote, name)
+            elif ref.tracked and ref.remote != _push.GIT_REMOTE:
+                # jj cannot untrack the git remote, which mirrors every
+                # exported bookmark; leaving it is what jj does.
+                self.raw.git_untrack_remote_bookmark(ref.remote, name)
+
     # ---- argument handling ------------------------------------------------
 
     def _check_open(self) -> None:

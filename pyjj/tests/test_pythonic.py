@@ -692,6 +692,21 @@ def pushable(repo, tmp_path) -> pyjj.Repo:
     return repo
 
 
+def test_forget_bookmark_untracks_or_drops_the_remotes(pushable) -> None:
+    with pushable.transaction("forget", allow_nonff=True) as tx:
+        tx.forget_bookmark("main")
+        with pytest.raises(KeyError):
+            tx.forget_bookmark("nope")
+    assert "main" not in pushable.bookmarks
+    assert not pushable.remote_bookmarks["main", "origin"].tracked
+    with pushable.transaction("track") as tx:
+        tx.bookmarks["main"] = pushable.remote_bookmarks["main", "origin"]
+        tx.track("main", "origin")
+    with pushable.transaction("forget", allow_nonff=True) as tx:
+        tx.forget_bookmark("main", include_remotes=True)
+    assert not pushable.remote_bookmarks.on("origin")
+
+
 def test_push_moves_a_bookmark_as_its_own_operation(pushable, tmp_path) -> None:
     old = pushable.bookmarks["main"].target
     with pushable.transaction("advance main") as tx:
