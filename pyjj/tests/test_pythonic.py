@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import subprocess
 import sys
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -228,6 +229,24 @@ patterns = ["glob:**/lexer.py"]
     assert failed == {("a-broken", "src/lexer.py"), ("a-broken", "src/main.py")}
     # Every commit visited counts, the empty `@` too, as in jj's summary.
     assert fixed.checked == 3
+
+
+def test_backend_names_the_store(repo) -> None:
+    assert repo.backend == "git"
+
+
+def test_gc_sweeps_and_the_repository_still_reads(repo) -> None:
+    """What gc deletes was unreachable, so only the sweep running and
+    the history surviving can be checked."""
+    with repo.transaction("t") as tx:
+        tx.abandon("@-")
+    repo.gc(keep=timedelta(0))
+    assert subjects(repo.revs("main..@")) == ["", "add lexer", "add parser"]
+
+
+def test_gc_is_refused_on_a_past_view(repo) -> None:
+    with pytest.raises(pyjj.PyjjError, match="gc: this view is pinned"):
+        repo.at("@-").gc()
 
 
 def test_run_each_a_function_in_each_revision(repo) -> None:

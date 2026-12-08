@@ -312,6 +312,14 @@ class AsyncRepo:
     def operation(self) -> Operation:
         return self._sync.operation
 
+    @property
+    def backend(self) -> str:
+        return self._sync.backend
+
+    async def gc(self, *, keep: timedelta = timedelta(days=14)) -> None:
+        with self._exclusive("gc"):
+            await _own_thread(functools.partial(self._sync.gc, keep=keep))
+
     # ---- the runner -----------------------------------------------------
 
     async def _run(self, fn: Callable[[], _T]) -> _T:

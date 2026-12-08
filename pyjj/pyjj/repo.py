@@ -878,6 +878,22 @@ class Repo:
             return operation.raw
         return _oplog.resolve(self.raw, operation)
 
+    @property
+    def backend(self) -> str:
+        """`jj util backend name`: the commit store's format, ``"git"``
+        for every repository `pyjj.init` and `pyjj.clone` make."""
+        return self.raw.backend_name
+
+    def gc(self, *, keep: timedelta = timedelta(days=14)) -> None:
+        """`jj util gc`: delete operations and objects nothing reaches,
+        once they are older than `keep`. jj keeps two weeks, because a
+        concurrent process may not have referenced its new objects yet;
+        ``keep=timedelta(0)`` is ``--expire=now``. Refused on a view
+        `at` a past operation, which would sweep what came after it."""
+        self._check_live("gc")
+        self.reload()
+        self.raw.gc(keep.total_seconds())
+
     def converge(self, revisions: RevsetLike | None = None, *,
                  author: Signature | None = None, description: str | None = None,
                  parents: RevsetLike | None = None) -> Commit | None:
