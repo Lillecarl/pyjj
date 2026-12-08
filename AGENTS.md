@@ -634,7 +634,9 @@ imported once per process. Three registries:
     before `--change`/`--named` bookmarks are set. `PushContext.repo` is a
     read-only `pyjj.Repo`; `.updates` holds `PushUpdate(name, old, new)`
     as `CommitId`. `post_push` adds `pushed`/
-    `rejected`. No other push path exists (session/TUI have none).
+    `rejected`. `pyjj.Repo.push` runs the same hooks (`command`
+    `None`); both paths plan through `pyjj.push` (selection, refusals,
+    `run_git_pre_push`), the CLI only parses, reports and prompts.
   - `workspace_added`: after checkout, `.jj/.gitignore` and the
     `.wscopy` copy (core, `commands/workspace/wscopy.py`: pathspec
     matching, walk pruned to directories an anchored pattern can

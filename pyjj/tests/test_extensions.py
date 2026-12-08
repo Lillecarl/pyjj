@@ -489,6 +489,33 @@ def test_pre_push_reads_the_commits_it_would_send(pushable):
     assert result.returncode == 0, result.stderr
 
 
+def test_pre_push_and_post_push_run_for_a_scripted_push(pushable, tmp_path):
+    record = tmp_path / "push.log"
+    pushable.extension(f"""
+        import pyjj
+
+        @pyjj.pre_push
+        def gate(ctx):
+            return "not yet" if ctx.command is None and ctx.dry_run else None
+
+        @pyjj.post_push
+        def note(ctx):
+            with open({str(record)!r}, "w") as f:
+                f.write(" ".join(ctx.pushed))
+    """)
+    result = pushable.run("python", "-c", textwrap.dedent("""
+        try:
+            repo.push("main", remote="local", dry_run=True)
+        except pyjj.HookRefusal as e:
+            print("refused:", e.reason)
+        print(repo.push("main", remote="local").pushed)
+    """))
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines() == ["refused: not yet", "('refs/heads/main',)"]
+    assert record.read_text() == "refs/heads/main"
+    assert pushable.remote_main() is not None
+
+
 def test_pre_push_refusal_shows_under_dry_run(pushable):
     pushable.extension(PRE_PUSH)
     result = pushable.run("git", "push", "--remote", "local", "--bookmark", "main", "--dry-run")

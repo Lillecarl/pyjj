@@ -238,11 +238,12 @@ class WriteContext(_RepoContext):
 
 @dataclass(frozen=True, slots=True)
 class PushUpdate:
-    """One bookmark a push sends. `None`: absent on that side."""
+    """One bookmark a push sends: commit ids as hex, `None` for absent
+    on that side. A context's are `CommitId`, which is a `str`."""
 
     name: str
-    old: _objects.CommitId | None
-    new: _objects.CommitId | None
+    old: str | None
+    new: str | None
 
 
 def _commit_id(hexed: str | None) -> _objects.CommitId | None:

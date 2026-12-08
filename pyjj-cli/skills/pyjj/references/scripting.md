@@ -31,6 +31,12 @@ ones too. Outside `pyjj python`: `pyjj.open(path)` (snapshots).
 - `tx.restore(...)` rewrites in place, `tx.revert(...)` appends.
 - Details the API lacks: `.raw` on `Repo`, `Commit` and `Transaction` gives
   the binding object; `pyjj.Repo.from_raw(workspace, settings)` goes back up.
+- Remotes: `repo.fetch("origin")` and `repo.push("main")` are their own
+  operations. `push` takes jj's forms (`bookmarks`, `revisions=`,
+  `changes=`, `named={name: rev}`, `tracked=`, `all=`, `deleted=`,
+  `allow_*`, `dry_run=`) and returns `Pushed` (`updates`, `pushed`,
+  `rejected` refs, `skipped` reasons). A named bookmark jj will not push
+  raises `pyjj.PushRefused`, nothing sent. Push hooks run.
 - Async: `pyjj.open_async()`; same names, awaited (`await commit.parent`),
   `async with repo.transaction(...)`.
 

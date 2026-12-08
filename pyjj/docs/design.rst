@@ -320,7 +320,7 @@ Not covered yet
 ``restore_descendants=`` on `Transaction.abandon`, and
 `Revset.graph` for `jj log`'s rows. pyjjui still uses `pyjj.session`.
 
-Beyond that, these are not covered: remote tags, and push.
+Beyond that, these are not covered: remote tags.
 
 Conflicts read as `Conflict` values with jj's marker text, and
 `Transaction.resolve` takes that text back edited, or keeps one side
@@ -369,8 +369,17 @@ fetch` is one, and a fetch may move or rewrite what a remote holds, so
 the conflict and fast-forward refusals that guard a block do not apply
 to it. It loads a fresh workspace first: the binding caches a
 workspace's Git remotes for its lifetime, so a remote added after
-`open()` was invisible to the old one. Pushing stays with ``pyjj git
-push``, which runs the ``pre_push`` hooks.
+`open()` was invisible to the old one.
+
+**`Repo.push` is one too, and shares the CLI's planner.** `pyjj.push`
+holds jj's selection and refusals -- which bookmarks a request names,
+what each moves on the remote, the commits jj will not publish -- and
+both ``pyjj git push`` and `Repo.push` call it, so the two cannot
+disagree. The plan and the ``pre_push`` hooks run before any
+transaction opens; the block only sends and records. A bookmark named
+outright that jj will not push raises `PushRefused`; one a bulk form
+picked is skipped and named in `Pushed.skipped`, where jj warns. A
+push Git rejects in full writes no operation, as in jj.
 
 **`Repo.at` is a pinned view.** It reads the repository as an earlier
 operation left it, jj's ``--at-op``, and refuses every verb that would

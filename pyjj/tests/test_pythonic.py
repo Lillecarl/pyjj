@@ -497,6 +497,73 @@ def test_fetch_imports_a_remote_as_its_own_operation(repo, tmp_path) -> None:
     assert repo.operation.description == "fetch from git remote(s) origin"
 
 
+def _remote_ref(tmp_path: Path, name: str) -> str | None:
+    done = subprocess.run(["git", "--git-dir", str(tmp_path / "origin.git"), "rev-parse",
+                           "--verify", "-q", f"refs/heads/{name}"],
+                          capture_output=True, text=True, check=False)
+    return done.stdout.strip() or None
+
+
+@pytest.fixture
+def pushable(repo, tmp_path) -> pyjj.Repo:
+    add_origin(repo, tmp_path)
+    repo.fetch("origin")
+    with repo.transaction("track") as tx:
+        tx.track("main", "origin")
+    return repo
+
+
+def test_push_moves_a_bookmark_as_its_own_operation(pushable, tmp_path) -> None:
+    old = pushable.bookmarks["main"].target
+    with pushable.transaction("advance main") as tx:
+        tx.bookmarks["main"] = "@-"
+    new = pushable["@-"]
+    pushed = pushable.push("main")
+    assert pushed.updates == (pyjj.BookmarkUpdate("main", old.id, new.id),)
+    assert (pushed.remote, pushed.pushed, pushed.rejected) == (
+        "origin", ("refs/heads/main",), ())
+    assert _remote_ref(tmp_path, "main") == new.id
+    assert pushable.operation.description == "push bookmark main to git remote origin"
+    assert pushable.remote_bookmarks["main", "origin"].target == new
+
+
+def test_push_with_nothing_to_send_or_dry_run_writes_nothing(pushable, tmp_path) -> None:
+    before = pushable.operation
+    assert pushable.push("main").updates == ()
+    assert pushable.operation == before
+    with pushable.transaction("advance main") as tx:
+        tx.bookmarks["main"] = "@-"
+    before = pushable.operation
+    planned = pushable.push("main", dry_run=True)
+    assert planned.dry_run and [u.name for u in planned.updates] == ["main"]
+    assert planned.pushed == ()
+    assert pushable.operation == before
+    assert _remote_ref(tmp_path, "main") != pushable["@-"].id
+
+
+def test_push_refuses_what_jj_will_not_publish(pushable, tmp_path) -> None:
+    with pushable.transaction("topic") as tx:
+        topic = tx.new("@-", "")
+        tx.bookmarks["topic"] = topic
+    before = pushable.operation
+    with pytest.raises(pyjj.PushRefused, match="has no description"):
+        pushable.push("topic")
+    assert pushable.operation == before
+    assert _remote_ref(tmp_path, "topic") is None
+    pushed = pushable.push("topic", allow_empty_description=True)
+    assert pushed.pushed == ("refs/heads/topic",)
+    assert _remote_ref(tmp_path, "topic") == pushable.bookmarks["topic"].target.id
+
+
+def test_push_changes_creates_a_push_bookmark(pushable, tmp_path) -> None:
+    commit = pushable["@-"]
+    pushed = pushable.push(changes=commit)
+    name = f"push-{commit.change_id[:12]}"
+    assert [u.name for u in pushed.updates] == [name]
+    assert pushable.bookmarks[name].target == commit
+    assert _remote_ref(tmp_path, name) == commit.id
+
+
 def test_at_reads_a_past_operation_and_refuses_to_write(repo) -> None:
     before = repo.operation
     with repo.transaction("t") as tx:

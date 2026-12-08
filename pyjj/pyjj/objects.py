@@ -212,6 +212,38 @@ class Fetched:
 
 
 @dataclass(frozen=True, slots=True)
+class BookmarkUpdate:
+    """One bookmark a push moves on the remote: from `old` to `new`,
+    `None` for absent on that side."""
+
+    name: str
+    old: CommitId | None
+    new: CommitId | None
+
+
+@dataclass(frozen=True, slots=True)
+class Pushed:
+    """What `Repo.push` sent to `remote`.
+
+    `updates` is what it asked for. `pushed` and `rejected` are the git
+    ref names Git accepted and refused: a rejected ref moved on the
+    remote since the last fetch, or the remote refused it, and the rest
+    of the push still happened. `skipped` holds jj's reason for each
+    bookmark it left out of a bulk push (`tracked`, `all`, `deleted`, or
+    the default) -- a bookmark named outright raises `PushRefused`
+    instead. A dry run, and a push with nothing to send, write nothing
+    and send nothing.
+    """
+
+    remote: str
+    updates: tuple[BookmarkUpdate, ...]
+    pushed: tuple[str, ...]
+    rejected: tuple[str, ...]
+    skipped: tuple[str, ...]
+    dry_run: bool = False
+
+
+@dataclass(frozen=True, slots=True)
 class Absorbed(Generic[_C]):
     """What `Transaction.absorb` moved.
 

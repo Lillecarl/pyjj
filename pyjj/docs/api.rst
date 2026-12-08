@@ -103,6 +103,14 @@ Changing
 .. autoclass:: Fetched
    :members:
 
+.. autoclass:: Pushed
+   :members:
+
+.. autoclass:: BookmarkUpdate
+   :members:
+
+.. autoexception:: PushRefused
+
 .. autoclass:: MutableBookmarks
 
 .. autoclass:: MutableTags

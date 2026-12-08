@@ -25,13 +25,16 @@ from typing import TYPE_CHECKING, Generic, Literal, TypeVar, overload
 
 import pyjj_bindings as _bindings
 
+from . import extensions as _extensions
 from . import hunk as _hunk
 from . import oplog as _oplog
+from . import push as _push
 from . import session as _session
 from .objects import (
     Absorbed,
     _Ref,
     Bookmark,
+    BookmarkUpdate,
     Commit,
     CommitId,
     Edge,
@@ -40,6 +43,7 @@ from .objects import (
     GraphRow,
     Hunk,
     Operation,
+    Pushed,
     RemoteBookmark,
     Tag,
 )
@@ -312,6 +316,93 @@ class Repo:
         self.reload()
         return Fetched(remote, tuple(stats.failed_ref_names),
                        stats.abandoned_commits, stats.rewritten_commits)
+
+    def push(self, bookmarks: str | Iterable[str] = (), *, remote: str | None = None,
+             revisions: RevsetLike | None = None, changes: RevsetLike | None = None,
+             named: Mapping[str, RevsetLike] | None = None, tracked: bool = False,
+             all: bool = False, deleted: bool = False,
+             allow_empty_description: bool = False, allow_conflicts: bool = False,
+             allow_private: bool = False, options: Sequence[str] = (),
+             dry_run: bool = False) -> Pushed:
+        """`jj git push`, as its own operation: ``repo.push("main")``.
+
+        `bookmarks` are names or jj string patterns (``glob:``,
+        ``exact:``, ``substring:``). `revisions` pushes the bookmarks
+        on those commits, `changes` creates a ``push-<change id>``
+        bookmark for each commit, and `named` creates the bookmarks it
+        maps. `tracked`, `all` and `deleted` are jj's bulk forms. With
+        none of these, jj's default applies: the bookmarks on
+        ``remote_bookmarks(remote=REMOTE)..@``.
+
+        `remote` defaults as in jj: ``git.push``, else the only remote,
+        else ``origin``. jj refuses to publish a commit with no
+        description, no author, conflicts or matching
+        ``git.private-commits``; the `allow_*` flags lift each. A
+        bookmark named outright that jj will not push raises
+        `PushRefused`, and nothing is sent.
+
+        The `pre_push` and `post_push` hooks run, and the git
+        ``pre-push`` hook when ``pyjj.git-push-hooks`` is set. `dry_run`
+        plans and runs the `pre_push` hooks, then stops. Nothing to
+        send, or every ref rejected, writes no operation.
+        """
+        self._check_live("push")
+        request = _push.Request(
+            bookmarks=(bookmarks,) if isinstance(bookmarks, str) else tuple(bookmarks),
+            revisions=() if revisions is None else (_text(revisions),),
+            changes=() if changes is None else (_text(changes),),
+            named=tuple(f"{name}={_text(rev)}" for name, rev in (named or {}).items()),
+            all=all, tracked=tracked, deleted=deleted,
+            allow_empty=allow_empty_description, allow_conflicts=allow_conflicts,
+            allow_private=allow_private)
+        # As for fetch: a Workspace caches the Git remotes it loaded with.
+        fresh = _session.Repo(_bindings.Workspace.load(self.settings, str(self.root)),
+                              self.settings).snapshot()
+        settings, base = self.settings, fresh._repo
+        name = _push.default_remote(base, settings, remote)
+        skipped: list[str] = []
+        planned = _push.plan(base, settings, name, request, skipped.append)
+        updates = tuple(BookmarkUpdate(n, _hex_id(old), _hex_id(new))
+                        for n, old, new in planned.updates)
+
+        def result(pushed: Sequence[str] = (), rejected: Sequence[str] = ()) -> Pushed:
+            return Pushed(name, updates, tuple(pushed), tuple(rejected), tuple(skipped),
+                          dry_run)
+
+        if not updates:
+            return result()
+        if settings.get_bool("pyjj.git-push-hooks"):
+            _push.run_git_pre_push(fresh.workspace, base, name, planned.updates)
+        self._push_hooks(_extensions.HookPoint.PRE_PUSH, fresh, base, result())
+        if dry_run:
+            return result()
+        try:
+            with fresh.atomic(_push.description(request, planned.updates, name),
+                              allow_conflicts=True, refusable=False) as atomic:
+                tx = atomic.transaction
+                for bookmark, target in planned.created.items():
+                    tx.set_bookmark(bookmark, target)
+                stats = tx.git_push_updates(settings, name, planned.updates, list(options))
+                sent = result(stats.pushed,
+                              [ref for ref, _ in [*stats.rejected, *stats.remote_rejected]])
+                if not stats.pushed:
+                    # Nothing reached the remote, so there is nothing to record.
+                    raise _NothingSent
+        except _NothingSent:
+            pass
+        else:
+            self.reload()
+        self._push_hooks(_extensions.HookPoint.POST_PUSH, fresh, self.raw, sent)
+        return sent
+
+    def _push_hooks(self, point: _extensions.HookPoint, fresh: _session.Repo,
+                    raw: ReadonlyRepo, pushed: Pushed) -> None:
+        if not _extensions.has_hooks(point, self.settings):
+            return
+        _extensions.run_hooks(point, _extensions.PushContext(
+            self.settings, fresh.workspace, None, repo=raw, remote=pushed.remote,
+            updates=[_extensions.PushUpdate(u.name, u.old, u.new) for u in pushed.updates],
+            dry_run=pushed.dry_run, pushed=pushed.pushed, rejected=pushed.rejected))
 
     def undo(self) -> None:
         """`jj undo`, as its own operation. Repeated, it steps further
@@ -1104,6 +1195,14 @@ class RemoteBookmarks(Mapping[tuple[str, str], RemoteBookmark]):
 
     def __repr__(self) -> str:
         return f"RemoteBookmarks({[f'{n}@{r}' for n, r in self]!r})"
+
+
+class _NothingSent(Exception):
+    """Discards a push's block: no ref reached the remote."""
+
+
+def _hex_id(raw: _bindings.CommitId | None) -> CommitId | None:
+    return None if raw is None else CommitId(raw.hex())
 
 
 def _single(text: str, found: list[Commit]) -> Commit:
