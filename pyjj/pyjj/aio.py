@@ -50,6 +50,7 @@ from .objects import (
     Operation,
     RemoteBookmark,
     Tag,
+    Whitespace,
 )
 from .objects import Tree as _Tree
 from .revset import Revset, _text
@@ -77,6 +78,7 @@ if TYPE_CHECKING:
         Fetched,
         Pushed,
         FileChange,
+        FileStat,
         Hunk,
         Signature,
     )
@@ -892,6 +894,12 @@ class AsyncCommit:
     async def diff(self, against: AsyncCommit | Commit | None = None) -> list[FileChange]:
         other = against._sync if isinstance(against, AsyncCommit) else against
         return await self._view._run(lambda: self._sync.diff(other))
+
+    async def diff_stats(self, against: AsyncCommit | Commit | None = None,
+                         paths: Sequence[str] | None = None,
+                         whitespace: Whitespace = Whitespace.EXACT) -> list[FileStat]:
+        other = against._sync if isinstance(against, AsyncCommit) else against
+        return await self._view._run(lambda: self._sync.diff_stats(other, paths, whitespace))
 
     async def conflicts(self) -> list[Conflict]:
         return await self._view._run(self._sync.conflicts)

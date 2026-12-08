@@ -52,6 +52,13 @@ Values
    :members:
    :undoc-members:
 
+.. autoclass:: FileStat
+   :members:
+
+.. autoclass:: Whitespace
+   :members:
+   :undoc-members:
+
 .. autoclass:: Hunk
    :members:
 

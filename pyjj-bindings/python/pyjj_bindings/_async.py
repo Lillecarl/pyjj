@@ -59,6 +59,7 @@ INSTANCE_METHODS: Final[dict[str, tuple[str, ...]]] = {
         "is_discardable",
         "diff",
         "diff_stats",
+        "diff_stats_from_parents",
         "git_diff",
         "diff_with_copies",
         "read_file",

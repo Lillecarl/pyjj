@@ -15,5 +15,7 @@ print(tip.parent.subject)
 # What the commit changes, and what its files hold.
 for change in tip.diff():
     print(change.kind, change.path)
+for stat in tip.diff_stats():
+    print(f"{stat.path} +{stat.added} -{stat.removed}")
 print(tip.tree.text("src/main.py"), end="")
 print(sorted(tip.tree.under("src")))

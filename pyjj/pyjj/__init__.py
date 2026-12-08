@@ -71,6 +71,7 @@ from .objects import Conflict as Conflict
 from .objects import Edge as Edge
 from .objects import EdgeKind as EdgeKind
 from .objects import FileChange as FileChange
+from .objects import FileStat as FileStat
 from .objects import GraphRow as GraphRow
 from .objects import Hunk as Hunk
 from .objects import Tag as Tag
@@ -81,6 +82,7 @@ from .objects import Operation as Operation
 from .objects import Pushed as Pushed
 from .objects import Signature as Signature
 from .objects import Tree as Tree
+from .objects import Whitespace as Whitespace
 from .repo import Bookmarks as Bookmarks
 from .repo import MutableBookmarks as MutableBookmarks
 from .repo import PendingRepo as PendingRepo
@@ -103,7 +105,8 @@ __all__ = [
     "Absorbed", "AsyncCommit", "AsyncRepo", "AsyncRevset", "AsyncTransaction", "AsyncTree",
     "BackendError", "Bookmark", "BookmarkUpdate", "Bookmarks", "ChangeId", "ChangeKind",
     "CheckoutError", "Commit", "CommitId", "ConfigError", "Conflict", "ConflictError",
-    "CrossWorkspaceError", "Edge", "EdgeKind", "Fetched", "FileChange", "GitExportError",
+    "CrossWorkspaceError", "Edge", "EdgeKind", "Fetched", "FileChange", "FileStat",
+    "GitExportError",
     "GitFetchError", "GitImportError", "GitObjectFormatMismatchError", "GitPushError",
     "GraphRow", "HookPoint", "HookRefusal", "Hunk", "HunkKind", "Identity", "IdentityContext",
     "JjError", "MutableBookmarks", "MutableTags", "NonFastForwardError", "Operation",
@@ -112,7 +115,7 @@ __all__ = [
     "RepoIndexError", "RepoInitError", "RepoLoadError", "RevisionError", "Revset",
     "RevsetEvalError",
     "RevsetParseError", "Signature", "Tag", "Tags", "Transaction", "TransactionError", "Tree",
-    "Workflow", "WorkingCopyError", "WorkspaceAddedContext", "WorkspaceInitError",
+    "Whitespace", "Workflow", "WorkingCopyError", "WorkspaceAddedContext", "WorkspaceInitError",
     "WorkspaceLoadError", "WriteContext", "after_write", "aio", "before_write", "bookmark",
     "extensions", "fast_forward", "hunk", "identity", "open", "open_async", "oplog",
     "post_push", "pre_push", "push", "quote", "raw", "session", "symbol", "view_diff",

@@ -320,7 +320,17 @@ Not covered yet
 ``restore_descendants=`` on `Transaction.abandon`, and
 `Revset.graph` for `jj log`'s rows. pyjjui still uses `pyjj.session`.
 
-Beyond that, these are not covered: remote tags.
+Beyond that, these are not covered yet, and each needs ``.raw`` today:
+
+- remote tags, remote management (add, remove, rename, set-url), and
+  git import and export;
+- workspaces: listing, add, forget, rename, update-stale, sparse
+  patterns, and creating a repository (init, clone);
+- the operation log beyond listing: diff, revert, abandon;
+- commit history: annotate, evolution, interdiff, and whether a commit
+  is hidden, divergent or signed;
+- the rarer rewrites: fix, converge, parallelize, the executable bit,
+  signing, and running a command per commit.
 
 Conflicts read as `Conflict` values with jj's marker text, and
 `Transaction.resolve` takes that text back edited, or keeps one side

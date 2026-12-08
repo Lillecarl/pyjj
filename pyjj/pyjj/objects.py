@@ -120,6 +120,41 @@ class FileChange:
         return cls(raw.path, ChangeKind(raw.status), raw.source_path)
 
 
+class Whitespace(StrEnum):
+    """How a line diff compares whitespace: jj's `-w` and `-b`."""
+
+    EXACT = "exact"
+    #: `-w`: whitespace never makes two lines differ.
+    IGNORE_ALL = "ignore-all-space"
+    #: `-b`: only a change in the amount of whitespace is ignored.
+    IGNORE_CHANGE = "ignore-space-change"
+
+
+@dataclass(frozen=True, slots=True)
+class FileStat:
+    """`jj diff --stat`'s numbers for one path.
+
+    `added` and `removed` count lines, and are `None` for a binary file,
+    where only `bytes_delta` means anything. A conflicted side counts
+    its conflict markers as lines, as jj does. A rename reads as a
+    removal and an addition.
+    """
+
+    path: str
+    kind: ChangeKind
+    added: int | None
+    removed: int | None
+    bytes_delta: int
+
+    @classmethod
+    def from_raw(cls, raw: _bindings.DiffStat) -> FileStat:
+        return cls(raw.path, ChangeKind(raw.status), raw.added, raw.removed, raw.bytes_delta)
+
+    @property
+    def is_binary(self) -> bool:
+        return self.added is None
+
+
 class HunkKind(StrEnum):
     INSERT = "insert"
     DELETE = "delete"
@@ -445,6 +480,24 @@ class Commit:
         else:
             entries = against._raw.diff_with_copies(self._raw)
         return [FileChange.from_raw(entry) for entry in entries]
+
+    def diff_stats(self, against: Commit | None = None, paths: Sequence[str] | None = None,
+                   whitespace: Whitespace = Whitespace.EXACT) -> list[FileStat]:
+        """Lines added and removed per path: `jj diff --stat`.
+
+        Compares against the merged parents by default, as `diff()` does,
+        or against `against`. `paths` narrows it to files or directories.
+        It reads every changed file, so it costs more than `diff()`.
+        """
+        narrowed = None if paths is None else list(paths)
+        if against is None:
+            with self._index_reads("diff_stats"):
+                stats = self._raw.diff_stats_from_parents(
+                    self._view._raw_repo, self._view.settings, narrowed, compare=whitespace.value)
+        else:
+            stats = against._raw.diff_stats(self._raw, self._view.settings, narrowed,
+                                            compare=whitespace.value)
+        return [FileStat.from_raw(stat) for stat in stats]
 
     @contextmanager
     def _index_reads(self, what: str) -> Iterator[None]:

@@ -366,6 +366,35 @@ def test_hunks_list_each_changed_region(repo) -> None:
     assert [h.path for h in repo["@-"].hunks(["src"])] == ["src/main.py"]
 
 
+def test_diff_stats_count_lines_and_bytes(repo) -> None:
+    stats = {s.path: s for s in repo["@-"].diff_stats()}
+    assert stats["README.md"] == pyjj.FileStat(
+        "README.md", pyjj.ChangeKind.MODIFIED, added=2, removed=0, bytes_delta=15)
+    assert (stats["src/main.py"].added, stats["src/main.py"].removed) == (2, 0)
+    assert [s.path for s in repo["@-"].diff_stats(paths=["src"])] == ["src/main.py"]
+    against = repo["main"]
+    assert {s.path for s in repo["@-"].diff_stats(against)} == {
+        "README.md", "src/lexer.py", "src/main.py", "src/parser.py"}
+
+
+def test_diff_stats_of_a_merge_count_only_what_it_changes(topics) -> None:
+    """Against the first parent alone, a merge would count everything
+    its other parent brought in."""
+    with topics.transaction("t") as tx:
+        merge = tx.new(["alpha", "beta"], "merge")
+    merge = topics[merge.id]
+    assert merge.diff_stats() == []
+    assert [s.path for s in merge.diff_stats(topics["alpha"])] == ["beta.txt"]
+
+
+def test_diff_stats_whitespace_modes(repo) -> None:
+    (repo.root / "src/parser.py").write_text("def parse(text):\n    return  text.split()\n")
+    repo.snapshot()
+    assert repo["@"].diff_stats()[0].added == 1
+    assert repo["@"].diff_stats(whitespace=pyjj.Whitespace.IGNORE_CHANGE)[0].added == 0
+    assert repo["@"].diff_stats(whitespace=pyjj.Whitespace.IGNORE_ALL)[0].added == 0
+
+
 def test_split_by_hunk_inside_one_file(repo) -> None:
     edit_parser(repo)
     first_hunk = next(repo["@"].hunks())

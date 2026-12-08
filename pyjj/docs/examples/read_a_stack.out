@@ -5,6 +5,8 @@ Alice Example 2026-01-01T12:00:00+00:00
 add lexer
 modified README.md
 added src/main.py
+README.md +2 -0
+src/main.py +2 -0
 from parser import parse
 from lexer import lex
 ['src/lexer.py', 'src/main.py', 'src/parser.py']

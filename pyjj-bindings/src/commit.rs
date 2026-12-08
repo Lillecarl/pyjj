@@ -229,6 +229,21 @@ impl PyCommit {
         py.detach(|| crate::tree::diff_stats(self, other, settings, paths, compare))
     }
 
+    /// `diff_stats()` against this commit's parents *merged*, as
+    /// `diff_from_parents()` compares: a merge counts only what it
+    /// changes itself, not what its other parents brought in.
+    #[pyo3(signature = (repo, settings, paths=None, *, compare: "typing.Literal['exact', 'ignore-all-space', 'ignore-space-change']" = "exact"))]
+    fn diff_stats_from_parents(
+        &self,
+        py: Python<'_>,
+        repo: &PyReadonlyRepo,
+        settings: &crate::settings::PyUserSettings,
+        paths: Option<Vec<String>>,
+        compare: &str,
+    ) -> PyResult<Vec<crate::tree::PyDiffStat>> {
+        py.detach(|| crate::tree::diff_stats_from_parents(self, repo, settings, paths, compare))
+    }
+
     /// The per-file halves of `jj diff --git`: mode, abbreviated hash and
     /// materialized content for both sides of every changed path.
     ///

@@ -358,6 +358,30 @@ pub fn diff_stats(
     paths: Option<Vec<String>>,
     compare: &str,
 ) -> PyResult<Vec<PyDiffStat>> {
+    diff_stats_trees(&from.inner.tree(), &to.inner.tree(), settings, paths, compare)
+}
+
+/// `diff_stats` against `commit`'s parents merged, the base `jj diff
+/// --stat -r` uses: a merge that resolves nothing counts no lines.
+pub fn diff_stats_from_parents(
+    commit: &PyCommit,
+    repo: &PyReadonlyRepo,
+    settings: &crate::settings::PyUserSettings,
+    paths: Option<Vec<String>>,
+    compare: &str,
+) -> PyResult<Vec<PyDiffStat>> {
+    let parent_tree = pollster::block_on(commit.inner.parent_tree(repo.inner.index()))
+        .map_err(map_backend_err)?;
+    diff_stats_trees(&parent_tree, &commit.inner.tree(), settings, paths, compare)
+}
+
+fn diff_stats_trees(
+    from_tree: &MergedTree,
+    to_tree: &MergedTree,
+    settings: &crate::settings::PyUserSettings,
+    paths: Option<Vec<String>>,
+    compare: &str,
+) -> PyResult<Vec<PyDiffStat>> {
     use jj_lib::conflict_labels::ConflictLabels;
     use jj_lib::conflicts::{
         ConflictMarkerStyle, ConflictMaterializeOptions, materialized_diff_stream,
@@ -368,7 +392,7 @@ pub fn diff_stats(
 
     let compare_mode = crate::hunks::compare_mode(compare)?;
 
-    let store = from.inner.store();
+    let store = from_tree.store();
     let marker_style: ConflictMarkerStyle = settings
         .0
         .get("ui.conflict-marker-style")
@@ -379,14 +403,12 @@ pub fn diff_stats(
         merge: store.merge_options().clone(),
     };
 
-    let from_tree = from.inner.tree();
-    let to_tree = to.inner.tree();
     let matcher = crate::rewrite::paths_matcher(paths)?;
     // No copy detection: `jj diff --stat` only runs it when asked, and a
     // rename then reads as a removal plus an addition, which is what the
     // plain `diff()` binding reports too.
     let copy_records = CopyRecords::default();
-    let tree_diff = from_tree.diff_with_copies(&to_tree, matcher.as_ref(), &copy_records);
+    let tree_diff = from_tree.diff_with_copies(to_tree, matcher.as_ref(), &copy_records);
     let labels = ConflictLabels::unlabeled();
 
     pollster::block_on(async {
