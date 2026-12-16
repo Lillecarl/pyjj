@@ -6741,6 +6741,30 @@ def test_merging_concurrent_operations_reports_as_jj_does(pair: RepoPair) -> Non
     pair.assert_parity()
 
 
+def test_a_command_exports_refs_a_concurrent_merge_moved(pair: RepoPair) -> None:
+    """After a merge of concurrent operations, the next command exports
+    the merged bookmarks to Git, as jj's `import_export_git_refs` does
+    after every snapshot."""
+    chain(pair)
+    pair.op(jj=["describe", "-r", rev("one"), "-m", "one, renamed"])
+    pair.op(jj=["bookmark", "create", "c", "-r", rev("base"), "--at-op", "@-"])
+    pair.op(jj=["status"])
+    pair.assert_parity()
+
+
+def test_a_command_imports_what_git_did(pair: RepoPair) -> None:
+    """A branch made with plain git is a bookmark at the next command."""
+    chain(pair)
+    for repo in (pair.cli_repo, pair.py_repo):
+        subprocess.run(["git", "branch", "from-git", "HEAD~1"], cwd=repo, check=True,
+                       capture_output=True, env={**os.environ, "HOME": str(pair.home)})
+    pair.op(jj=["status"])
+    jj_err, py_err = pair.stderr
+    assert "Done importing changes from the underlying Git repo." in jj_err
+    assert jj_err == py_err
+    pair.assert_parity()
+
+
 _IMMUTABLE_MAIN = ["--config", 'revset-aliases."immutable_heads()"="main"']
 
 

@@ -595,7 +595,35 @@ def _open(settings: pyjj.raw.UserSettings, args: argparse.Namespace):
         return ws, ws.load_at_head()
     repo, stats = ws.snapshot(settings, _operation_args())
     report_git_head(stats)
+    if (Path(ws.workspace_root) / ".git").exists():
+        repo = _import_export_git_refs(settings, ws, repo)
     return ws, repo
+
+
+def _import_export_git_refs(settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace,
+                            repo: pyjj.raw.ReadonlyRepo) -> pyjj.raw.ReadonlyRepo:
+    """jj's `import_export_git_refs`, run after every snapshot of a
+    colocated workspace: what `git` did to branches and tags since the
+    last command comes in, and refs jj moved without exporting go out."""
+    tx = _start_transaction(repo, settings)
+    tx.git_import_refs()
+    if not tx.has_changes():
+        tx.git_reset_head(ws.workspace_name, ws.workspace_root)
+        tx.git_export_refs()
+        return tx.commit("export git refs") if tx.has_changes() else repo
+    old_wc = repo.view().get(ws.workspace_name)
+    num_rebased = tx.rebase_descendants()
+    if num_rebased:
+        print(f"Rebased {num_rebased} descendant commits off of commits rewritten "
+              "from Git.", file=sys.stderr)
+    _export_git_refs(tx, ws)
+    new_repo = tx.commit("import git refs")
+    moved = _checkout_if_moved(settings, ws, old_wc)
+    if moved is not None:
+        new_repo, commit, checkout = moved
+        _report_working_copy(settings, ws, new_repo, commit, checkout)
+    print("Done importing changes from the underlying Git repo.", file=sys.stderr)
+    return new_repo
 
 
 def report_git_head(stats: pyjj.raw.SnapshotStats) -> None:
