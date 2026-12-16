@@ -180,7 +180,7 @@ fn fresh_wc_commit(
         }
         Ok(WorkingCopyFreshness::WorkingCopyStale) => Err(WorkingCopyError::new_err(format!(
             "The working copy is stale (not updated since operation {}). \
-             Run `jj workspace update-stale` to update it.",
+             Run `pyjj workspace update-stale` to update it.",
             short(&old_op)
         ))),
         Ok(WorkingCopyFreshness::SiblingOperation) => Err(WorkingCopyError::new_err(format!(
@@ -191,7 +191,7 @@ fn fresh_wc_commit(
         ))),
         Err(OpStoreError::ObjectNotFound { .. }) => Err(WorkingCopyError::new_err(
             "Could not read working copy's operation. \
-             Run `jj workspace update-stale` to recover.",
+             Run `pyjj workspace update-stale` to recover.",
         )),
         Err(err) => Err(crate::errors::map_py_err(err)),
     }

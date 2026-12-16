@@ -30,6 +30,10 @@ def status(args: argparse.Namespace) -> int:
     """`jj status` — the working copy, its parents, and what changed."""
     with read_repo(args) as (settings, ws, repo):
         paths = _cli_paths(ws, getattr(args, "filesets", None))
+        if ws.workspace_name not in repo.view():
+            # A forgotten workspace: jj reports it rather than failing.
+            print("No working copy.")
+            return 0
         wc = _wc_commit(repo, ws)
         parents = [repo.get_commit(pid) for pid in wc.parent_ids]
         _warn_unmatched_paths(ws, paths, [wc])

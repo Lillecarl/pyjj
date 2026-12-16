@@ -52,7 +52,7 @@ def add_parsers(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> Non
                                "new workspace (pyjj-only)")
     p_ws_add.set_defaults(_handler="pyjj_cli.commands.workspace.workspace_add:workspace_add")
     p_ws_forget = ws_sub.add_parser("forget", help="Stop tracking a workspace")
-    p_ws_forget.add_argument("names", nargs="+", help="Workspaces to forget")
+    p_ws_forget.add_argument("names", nargs="*", help="Workspaces to forget (default: the current one)")
     p_ws_forget.set_defaults(_handler="pyjj_cli.commands.workspace.workspace_forget:workspace_forget")
     p_ws_list = ws_sub.add_parser("list", help="List workspaces")
     add_flags(p_ws_list, [Flag.TEMPLATE])

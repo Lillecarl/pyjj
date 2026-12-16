@@ -20,17 +20,13 @@ if TYPE_CHECKING:
 def workspace_forget(args: argparse.Namespace) -> int:
     with read_repo(args) as (settings, ws, repo):
         view = repo.view()
-        names = getattr(args, "names", [])
+        names = getattr(args, "names", None) or [ws.workspace_name]
         known = [name for name in names if name in view]
         for name in names:
             if name not in view:
                 print(f"Warning: No such workspace: {name}", file=sys.stderr)
         if not known:
-            if names:
-                print("Nothing changed.", file=sys.stderr)
-            else:
-                # No names at all: the binding refuses an empty batch.
-                ws.forget_workspaces(settings, names)
+            print("Nothing changed.", file=sys.stderr)
             return 0
         # The recorded path intentionally outlives the forget (undoing
         # it restores the workspace, which needs the directory), so

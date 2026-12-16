@@ -818,7 +818,12 @@ def _resolve_one(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, e
     return matches[0]
 
 def _wc_commit(repo: pyjj.raw.ReadonlyRepo, ws: pyjj.raw.Workspace):
-    return repo.get_commit(pyjj.raw.CommitId(repo.view()[ws.workspace_name]))
+    """This workspace's `@`; a forgotten workspace has none."""
+    hex_id = repo.view().get(ws.workspace_name)
+    if hex_id is None:
+        raise CommandError(f"Workspace `{ws.workspace_name}` doesn't have a "
+                           "working-copy commit")
+    return repo.get_commit(pyjj.raw.CommitId(hex_id))
 
 def _checkout_if_moved(settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace, old_wc_hex: str) -> None:
     """Mirror the real CLI's transaction-finish behavior: when the current

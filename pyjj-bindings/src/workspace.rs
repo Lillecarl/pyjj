@@ -907,7 +907,7 @@ impl PyWorkspace {
                 WorkingCopyFreshness::SiblingOperation => {
                     Err(crate::errors::WorkingCopyError::new_err(format!(
                         "The repo was loaded at operation {}, which seems to be a sibling \
-                         of the working copy's operation {}. Run `jj op integrate {}` to \
+                         of the working copy's operation {}. Run `pyjj op integrate {}` to \
                          add the working copy's operation to the operation log.",
                         &repo.inner.op_id().hex()[..12],
                         &locked_ws.locked_wc().old_operation_id().hex()[..12],
