@@ -17,6 +17,11 @@ from octolab import SCENARIOS, Lab, build, check, pj, set_line
 
 
 def _skill_script() -> Path:
+    # The checkout's copy when there is one: an edit is tested before a
+    # rebuild installs it. The store-built check has only pyjj/.
+    here = Path(__file__).resolve().parents[3] / "pyjj-cli/skills/pyjj/scripts/octopus.py"
+    if here.exists():
+        return here
     done = subprocess.run(
         ["pyjj", "skill", "path"],
         capture_output=True,
