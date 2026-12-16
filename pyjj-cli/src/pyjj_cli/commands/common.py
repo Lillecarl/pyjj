@@ -203,7 +203,8 @@ def apply_config_args(settings: pyjj.raw.UserSettings, workspace: pyjj.raw.Works
         if warning not in _CONFIG_WARNED:
             _CONFIG_WARNED.add(warning)
             print(f"Warning: {warning}", file=sys.stderr)
-    return settings
+    # jj reads a path in a revset's fileset (`files("x")`) from its cwd.
+    return settings.with_cwd(os.getcwd())
 
 
 _CONFIG_WARNED: set[str] = set()

@@ -77,8 +77,17 @@ fn parse_config_pair(text: &str) -> Result<ConfigLayer, String> {
 }
 
 /// User configuration loaded from jj config files.
+///
+/// The third field is the directory a relative path in a revset's
+/// fileset (`files("x")`) is read from: `None` reads it from the
+/// workspace root, which is what a library caller gets; the CLI sets its
+/// own cwd, as jj reads it.
 #[pyclass(name = "UserSettings", frozen)]
-pub struct PyUserSettings(pub(crate) UserSettings, pub(crate) Vec<String>);
+pub struct PyUserSettings(
+    pub(crate) UserSettings,
+    pub(crate) Vec<String>,
+    pub(crate) Option<std::path::PathBuf>,
+);
 
 impl PyUserSettings {
     /// The value at dotted `key`, or `None` where no layer sets it.
@@ -108,7 +117,7 @@ impl PyUserSettings {
         }
         let settings = UserSettings::from_config_and_home_dir(config, crate::config::home_dir())
             .map_err(crate::errors::map_config_err)?;
-        Ok(Self(settings, warnings))
+        Ok(Self(settings, warnings, None))
     }
 }
 
@@ -184,7 +193,7 @@ impl PyUserSettings {
     /// it -- `UserSettings::from_config_and_home_dir` seeds a fresh RNG).
     fn with_command_args(&self, args: Vec<(String, String)>) -> PyResult<Self> {
         if args.is_empty() {
-            return Ok(Self(self.0.clone(), self.1.clone()));
+            return Ok(Self(self.0.clone(), self.1.clone(), self.2.clone()));
         }
         let mut config = self.0.config().clone();
         for (kind, text) in &args {
@@ -226,7 +235,23 @@ impl PyUserSettings {
             }
         }
         let warnings = self.1.clone();
-        Self::from_config(config, warnings)
+        let mut settings = Self::from_config(config, warnings)?;
+        settings.2 = self.2.clone();
+        Ok(settings)
+    }
+
+    /// These settings with `cwd` as the directory a relative path in a
+    /// revset's fileset is read from, as jj reads it from its own
+    /// working directory. Clones without rebuilding, so the change-id
+    /// RNG carries on.
+    fn with_cwd(&self, cwd: std::path::PathBuf) -> Self {
+        Self(self.0.clone(), self.1.clone(), Some(cwd))
+    }
+
+    /// The directory `with_cwd` set, or `None`.
+    #[getter]
+    fn cwd(&self) -> Option<std::path::PathBuf> {
+        self.2.clone()
     }
 
     #[getter]

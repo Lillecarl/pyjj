@@ -173,7 +173,7 @@ fn parse_user_revset(
     files: Option<&FilesetExpression>,
 ) -> PyResult<Arc<revset::UserRevsetExpression>> {
     let path_converter = RepoPathUiConverter::Fs {
-        cwd: workspace_root.to_path_buf(),
+        cwd: settings.2.clone().unwrap_or_else(|| workspace_root.to_path_buf()),
         base: workspace_root.to_path_buf(),
     };
     let workspace_ctx = RevsetWorkspaceContext {

@@ -969,7 +969,7 @@ impl PyTransaction {
     /// its immutable descendants must not follow.
     #[pyo3(signature = (*, delete_abandoned_bookmarks=false))]
     fn rebase_descendants(&self, delete_abandoned_bookmarks: bool) -> PyResult<usize> {
-        let settings = PyUserSettings(self.settings.clone(), Vec::new());
+        let settings = PyUserSettings(self.settings.clone(), Vec::new(), None);
         with_tx(self, |tx| {
             let immutable = crate::rewrite::immutable_or_none(
                 tx.base_repo().as_ref(),
@@ -1035,7 +1035,7 @@ impl PyTransaction {
     /// `jj git import` equivalent: reflect changes from the underlying
     /// (colocated) Git repo into this transaction's view.
     fn git_import_refs(&self) -> PyResult<crate::git::PyGitImportStats> {
-        let settings = PyUserSettings(self.settings.clone(), Vec::new());
+        let settings = PyUserSettings(self.settings.clone(), Vec::new(), None);
         with_mut_repo(self, |mut_repo| {
             crate::git::import_refs(mut_repo, &settings)
         })
