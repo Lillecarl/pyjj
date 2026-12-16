@@ -658,10 +658,12 @@ class Atomic:
         self._finish(*targets)
         return targets
 
-    def abandon(self, revisions: Revisions, *,
+    def abandon(self, revisions: Revisions, *, retain_bookmarks: bool = False,
                 restore_descendants: bool = False) -> list[Commit]:
         """`jj abandon`: drop commits, rebasing what sat on them.
 
+        A bookmark on an abandoned commit is deleted, as `jj abandon`
+        does; `retain_bookmarks` moves it to the parents instead.
         `restore_descendants` keeps the descendants' own trees rather
         than replaying them, which is `jj abandon --restore-descendants`.
         """
@@ -669,11 +671,12 @@ class Atomic:
         self._guard(targets)
         if restore_descendants:
             self._tx.abandon_restoring_descendants(
-                [commit.id for commit in targets])
+                [commit.id for commit in targets],
+                delete_abandoned_bookmarks=not retain_bookmarks)
         else:
             for commit in targets:
                 self._tx.abandon_commit(commit)
-            self._tx.rebase_descendants()
+            self._tx.rebase_descendants(delete_abandoned_bookmarks=not retain_bookmarks)
         return targets
 
     def duplicate(self, revisions: Revisions) -> list[Commit]:

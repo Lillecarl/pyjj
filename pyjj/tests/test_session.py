@@ -227,6 +227,20 @@ def test_bookmark_is_set_inside_the_block(session):
     assert "topic" in names
 
 
+@pytest.mark.parametrize("restore_descendants", [False, True])
+def test_abandon_deletes_the_bookmarks_on_it_as_jj_does(session, restore_descendants):
+    with session.atomic("name it") as tx:
+        tx.bookmark("gone", "@-")
+        tx.bookmark("kept", "@--")
+    with session.atomic("abandon") as tx:
+        tx.abandon("bookmarks(exact:gone)", restore_descendants=restore_descendants)
+        tx.abandon("bookmarks(exact:kept)", retain_bookmarks=True,
+                   restore_descendants=restore_descendants)
+    names = [b.name for b in session.reload()._repo.bookmarks()]
+    assert "gone" not in names
+    assert "kept" in names
+
+
 def test_a_bookmark_is_not_set_when_the_block_fails(session):
     with pytest.raises(RuntimeError):
         with session.atomic("name it") as tx:
