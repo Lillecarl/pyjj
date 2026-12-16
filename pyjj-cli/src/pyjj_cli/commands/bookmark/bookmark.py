@@ -9,8 +9,10 @@ import pyjj
 
 from ..common import (
     CommandError,
+    _commit_summary,
     _finish,
     _formatter,
+    _is_empty,
     _match_names,
     _name_matches,
     _print_ref,
@@ -177,12 +179,16 @@ def bookmark(args: argparse.Namespace) -> int:
                 if froms:
                     source_ids = {c.id.hex()
                                   for c in _resolve_all(repo, settings, froms)}
-                to_move = []
-                for bookmark in repo.bookmarks():
+                bookmarks = repo.bookmarks()
+                if names:
                     # A name is a pattern, so one argument can move a set.
-                    if names and not any(_name_matches(bookmark.name, pattern)
-                                         for pattern in names):
-                        continue
+                    matched, unmatched = _match_names(names, (b.name for b in bookmarks))
+                    if unmatched:
+                        print("Warning: No matching bookmarks for names: "
+                              + ", ".join(unmatched), file=sys.stderr)
+                    bookmarks = [b for b in bookmarks if b.name in set(matched)]
+                to_move = []
+                for bookmark in bookmarks:
                     if froms and not any(i.hex() in source_ids
                                          for i in bookmark.target_ids):
                         continue
@@ -191,23 +197,23 @@ def bookmark(args: argparse.Namespace) -> int:
                         continue
                     to_move.append(bookmark)
                 if not to_move:
-                    if names and any(_name_matches(bookmark.name, pattern)
-                                     for bookmark in repo.bookmarks()
-                                     for pattern in names):
-                        print(f"Already at {target.id.hex()[:12]}.")
-                    else:
-                        print("No bookmarks to update.")
+                    print("No bookmarks to update.", file=sys.stderr)
                     return 0
                 _warn_backwards([b.name for b in to_move
                                  if not _is_fast_forward(repo, settings,
                                                          b.target_ids, target.id)])
+                if _is_empty(repo, target) and not target.description:
+                    print("Warning: Target revision is empty.", file=sys.stderr)
                 for bookmark in to_move:
                     tx.set_bookmark(bookmark.name, target.id)
+                print(f"Moved {len(to_move)} bookmarks to "
+                      f"{_commit_summary(repo, settings, target)}", file=sys.stderr)
+                if len(to_move) > 1 and not names:
+                    print("Hint: Specify bookmark by name to update just one of "
+                          "the bookmarks.", file=sys.stderr)
                 _finish(tx, "point bookmark "
                             f"{', '.join(b.name for b in to_move)} to commit "
                             f"{target.id.hex()}", settings, ws, repo)
-                print(f"Moved {', '.join(b.name for b in to_move)} to "
-                      f"{target.id.hex()[:12]}")
         except (pyjj.JjError, CommandError) as e:
             print(f"Error: {getattr(e, 'message', e)}", file=sys.stderr)
             return 1

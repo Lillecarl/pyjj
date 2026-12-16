@@ -17,7 +17,7 @@ pyjj bookmark track <name> --remote=origin    # also: track name@origin
 pyjj bookmark untrack <name> --remote=origin
 ```
 - Backward or sideways moves (`set`, `move`) go ahead with `Warning: Moving bookmarks backwards or sideways: y` (jj 0.48+; `--allow-backwards`/`-B` is a hidden no-op). Only fast-forward-only bookmarks (a published `main`) still refuse; see [safety-and-undo.md](safety-and-undo.md).
-- `move` of a name that matches nothing: pyjj prints `No bookmarks to update.`/`Already at <id>.`; jj warns `No matching bookmarks for names`.
+- `move` of a name that matches nothing warns `No matching bookmarks for names: x`; nothing to move prints `No bookmarks to update.`. A move prints `Moved N bookmarks to <commit>`. All on stderr, as jj.
 - `create` on an existing name: `Bookmark already exists: x (use bookmark set to move it)`.
 - `rename` onto an existing name fails.
 - Fast-forward-only trunk (`main`, `master`, `trunk` with a remote): backward/sideways moves, delete and forget are refused unless `--allow-nonff`. See [remotes-and-sync.md](remotes-and-sync.md).

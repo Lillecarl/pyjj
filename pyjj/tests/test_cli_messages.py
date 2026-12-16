@@ -1,8 +1,8 @@
 """The CLI says what it did: moves report, conflicts show in `log`.
 
-`bookmark move` used to print `No bookmarks to update.` even when the
-names matched (just already there), and print nothing at all on a real
-move. `log` showed no conflict marker, so a `grep -i conflict` found
+`bookmark move` says what it moved, warns about a name that matches
+nothing, and says `No bookmarks to update.` when nothing moves, all on
+stderr as jj does. `log` showed no conflict marker, so a `grep -i conflict` found
 nothing on conflicted commits. Both sent a blind session the wrong way.
 """
 
@@ -62,7 +62,8 @@ def test_move_reports_what_moved(tmp_path):
 
     result = _run(root, "bookmark", "move", "a", "--to", "@", home=home)
     assert result.returncode == 0, result.stderr
-    assert "Moved a to " in result.stdout
+    assert result.stderr.startswith("Moved 1 bookmarks to ")
+    assert "child" in result.stderr.splitlines()[0]
 
 
 def test_move_onto_where_it_sits_is_not_a_refusal(tmp_path):
@@ -73,7 +74,7 @@ def test_move_onto_where_it_sits_is_not_a_refusal(tmp_path):
 
     result = _run(root, "bookmark", "move", "a", "--to", "a", home=home)
     assert result.returncode == 0, result.stderr
-    assert "No bookmarks to update." not in result.stdout
+    assert result.stderr == "No bookmarks to update.\n"
 
 
 def test_move_with_no_match_says_so(tmp_path):
@@ -84,7 +85,8 @@ def test_move_with_no_match_says_so(tmp_path):
 
     result = _run(root, "bookmark", "move", "zzz", "--to", "b", home=home)
     assert result.returncode == 0, result.stderr
-    assert "No bookmarks to update." in result.stdout
+    assert result.stderr == ("Warning: No matching bookmarks for names: zzz\n"
+                             "No bookmarks to update.\n")
 
 
 def test_log_marks_a_conflicted_commit(tmp_path):
