@@ -5,7 +5,7 @@
     pyjj python <this file> move TOPIC [-r REV] [--dry-run]
     pyjj wf octopus check ...        # with this file in `pyjj.extensions`
 
-`lane` and `move` are each one operation; it prints JSON on stdout and notes on stderr,
+`lane` and `move` are each one operation; each prints JSON on stdout and notes on stderr,
 then updates the stale workspaces where nothing can be lost.
 
 `check` reads the fork and prints one line per finding, problems first, each
@@ -92,6 +92,19 @@ def _revset(repo: pyjj.Repo, revisions: str) -> list[Commit]:
 
 def _resolve(repo: pyjj.Repo, revision: str) -> Commit:
     return repo[revision].raw
+
+
+def _octopus_changes(repo: pyjj.Repo, octo: Commit) -> tuple[list[str], list[str]]:
+    """The octopus's own paths, split: those the plain merge of its parents
+    leaves conflicted (a resolution, which jj re-applies on every rebase of
+    the merge) and the rest (work that belongs in a topic)."""
+    raw = repo.raw
+    paths = [e.path for e in octo.diff_from_parents(raw)]
+    trial = raw.start_transaction(repo.settings)
+    merged = trial.new_commit(repo.settings, list(octo.parent_ids)).write(raw)
+    resolved = [p for p in paths if merged.file_kind(p).endswith("conflict")]
+    del trial
+    return resolved, [p for p in paths if p not in resolved]
 
 
 # -- stale workspaces --------------------------------------------------------
@@ -220,13 +233,23 @@ def check(repo: pyjj.Repo, octopus: str = "octopus") -> Report:
         if b.target_ids and not b.has_conflict:
             names.setdefault(b.target_ids[0].hex(), []).append(b.name)
 
-    if not octo.is_empty(raw):
-        report.problem(
-            f"the octopus {_short(octo)} holds changes of its own",
-            f"move them into a topic: pyjj squash --from {octopus} --into TOPIC",
-        )
-
     parents = [raw.get_commit(p) for p in octo.parent_ids]
+    if not octo.is_empty(raw):
+        resolved, own = _octopus_changes(repo, octo)
+        if resolved:
+            report.note(
+                f"the octopus resolves conflicts between its topics in "
+                f"{', '.join(resolved)}; rewrites keep the resolution "
+                f"(pyjj diff -r {octopus} shows it)"
+            )
+        if own:
+            report.problem(
+                f"the octopus {_short(octo)} changes {', '.join(own)}, "
+                "which no conflict between its topics explains",
+                f"move them into a topic: pyjj squash --from {octopus} --into TOPIC "
+                + " ".join(own),
+            )
+
     trunk_hex = trunk.id.hex()
     tips: dict[str, Commit] = {}
     for p in parents:
@@ -325,11 +348,14 @@ def check(repo: pyjj.Repo, octopus: str = "octopus") -> Report:
         roots = _revset(repo, f"roots(conflicts() & ::{octopus}+)")
         for r in roots:
             if r.id.hex() == octo.id.hex():
+                files = [
+                    f for f in octo.list_files() if octo.file_kind(f).endswith("conflict")
+                ]
                 report.problem(
                     "the octopus is conflicted, its topics are not: two topics "
-                    "touch the same lines (see the pairs below)",
-                    "stack the dependent topic on the other, or add an "
-                    "integration merge (skill section H)",
+                    f"touch the same lines in {', '.join(files)}",
+                    f"resolve it in the octopus: pyjj new {octopus}; edit the files; "
+                    "pyjj squash (skill H). Stack instead only if one topic needs the other",
                 )
             else:
                 report.problem(
@@ -383,10 +409,16 @@ def check(repo: pyjj.Repo, octopus: str = "octopus") -> Report:
                 for f in merged.list_files()
                 if merged.file_kind(f).endswith("conflict")
             ]
-            report.note(
-                f"topics {a} and {b} conflict with each other in {', '.join(files)}",
-                "stack one on the other, or merge them in an integration commit (skill H)",
-            )
+            if any(octo.file_kind(f).endswith("conflict") for f in files):
+                report.note(
+                    f"topics {a} and {b} conflict with each other in {', '.join(files)}",
+                    "resolve it in the octopus, or stack one on the other (skill H)",
+                )
+            else:
+                report.note(
+                    f"topics {a} and {b} conflict with each other in "
+                    f"{', '.join(files)}; the octopus resolves it"
+                )
     del pairs
 
     roots = _revset(repo, f"roots(::{octopus} ~ ::trunk())")
@@ -497,6 +529,7 @@ class Outcome:
     onto: str
     dry_run: bool
     restore: str  # operation before the rewrite: `pyjj op restore` it
+    octopus_conflicts: list[str] = field(default_factory=list)
     operation: str = ""
     working_copy: str = ""
     stale_updated: list[str] = field(default_factory=list)
@@ -535,31 +568,43 @@ def _pick(repo: pyjj.Repo, octopus: str, revision: str | None) -> pyjj.Commit:
     return x
 
 
+@dataclass
+class Trial:
+    conflicts: list[str] = field(default_factory=list)  # new conflict roots in lanes
+    octopus: list[str] = field(default_factory=list)  # files the octopus newly conflicts in
+
+
 def _rewrite(
     repo: pyjj.Repo,
     description: str,
     steps: Callable[[pyjj.Transaction], None],
     *,
+    octopus: str,
     dry_run: bool,
-) -> list[str]:
-    """Run `steps` as one operation. Returns the commits that would newly
-    conflict; when there are any, or on a dry run, nothing is written."""
+) -> Trial:
+    """Run `steps` as one operation. A new conflict inside a lane refuses
+    it: nothing is written. A new conflict only in the octopus is two
+    independent topics meeting, resolved in the octopus, so it is written."""
     before = {c.change_id for c in repo.revs("conflicts()")}
-    new: list[str] = []
+    trial = Trial()
     try:
         with repo.transaction(description, allow_conflicts=True) as tx:
             steps(tx)
+            octo = tx[_bm(octopus)]
             fresh = [c.id for c in tx.revs("conflicts()") if c.change_id not in before]
-            if fresh:
-                new = [
-                    f"{c.change_id[:8]} {c.subject}"
-                    for c in tx.revs(f"roots({'|'.join(fresh)})")
-                ]
-            if new or dry_run:
+            for c in tx.revs(f"roots({'|'.join(fresh)})") if fresh else []:
+                if c.id == octo.id:
+                    trial.octopus = [
+                        p for p in octo.raw.list_files()
+                        if octo.raw.file_kind(p).endswith("conflict")
+                    ]
+                else:
+                    trial.conflicts.append(f"{c.change_id[:8]} {c.subject}")
+            if trial.conflicts or dry_run:
                 raise _Discard
     except _Discard:
         pass
-    return new
+    return trial
 
 
 def _topics(repo: pyjj.Repo, octopus: str) -> list[str]:
@@ -572,7 +617,18 @@ def _topics(repo: pyjj.Repo, octopus: str) -> list[str]:
     )
 
 
-def _finish(repo: pyjj.Repo, outcome: Outcome) -> Outcome:
+def _finish(repo: pyjj.Repo, outcome: Outcome, octopus: str) -> Outcome:
+    if outcome.octopus_conflicts:
+        files = ", ".join(outcome.octopus_conflicts)
+        how = (
+            "edit them in @, then pyjj squash"
+            if not outcome.dry_run and repo.working_copy.is_empty
+            else f"pyjj new {octopus}; edit them; pyjj squash; back to your work commit"
+        )
+        _note(
+            f"the {octopus} {'would conflict' if outcome.dry_run else 'conflicts'} in "
+            f"{files}: two topics meet there. Resolve it in the {octopus}: {how}"
+        )
     if outcome.dry_run:
         return outcome
     outcome.operation = repo.operation.id[:12]
@@ -625,14 +681,17 @@ def lane(
         return steps
 
     restore = repo.operation.id[:12]
-    conflicts = _rewrite(
-        repo, f"octopus lane {name}", steps_onto(base), dry_run=dry_run
+    trial = _rewrite(
+        repo, f"octopus lane {name}", steps_onto(base), octopus=octopus, dry_run=dry_run
     )
-    if conflicts:
+    if conflicts := trial.conflicts:
         clean = [
             t
             for t in _topics(repo, octopus)
-            if t != onto and not _rewrite(repo, "trial", steps_onto(_bm(t)), dry_run=True)
+            if t != onto
+            and not _rewrite(
+                repo, "trial", steps_onto(_bm(t)), octopus=octopus, dry_run=True
+            ).conflicts
         ]
         hint = (
             f"it applies cleanly stacked on: {', '.join(clean)}; rerun with --onto TOPIC"
@@ -644,8 +703,10 @@ def lane(
             f"{x.change_id[:8]} would conflict on {onto or 'trunk()'} at "
             f"{'; '.join(conflicts)}: {hint}"
         )
-    outcome = Outcome("lane", name, x.change_id, onto or "trunk()", dry_run, restore)
-    return _finish(repo, outcome)
+    outcome = Outcome(
+        "lane", name, x.change_id, onto or "trunk()", dry_run, restore, trial.octopus
+    )
+    return _finish(repo, outcome, octopus)
 
 
 def move(
@@ -672,15 +733,17 @@ def move(
             tx.new(_bm(octopus))
 
     restore = repo.operation.id[:12]
-    conflicts = _rewrite(repo, f"octopus move to {topic}", steps, dry_run=dry_run)
-    if conflicts:
+    trial = _rewrite(
+        repo, f"octopus move to {topic}", steps, octopus=octopus, dry_run=dry_run
+    )
+    if trial.conflicts:
         raise Refused(
-            f"{x.change_id[:8]} would conflict on {topic} at {'; '.join(conflicts)}: "
+            f"{x.change_id[:8]} would conflict on {topic} at {'; '.join(trial.conflicts)}: "
             f"it depends on another topic; stack {topic} on that one, then move "
             "(recipe H)"
         )
-    outcome = Outcome("move", topic, x.change_id, topic, dry_run, restore)
-    return _finish(repo, outcome)
+    outcome = Outcome("move", topic, x.change_id, topic, dry_run, restore, trial.octopus)
+    return _finish(repo, outcome, octopus)
 
 
 def render(report: Report) -> str:
@@ -762,7 +825,7 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         help="first apply the fixes that cannot lose work: update stale workspaces "
         "whose @ is empty, put an empty @ back on the octopus",
     )
-    ln =sub.add_parser("lane", help="Make a finished commit a new topic in the octopus")
+    ln = sub.add_parser("lane", help="Make a finished commit a new topic in the octopus")
     ln.add_argument("name", metavar="NAME", help="the new topic's bookmark")
     ln.add_argument(
         "-r", dest="revision", metavar="REVSET", help="the commit (default: @, or @- if @ is empty)"

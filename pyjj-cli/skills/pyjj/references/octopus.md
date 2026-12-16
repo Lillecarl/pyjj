@@ -23,8 +23,8 @@ The check reports a `trunk()` that is not on the upstream remote.
 
 - **Topic**: a bookmark on the last commit of its lane. A lane starts on
   `trunk()`, or on another topic when stacked (section H).
-- **Octopus**: merge of every topic tip. Holds no changes of its own. Never
-  squash, absorb or edit into it.
+- **Octopus**: merge of every topic tip. Holds nothing but resolutions of
+  conflicts between topics (H). Never squash, absorb or edit work into it.
 - **Work commit**: `@`, a child of `octopus`. Finished work moves into a
   topic (recipes below), and `@` is empty again.
 
@@ -68,14 +68,16 @@ Both:
 - X defaults to `@` when it holds changes, else `@-` when `@` is empty
   (after `pyjj commit`). X must sit in `octopus..@`, be described, non-empty,
   not a merge.
-- One operation. A rewrite that would newly conflict is refused, nothing
-  written. `lane` names the topics X applies cleanly onto: rerun with
-  `--onto TOPIC`. `move` refused: X depends on another topic; stack TOPIC
-  on it (H), then `move` again.
+- One operation. A rewrite that would newly conflict inside a lane is
+  refused, nothing written. `lane` names the topics X applies cleanly onto:
+  rerun with `--onto TOPIC`. `move` refused: X depends on another topic;
+  stack TOPIC on it (H), then `move` again.
+- A new conflict only in the octopus is written: two topics meet there.
+  `octopus_conflicts` lists the files; resolve them in the octopus (H).
 - Ends with `@` on the octopus. Stale workspaces with an empty `@` and no
   unsnapshotted edits are updated; others are listed with their fix.
-- stdout: JSON (`ok`, `commit`, `operation`, `restore`, `stale_updated`,
-  `stale_left`, or `refused`). stderr: notes, including
+- stdout: JSON (`ok`, `commit`, `octopus_conflicts`, `operation`, `restore`,
+  `stale_updated`, `stale_left`, or `refused`). stderr: notes, including
   `undo: pyjj op restore ID`. Exit 1 on refusal. `--dry-run` writes nothing.
 
 The recipes below stay as the manual fallback.
@@ -85,9 +87,8 @@ Before a rewrite, note `pyjj op log --no-graph --limit 1`; on any mess,
 reports `Would write N commits` and any new conflicts. A successful rewrite
 prints nothing: run the check or `pyjj log -r 'trunk()::'` to see the result.
 
-`pyjj diff -r octopus`, `pyjj show octopus` and `pyjj log --stat` wrongly list
-the topics' files for a merge (a pyjj bug). To see whether the octopus is
-empty, use the check or `pyjj log -r octopus`, which says `(empty)`.
+`pyjj diff -r octopus` shows what the octopus itself changes against the
+merge of its topics: its resolutions, nothing else.
 
 ## Recipes
 
@@ -204,12 +205,31 @@ run the two commands above.
 
 ### H. Two topics touch the same lines
 
-Signs: the check prints `topics A and B conflict with each other`, or the
-octopus is the only conflicted commit, or moving a commit onto a topic would
-conflict on that topic alone.
+Signs: the octopus is the only conflicted commit (the check prints `the
+octopus is conflicted, its topics are not`), or `lane` or `move`
+report `octopus_conflicts`, or moving a commit onto a topic would conflict
+on that topic alone (then only stacking helps).
 
-**The later work depends on the earlier topic: stack it.** This is the
-default.
+**Independent topics only collide in text: resolve in the octopus.** The
+default. Each topic stays as it is and goes upstream on its own. Do not
+change a topic's content just to avoid the collision.
+```
+# 1. @ an empty child of the octopus: the conflicted files are on disk, go on.
+#    @ holds work: note W, then pyjj new octopus
+# 2. edit each conflicted file (F, steps 2-4)
+pyjj squash          # 3. the resolution goes into the octopus; @ is empty on it again
+# 4. only if you noted W: pyjj edit W
+```
+The resolution is made once. jj re-applies it on every later rewrite: move,
+lane, squash into a topic, sync. Only a commit that changes the resolved
+lines again brings the conflict back, small: the resolution against the new
+text. Resolve it the same way. The check notes `the octopus resolves
+conflicts ...`; `pyjj diff -r octopus` shows the resolution.
+
+Only resolutions go in the octopus. The check flags any other path it
+changes, and absorb keeps out of it through `--into 'trunk()..octopus-'`.
+
+**The later topic needs the earlier one to work: stack it.**
 ```
 pyjj rebase -s 'roots(trunk()..LATER)' -d EARLIER   # LATER's lane now starts on EARLIER's tip
 ```
@@ -218,21 +238,6 @@ Resolve any conflict this leaves in LATER's lane (F), then continue the recipe
 check prints `stacked on EARLIER`. Cost: LATER can go upstream only after
 EARLIER, and every LATER commit gets a new commit id (a pushed LATER must be
 force-pushed; ask the user).
-
-**The topics are independent and only collide in text: integrate them.**
-```
-pyjj new A B -m "integrate: A + B"                    # 1. a merge of the two tips (note W first)
-# 2. resolve the conflict in it (F, steps 2-4), no squash needed
-pyjj bookmark create integ/A-B -r @
-pyjj rebase -s octopus -d 'octopus- ~ A ~ B' -d integ/A-B   # 3. octopus merges the integration instead
-# 4. back to W
-```
-A and B stay independent for upstream. The resolution lives in a named
-commit, not in the octopus. Recipes C and B on A or B still work; after a
-change to A or B, run the check.
-
-Never resolve in the octopus itself: absorb and squash would then treat it as
-a topic.
 
 ## Several agents at once
 

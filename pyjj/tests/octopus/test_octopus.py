@@ -157,7 +157,12 @@ def solve_cross_lane(lab: Lab) -> None:
     pj(lab.fork, "new", "octopus")
 
 
+def solve_collide(lab: Lab) -> None:
+    _resolve_k2(lab, "alpha+beta")
+
+
 SOLUTIONS = {
+    "collide": solve_collide,
     "absorb": solve_absorb,
     "move": solve_move,
     "squash": solve_squash,
@@ -429,4 +434,56 @@ def test_check_refuses_changes_in_the_octopus(tmp_path: Path) -> None:
     pj(lab.fork, "squash", "--from", "@", "--into", "octopus", "notes.txt")
     result = _octopus_check(lab)
     assert result.returncode == 1
-    assert "holds changes of its own" in result.stdout
+    assert "changes notes.txt, which no conflict between its topics explains" in result.stdout
+    assert "--into TOPIC notes.txt" in result.stdout
+
+
+def _octopus_k2(lab: Lab) -> str:
+    text = pj(lab.fork, "file", "show", "-r", "octopus", "config.txt")
+    return next(line for line in text.splitlines() if line.startswith("k2 = "))
+
+
+def test_a_resolution_in_the_octopus_survives_rewrites(tmp_path: Path) -> None:
+    """jj re-applies a merge's own diff on every rebase of it, so the
+    resolution is made once: not after a move, not after a sync."""
+    lab = build("collide", tmp_path / "lab")
+    solve_collide(lab)
+    result = _octopus_check(lab)
+    assert result.returncode == 0, result.stdout
+    assert "the octopus resolves conflicts between its topics in config.txt" in result.stdout
+    assert "topics alpha and beta conflict with each other in config.txt; the octopus resolves it" in result.stdout
+
+    (lab.fork / "gamma.md").write_text("gamma notes\n")
+    pj(lab.fork, "describe", "-m", "gamma: notes")
+    code, out, err = _octopus(lab.fork, "move", "gamma")
+    assert (code, out["octopus_conflicts"]) == (0, []), err
+
+    lab.upstream_commit("project: readme", lambda d: (d / "README.md").write_text("# p\n"))
+    solve_sync_clean(lab)
+    assert pj(lab.fork, "log", "-r", "conflicts()", "--no-graph", "-T", "{{ 'x' }}") == ""
+    assert _octopus_k2(lab) == "k2 = alpha+beta"
+    assert _octopus_check(lab).returncode == 0
+
+
+def solve_sync_clean(lab: Lab) -> None:
+    pj(lab.fork, "git", "fetch", "--remote", "upstream")
+    pj(lab.fork, "rebase", "-b", "octopus", "-d", "trunk()", "--skip-emptied")
+
+
+def test_a_topic_rewriting_the_resolved_line_conflicts_again(tmp_path: Path) -> None:
+    """Only a change to the resolved line itself brings the conflict back,
+    and the check then names the octopus, not a lane."""
+    lab = build("collide", tmp_path / "lab")
+    solve_collide(lab)
+    pj(lab.fork, "new", "alpha", "-m", "alpha: retune k2")
+    set_line(lab.fork / "config.txt", "k2", "alpha2")
+    pj(lab.fork, "bookmark", "set", "alpha", "-r", "@")
+    pj(lab.fork, "rebase", "-s", "octopus", "-d", "alpha", "-d", "beta", "-d", "gamma")
+    pj(lab.fork, "new", "octopus")
+    result = _octopus_check(lab)
+    assert result.returncode == 1
+    assert "the octopus is conflicted, its topics are not" in result.stdout
+    assert "resolve it in the octopus: pyjj new octopus" in result.stdout
+    _resolve_k2(lab, "alpha2+beta")
+    assert _octopus_check(lab).returncode == 0
+

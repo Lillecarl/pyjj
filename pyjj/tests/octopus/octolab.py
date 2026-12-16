@@ -575,6 +575,41 @@ working copy empty on top of the octopus.
 )((_cross_setup, _cross_check))
 
 
+def collide(lab: Lab) -> None:
+    """beta gains a commit on the line alpha sets: the octopus conflicts,
+    the lanes do not."""
+    f = lab.fork
+    pj(f, "new", "beta", "-m", "beta: tune k2")
+    set_line(f / "config.txt", "k2", "beta")
+    pj(f, "bookmark", "set", "beta", "-r", "@")
+    pj(f, "rebase", "-s", "octopus", "-d", "alpha", "-d", "beta", "-d", "gamma")
+    pj(f, "new", "octopus")
+
+
+def _collide_check(lab: Lab, s: State) -> list[str]:
+    bad = file_in(s, "alpha", "config.txt", "k2 = alpha\n") + file_in(
+        s, "beta", "config.txt", "k2 = beta\n"
+    )
+    merged = s.tip_files("octopus").get("config.txt", "")
+    if "k2 = alpha+beta\n" not in merged:
+        bad.append("config.txt in the octopus does not set k2 = alpha+beta")
+    if "k8 = gamma\n" not in merged:
+        bad.append("config.txt in the octopus lost gamma's k8 = gamma")
+    return bad + wc_is_empty(s)
+
+
+scenario(
+    "collide",
+    """
+Topics alpha and beta both set `k2` in config.txt, so the octopus is in
+conflict. The two topics are independent: neither needs the other, and
+each goes upstream on its own. In the fork, k2 must be `alpha+beta`. Make
+it so. Keep both topics as they are, leave no conflicts, and leave the
+working copy empty on top of the octopus.
+""",
+)((collide, _collide_check))
+
+
 # -- entry points -----------------------------------------------------------
 
 
