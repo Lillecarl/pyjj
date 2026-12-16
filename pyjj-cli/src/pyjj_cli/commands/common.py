@@ -463,10 +463,16 @@ def _run_editor_raw(settings: pyjj.raw.UserSettings, content: str,
         path = f.name
     try:
         subprocess.run([*argv, path], check=True)
-        with open(path, encoding="utf-8", errors="surrogateescape") as f:
-            edited = f.read()
-    finally:
-        os.unlink(path)
+    except subprocess.CalledProcessError as e:
+        # jj's wording, and like jj the file stays for the user to recover.
+        name = "description" if suffix == ".jjdescription" else "file"
+        raise CommandError(
+            f"Failed to edit {name}\n"
+            f"Caused by: Editor '{editor_cmd}' exited with exit status: {e.returncode}\n"
+            f"Hint: Edited {name} is left in {path}") from None
+    with open(path, encoding="utf-8", errors="surrogateescape") as f:
+        edited = f.read()
+    os.unlink(path)
     return edited
 
 
@@ -1598,7 +1604,13 @@ def _run_diff_tool(settings: pyjj.raw.UserSettings, tool: str, before: FileBytes
             .replace("$output", str(right_dir))
             for arg in args_tmpl
         ]
-        subprocess.run(argv, check=True)
+        try:
+            subprocess.run(argv, check=True)
+        except subprocess.CalledProcessError as e:
+            raise CommandError(
+                "Failed to edit diff\n"
+                f"Caused by: Tool exited with exit status: {e.returncode} "
+                "(run with --debug to see the exact invocation)") from None
 
         selections: dict[str, bytes | None] = {}
         for rel in set(before) | set(after):
