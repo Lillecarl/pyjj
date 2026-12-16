@@ -6630,3 +6630,15 @@ def test_diff_of_a_revision_set_with_a_gap_fails(pair: RepoPair) -> None:
     """one::@ leaves two out, a hole between root and head."""
     _clean_merge(pair)
     assert pair.op(jj=["diff", "-r", f"({rev('one')})::@"], may_fail=True) != 0
+
+
+def test_an_unresolvable_trunk_alias_falls_back_to_root(pair: RepoPair) -> None:
+    """A trunk() alias naming a gone remote bookmark warns and runs with
+    trunk() as root(), on both sides (#38)."""
+    chain(pair)
+    pair.add_config("[revset-aliases]\n'trunk()' = 'master@origin'")
+    pair.assert_output(["log", "-T", "builtin_log_compact"])
+    pair.assert_output(["log", "-r", "trunk()", "-T", "builtin_log_compact"])
+    pair.assert_output(["bookmark", "list"])
+    pair.op(jj=["new", "-m", "after"])
+    pair.assert_parity()

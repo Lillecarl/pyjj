@@ -783,7 +783,27 @@ def _load(args: argparse.Namespace):
         pyjj.raw.UserSettings.for_repo(probe.repo_path, probe.workspace_root), probe
     )
     ws, repo = _open(settings, args)
-    return settings, ws, repo
+    return _trunk_fallback(settings, repo), ws, repo
+
+
+def _trunk_fallback(settings: pyjj.raw.UserSettings,
+                    repo: pyjj.raw.ReadonlyRepo) -> pyjj.raw.UserSettings:
+    """jj's `try_resolve_trunk_alias`: a `trunk()` alias naming
+    something gone (a renamed remote branch) is not fatal. jj warns and
+    runs the command with `trunk()` set to `root()`; an alias that does
+    not parse is left for the command to report."""
+    try:
+        repo.revset(settings, "trunk()")
+    except pyjj.RevsetEvalError as e:
+        print(f"Warning: Failed to resolve `revset-aliases.trunk()`: "
+              f"{getattr(e, 'message', e)}\n"
+              "The `trunk()` alias is temporarily set to `root()`.\n"
+              "Hint: Use `pyjj config edit --repo` to adjust the `trunk()` alias.",
+              file=sys.stderr)
+        return settings.with_command_args([("config", 'revset-aliases."trunk()"="root()"')])
+    except pyjj.JjError:
+        pass
+    return settings
 
 def _reload(settings: pyjj.raw.UserSettings, args: argparse.Namespace):
     """Re-open the workspace at its current head, reusing `settings`.
