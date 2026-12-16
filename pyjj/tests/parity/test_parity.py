@@ -6783,6 +6783,23 @@ def test_status_marks_conflicted_and_unsynced_bookmarks(pair: RepoPair) -> None:
     assert "c??" in default and "d*" in default and "d@git" in default, default
 
 
+def test_log_marks_a_divergent_change(pair: RepoPair) -> None:
+    """Each version of a divergent change shows its offset and
+    `(divergent)`, in the default row as in jj's (#57)."""
+    chain(pair)
+    pair.op(jj=["describe", "-r", rev("two"), "-m", "two again"])
+    pair.op(jj=["describe", "-r", rev("two"), "-m", "two, once more", "--at-op", "@-"])
+    pair.op(jj=["status"])
+    # Which version is `@` follows the tied operation merge (see
+    # `_sorted_targets`), so the rows compare as a set.
+    # The offsets follow that merge too, so their digits are masked.
+    jj_rows, py_rows = (sorted(re.sub(r"/\d+ ", "/N ", out).splitlines()) for out in pair.outputs(
+        ["log", "-r", "all()", "-T", "builtin_log_compact", "--no-graph"]))
+    assert jj_rows == py_rows
+    _, default = pair.outputs(["log", "-r", "all()"])
+    assert default.count("(divergent)") == 2 and "/0" in default and "/1" in default, default
+
+
 _IMMUTABLE_MAIN = ["--config", 'revset-aliases."immutable_heads()"="main"']
 
 

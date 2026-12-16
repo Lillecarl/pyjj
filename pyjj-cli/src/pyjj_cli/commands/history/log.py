@@ -26,6 +26,7 @@ import pyjj
 from ...formatter import Line, render_block, separate
 from ..common import (
     CommandError,
+    _change_id_spans,
     _cli_fileset,
     _commit_body_spans,
     _commit_glyph,
@@ -454,10 +455,7 @@ def _default_lines(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings,
     colours them the same way. The order is this project's: the two ids
     together, then who and when.
     """
-    change = _short_id_spans(
-        commit.change_id.reverse_hex(),
-        repo.shortest_change_id_prefix_len(commit.change_id, settings),
-        "change_id")
+    change, marker = _change_id_spans(repo, settings, commit)
     ids = _short_id_spans(
         commit.id.hex(),
         repo.shortest_commit_id_prefix_len(commit.id, settings),
@@ -477,11 +475,13 @@ def _default_lines(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings,
     # What `jj log` prints after a conflicted row, under the palette's
     # own `conflict` style: without it a `grep -i conflict` over `log`
     # output finds nothing on conflicted commits.
-    marker = [[("conflict", "conflict")]] if commit.has_conflict else []
+    markers = [[(f"({marker})", marker)]] if marker else []
+    if commit.has_conflict:
+        markers.append([("conflict", "conflict")])
     return [
         Line(separate([change, ids, *refs, [(author, "author")],
                        [(stamp, "author timestamp local format")],
-                       *marker]), kind),
+                       *markers]), kind),
         Line([(first_line, "description first_line")] if first_line
              else [("(no description set)", "description placeholder")],
              kind),

@@ -2831,6 +2831,31 @@ def _commit_glyph(kind: str) -> str:
     return "○"
 
 
+def _change_id_spans(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings,
+                     commit: pyjj.raw.Commit, kw: str = "") -> tuple[list[Span], str]:
+    """A row's change id, and `hidden` or `divergent` when one applies.
+
+    A hidden or divergent version carries its offset, `/2`, because the
+    bare change id names the visible one and jj resolves
+    `<change id>/2` as a revset. `kw` is `_commit_header_spans`'s.
+    """
+    under = " ".join(part for part in (kw, "change_offset") if part)
+    hidden = commit.is_hidden(repo)
+    divergent = not hidden and commit.is_divergent(repo)
+    marker = "hidden" if hidden else "divergent" if divergent else ""
+    change = [(text, f"{marker} {' '.join(p for p in (kw, labels) if p)}".strip())
+              for text, labels in _short_id_spans(
+                  commit.change_id.reverse_hex(),
+                  repo.shortest_change_id_prefix_len(commit.change_id, settings),
+                  "change_id")]
+    if marker:
+        offset = commit.change_offset(repo)
+        if offset is not None:
+            change.append(("/", f"{marker} change_offset"))
+            change.append((str(offset), f"{marker} {under}"))
+    return change, marker
+
+
 def _ref_name_spans(name: str, label: str) -> list[Span]:
     """One name from `_summary_bookmarks`, labelled as jj's `CommitRef`:
     the name under `<label> name`, a `??` or `*` sigil under `label`."""
@@ -2861,25 +2886,7 @@ def _commit_header_spans(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSet
     def under(*names: str) -> str:
         return " ".join(part for part in (kw, *names) if part)
 
-    hidden = commit.is_hidden(repo)
-    divergent = not hidden and commit.is_divergent(repo)
-    marker = "hidden" if hidden else "divergent" if divergent else ""
-
-    change = [(text, f"{marker} {under(labels)}".strip()) for text, labels
-              in _short_id_spans(
-                  commit.change_id.reverse_hex(),
-                  repo.shortest_change_id_prefix_len(commit.change_id,
-                                                     settings),
-                  "change_id")]
-    if marker:
-        # The offset is how a reader addresses this version: jj
-        # resolves `<change id>/2` as a revset. Only a hidden or
-        # divergent version carries one, since the bare change id names
-        # the visible one.
-        offset = commit.change_offset(repo)
-        if offset is not None:
-            change.append(("/", f"{marker} change_offset"))
-            change.append((str(offset), f"{marker} {under('change_offset')}"))
+    change, marker = _change_id_spans(repo, settings, commit, kw)
 
     if author is not None:
         who = [(author, under("author"))]
