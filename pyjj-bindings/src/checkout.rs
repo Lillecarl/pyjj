@@ -608,6 +608,32 @@ pub fn has_unrecorded_changes(
     Ok(new_tree.tree_ids_and_labels() != old_tree.tree_ids_and_labels())
 }
 
+/// The merge jj's `load_op_head` runs when it finds several operation
+/// heads (`cli/src/cli_util.rs`): jj's description, this workspace, and
+/// the command line as the `args` attribute.
+pub fn reconcile_operations(workspace: &Workspace, args: Option<String>) -> PyResult<Option<usize>> {
+    let loader = workspace.repo_loader();
+    let mut rebased = None;
+    pollster::block_on(jj_lib::op_heads_store::resolve_op_heads(
+        loader.op_heads_store().as_ref(),
+        loader.op_store(),
+        async |op_heads| -> Result<jj_lib::operation::Operation, jj_lib::repo::RepoLoaderError> {
+            let (merged, num_rebased) = loader
+                .merge_operations(
+                    op_heads,
+                    Some(workspace.workspace_name()),
+                    Some("reconcile divergent operations"),
+                    args.map(|args| ("args".to_owned(), args)),
+                )
+                .await?;
+            rebased = Some(num_rebased);
+            Ok(merged.operation().clone())
+        },
+    ))
+    .map_err(crate::errors::map_repo_load_err)?;
+    Ok(rebased)
+}
+
 fn load_head(workspace: &Workspace) -> PyResult<Arc<ReadonlyRepo>> {
     pollster::block_on(workspace.load_at_head())
         .map_err(|err| crate::errors::RepoLoadError::new_err(err.to_string()))

@@ -6728,6 +6728,19 @@ def _sorted_targets(stderr: str) -> str:
                   lambda m: m.group(1) + ", ".join(sorted(m.group(2).split(", "))), stderr)
 
 
+def test_merging_concurrent_operations_reports_as_jj_does(pair: RepoPair) -> None:
+    """The next command after two concurrent operations says it merged
+    them, and how many commits the merge rebased."""
+    chain(pair)
+    pair.op(jj=["describe", "-r", rev("one"), "-m", "one, renamed"])
+    pair.op(jj=["describe", "-r", rev("two"), "-m", "two, renamed", "--at-op", "@-"])
+    pair.op(jj=["status"])
+    jj_err, py_err = pair.stderr
+    assert jj_err.startswith("Concurrent modification detected"), jj_err
+    assert jj_err == py_err
+    pair.assert_parity()
+
+
 _IMMUTABLE_MAIN = ["--config", 'revset-aliases."immutable_heads()"="main"']
 
 

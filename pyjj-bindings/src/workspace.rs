@@ -725,6 +725,18 @@ impl PyWorkspace {
         })
     }
 
+    /// Merge concurrent operation heads into one, as jj does before a
+    /// command loads the repo, recording `args` as the command line.
+    /// `None` when there is one head; else how many commits the merge
+    /// rebased onto commits the other operation rewrote.
+    ///
+    /// `load_at_head()` merges the same way but says nothing, so a caller
+    /// that reports what jj reports calls this first.
+    #[pyo3(signature = (args=None))]
+    fn reconcile_operations(&self, py: Python<'_>, args: Option<String>) -> PyResult<Option<usize>> {
+        self.with_ws(py, move |inner| crate::checkout::reconcile_operations(inner, args))
+    }
+
     /// Snapshot the on-disk working copy into the working-copy commit's
     /// tree, committing that as a new operation. Returns
     /// `(new_repo, stats_dict)`. See `pyjj_bindings.checkout` module docs.

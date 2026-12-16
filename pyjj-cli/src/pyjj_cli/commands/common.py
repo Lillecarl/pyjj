@@ -585,6 +585,12 @@ def _open(settings: pyjj.raw.UserSettings, args: argparse.Namespace):
     if at_op:
         repo = ws.load_at_head()
         return ws, repo.load_at_operation(_resolve_operation(repo, at_op))
+    rebased = ws.reconcile_operations(_operation_args())
+    if rebased is not None:
+        print("Concurrent modification detected, resolving automatically.", file=sys.stderr)
+        if rebased:
+            print(f"Rebased {rebased} descendant commits onto commits rewritten by "
+                  "other operation.", file=sys.stderr)
     if _IGNORE_WORKING_COPY:
         return ws, ws.load_at_head()
     repo, stats = ws.snapshot(settings, _operation_args())
