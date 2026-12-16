@@ -12,6 +12,7 @@ from pyjj import workspaces
 from ..common import (
     CommandError,
     command,
+    print_error,
     read_repo,
 )
 from .workspace_forget import report_unlinked
@@ -90,7 +91,7 @@ def workspace_remove(args: argparse.Namespace) -> int:
         try:
             targets = [workspaces.removal_target(settings, ws, name) for name in known]
         except workspaces.RemoveRefused as e:
-            print(f"Error: {e.message}", file=sys.stderr)
+            print_error(e)
             if e.hint is not None:
                 print(f"Hint: {e.hint}", file=sys.stderr)
             return 1
@@ -98,6 +99,6 @@ def workspace_remove(args: argparse.Namespace) -> int:
             heads = snapshot_targets(settings, targets)
             remove_targets(settings, ws, targets, heads)
         except (pyjj.JjError, CommandError) as e:
-            print(f"Error: {getattr(e, 'message', str(e))}", file=sys.stderr)
+            print_error(e)
             return 1
         return 0

@@ -10,6 +10,7 @@ from ..common import (
     _check_rewritable,
     _finish,
     command,
+    print_error,
     write_tx,
 )
 
@@ -43,7 +44,7 @@ def arrange(args: argparse.Namespace) -> int:
         try:
             prepared = mutations.arrange_targets(repo, settings, revset)
         except mutations.ArrangeRefused as e:
-            print(f"Error: {e}", file=sys.stderr)
+            print_error(e)
             print(f"Hint: {e.hint}", file=sys.stderr)
             return 1
         if prepared is None:

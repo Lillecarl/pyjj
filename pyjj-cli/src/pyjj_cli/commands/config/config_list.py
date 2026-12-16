@@ -13,6 +13,7 @@ from ..common import (
     CommandError,
     _compile_template,
     _pyjj_template,
+    print_error,
     settings_for,
 )
 from .config_set import _scope
@@ -51,7 +52,7 @@ def config_list(args: argparse.Namespace) -> int:
         settings = settings_for(args)
         layers = settings.config_layers()
     except (pyjj.JjError, CommandError, OSError) as e:
-        print(f"Error: {getattr(e, 'message', str(e))}", file=sys.stderr)
+        print_error(e)
         return 1
 
     # jj marks what is overridden across every layer first, then keeps
@@ -87,7 +88,7 @@ def config_list(args: argparse.Namespace) -> int:
                 path=row.path,
             ))
         except CommandError as e:
-            print(f"Error: {e}", file=sys.stderr)
+            print_error(e)
             return 1
     if not rows:
         print("Warning: No matching config variables found", file=sys.stderr)

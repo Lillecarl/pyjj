@@ -29,6 +29,7 @@ from .common import (
     _load,
     _resolve_all,
     _start_transaction,
+    print_error,
 )
 
 if TYPE_CHECKING:
@@ -56,7 +57,7 @@ def run(args: argparse.Namespace) -> int:
     try:
         settings, ws, repo = _load(args)
     except (pyjj.WorkspaceLoadError, pyjj.RepoLoadError) as e:
-        print(f"Error: {e.message}", file=sys.stderr)
+        print_error(e)
         return 1
 
     try:
@@ -147,8 +148,8 @@ def run(args: argparse.Namespace) -> int:
         _finish(tx, f"run: rewrite {count} commits", settings, ws, repo)
         return _failed_runs(spec, failures)
     except (CommandError, pyjj.PyjjError) as e:
-        print(f"Error: {e}", file=sys.stderr)
+        print_error(e)
         return 1
     except pyjj.JjError as e:
-        print(f"Error: {getattr(e, 'message', e)}", file=sys.stderr)
+        print_error(e)
         return 1

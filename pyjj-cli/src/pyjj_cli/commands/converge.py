@@ -26,6 +26,7 @@ from .common import (
     _check_rewritable,
     _finish,
     command,
+    print_error,
     write_tx,
 )
 
@@ -86,7 +87,7 @@ def converge(args: argparse.Namespace) -> int:
             except _converge.ConvergeRefused as e:
                 for kind in e.missing:
                     print(f"Could not determine which {kind} to use.", file=sys.stderr)
-                print(f"Error: {e.message}", file=sys.stderr)
+                print_error(e)
                 if e.hint:
                     print(f"Hint: {e.hint}", file=sys.stderr)
                 return 1
@@ -104,6 +105,6 @@ def converge(args: argparse.Namespace) -> int:
                     settings, ws, repo)
             return 0
         except (pyjj.JjError, CommandError) as e:
-            print(f"Error: {getattr(e, 'message', e)}", file=sys.stderr)
+            print_error(e)
             return 1
         return 0

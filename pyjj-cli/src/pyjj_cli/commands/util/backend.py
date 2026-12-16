@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 
 import pyjj
 
-from ...commands.common import CommandError, _workspace_path, apply_config_args
+from ...commands.common import CommandError, _workspace_path, apply_config_args, print_error
 
 if TYPE_CHECKING:
     import argparse
@@ -25,7 +25,7 @@ def util_backend_name(args: argparse.Namespace) -> int:
         repo = ws.load_at_head()
     except (pyjj.JjError, pyjj.WorkspaceLoadError, pyjj.RepoLoadError,
             CommandError) as e:
-        print(f"Error: {getattr(e, 'message', str(e))}", file=sys.stderr)
+        print_error(e)
         return 1
     print(repo.backend_name)
     return 0

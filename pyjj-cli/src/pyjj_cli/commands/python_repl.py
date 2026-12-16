@@ -26,7 +26,7 @@ from __future__ import annotations
 import sys
 from typing import TYPE_CHECKING
 
-from .common import CommandError, ConfigArgsError, _workspace_path, settings_for
+from .common import CommandError, ConfigArgsError, _workspace_path, print_error, settings_for
 
 if TYPE_CHECKING:
     import argparse
@@ -86,7 +86,7 @@ def python_repl(args: argparse.Namespace) -> int:
     except SystemExit as e:
         return int(e.code or 0)
     except CommandError as e:
-        print(f"Error: {e}", file=sys.stderr)
+        print_error(e)
         return 1
     finally:
         sys.argv = saved

@@ -19,8 +19,9 @@ macro_rules! py_error {
         #[pymethods]
         impl $name {
             #[new]
-            fn new(message: String) -> PyClassInitializer<Self> {
-                PyClassInitializer::from($base { message }).add_subclass(Self {})
+            #[pyo3(signature = (message, hints=None))]
+            fn new(message: String, hints: Option<Vec<String>>) -> PyClassInitializer<Self> {
+                PyClassInitializer::from($base::new(message, hints)).add_subclass(Self {})
             }
         }
 
@@ -28,6 +29,11 @@ macro_rules! py_error {
             #[allow(dead_code)]
             pub fn new_err(msg: impl Into<String>) -> PyErr {
                 PyErr::new::<$name, _>((msg.into(),))
+            }
+
+            #[allow(dead_code)]
+            pub fn new_err_hinted(msg: impl Into<String>, hints: Vec<String>) -> PyErr {
+                PyErr::new::<$name, _>((msg.into(), Some(hints)))
             }
         }
     };
@@ -38,13 +44,24 @@ macro_rules! py_error {
 pub struct JjError {
     #[pyo3(get)]
     pub message: String,
+    /// What jj prints as `Hint:` lines under the error, in order. A hint
+    /// that names a command names `jj`; a CLI prints its own name there.
+    #[pyo3(get, set)]
+    pub hints: Vec<String>,
 }
 
 #[pymethods]
 impl JjError {
     #[new]
-    fn new(message: String) -> Self {
-        Self { message }
+    #[pyo3(signature = (message, hints=None))]
+    fn new(message: String, hints: Option<Vec<String>>) -> Self {
+        Self { message, hints: hints.unwrap_or_default() }
+    }
+
+    // The arguments carry the hints too, so the default `str()` would
+    // print the tuple.
+    fn __str__(&self) -> String {
+        self.message.clone()
     }
 }
 

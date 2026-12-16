@@ -13,6 +13,7 @@ from ..common import (
     _finish,
     _resolve_one,
     command,
+    print_error,
     write_tx,
 )
 
@@ -56,5 +57,5 @@ def bookmark_advance(args: argparse.Namespace) -> int:
                     settings, ws, repo)
             return 0
     except (pyjj.JjError, pyjj.PyjjError, CommandError) as e:
-        print(f"Error: {getattr(e, 'message', e)}", file=sys.stderr)
+        print_error(e)
         return 1

@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 
 import pyjj
 
-from ..common import CommandError, _finish, _load, _reload, _start_transaction
+from ..common import CommandError, _finish, _load, _reload, _start_transaction, print_error
 
 if TYPE_CHECKING:
     import argparse
@@ -35,7 +35,7 @@ def bisect_run(args: argparse.Namespace) -> int:
     try:
         settings, ws, repo = _load(args)
     except (pyjj.WorkspaceLoadError, pyjj.RepoLoadError) as e:
-        print(f"Error: {e.message}", file=sys.stderr)
+        print_error(e)
         return 1
 
     # The op to roll back to. Captured before the search creates anything.
@@ -44,7 +44,7 @@ def bisect_run(args: argparse.Namespace) -> int:
     try:
         bisector = pyjj.raw.Bisector(repo, settings, list(args.range))
     except (pyjj.JjError, ValueError) as e:
-        print(f"Error: {getattr(e, 'message', e)}", file=sys.stderr)
+        print_error(e)
         return 1
 
     # `argparse.REMAINDER` keeps a leading `--` separator; jj's clap does not.
@@ -66,7 +66,7 @@ def bisect_run(args: argparse.Namespace) -> int:
             _finish(tx, f"Updated to revision {commit_id_hex} for bisection",
                     settings, ws, repo)
         except (pyjj.JjError, CommandError) as e:
-            print(f"Error: {getattr(e, 'message', e)}", file=sys.stderr)
+            print_error(e)
             return 1
         return None
 
@@ -128,7 +128,7 @@ def bisect_run(args: argparse.Namespace) -> int:
         try:
             ws, repo = _reload(settings, args)
         except (pyjj.WorkspaceLoadError, pyjj.RepoLoadError) as e:
-            print(f"Error: {e.message}", file=sys.stderr)
+            print_error(e)
             raise _Stop(1) from e
         return evaluation
 
@@ -150,7 +150,7 @@ def bisect_run(args: argparse.Namespace) -> int:
         print("Error: Bisection preconditions failed", file=sys.stderr)
         return 1
     except (pyjj.JjError, pyjj.PyjjError, ValueError) as e:
-        print(f"Error: {getattr(e, 'message', e)}", file=sys.stderr)
+        print_error(e)
         return 1
 
     _print_search_complete()

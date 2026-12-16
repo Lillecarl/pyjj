@@ -11,6 +11,7 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from ..common import print_error
 from .markdown_help import (
     _children,
     _name,
@@ -38,7 +39,7 @@ def util_install_man_pages(args: argparse.Namespace) -> int:
             extra = sorted(GLOBAL_FLAGS_OUTSIDE_ARGPARSE) if sub is parser else ()
             (man1 / f"{name}.1").write_text(_page(name, path, sub, about, extra))
     except OSError as e:
-        print(f"Error: {e}", file=sys.stderr)
+        print_error(e)
         return 1
     return 0
 

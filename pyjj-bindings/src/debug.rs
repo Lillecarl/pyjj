@@ -119,7 +119,7 @@ pub fn debug_revset(
     let symbol_resolver = SymbolResolver::new(repo_ref, extensions.symbol_resolvers());
     let (mut expression, other_repos) =
         pollster::block_on(expression.resolve_user_expression(repo_ref, &symbol_resolver))
-            .map_err(map_revset_eval_err)?
+            .map_err(|err| crate::revset::map_revset_resolution_err(&err))?
             .into_inner();
     writeln!(out, "-- Resolved:\n{expression:#?}\n").unwrap();
     if !no_optimize {

@@ -15,6 +15,7 @@ from ..common import (
     _parent_commits,
     _print_diff_files,
     _warn_unmatched_paths,
+    print_error,
     read_repo,
     use_color,
 )
@@ -77,7 +78,7 @@ def interdiff(args: argparse.Namespace) -> int:
                                               target.roots, target.heads,
                                               settings, paths)
     except (pyjj.JjError, CommandError) as e:
-        print(f"Error: {getattr(e, 'message', str(e))}", file=sys.stderr)
+        print_error(e)
         return 1
 
     # jj compares the descriptions too, and prints that block first.

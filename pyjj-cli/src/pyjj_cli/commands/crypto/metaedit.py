@@ -14,6 +14,7 @@ from ..common import (
     _finish,
     _resolve_all,
     complete_newline,
+    print_error,
     write_tx,
 )
 
@@ -58,7 +59,7 @@ def metaedit(args: argparse.Namespace) -> int:
                     settings, ws, repo)
             return 0
     except (pyjj.JjError, CommandError) as e:
-        print(f"Error: {getattr(e, 'message', str(e))}", file=sys.stderr)
+        print_error(e)
         return 1
 
 

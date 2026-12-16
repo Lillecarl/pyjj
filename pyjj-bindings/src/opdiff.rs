@@ -211,7 +211,7 @@ pub fn operation_diff(
             // .1 is the other repos an `at_operation()` subexpression
             // pulls in; dropped, same as in `resolve_revset` above.
             .map(|resolved| resolved.into_inner().0)
-            .map_err(map_revset_eval_err)
+            .map_err(|err| crate::revset::map_revset_resolution_err(&err))
     };
     let from_changes_expr = resolve(&from_repo.inner)?;
     let to_changes_expr = resolve(&to_repo.inner)?;

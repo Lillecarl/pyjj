@@ -31,6 +31,7 @@ from ..common import (
     _restore_view_command,
     _summary_bookmarks,
     _write_lines,
+    print_error,
     read_repo,
     use_color,
     write_tx,
@@ -293,7 +294,7 @@ def print_operation_diff(args: argparse.Namespace, settings: pyjj.raw.UserSettin
             from_repo, settings, getattr(args, "show_changes_in", None)
         )
     except (pyjj.JjError, pyjj.RepoLoadError, CommandError) as e:
-        print(f"Error: {getattr(e, 'message', str(e))}", file=sys.stderr)
+        print_error(e)
         return 1
 
     # jj renders the summaries against the repository at the newer
@@ -371,7 +372,7 @@ def op_diff(args: argparse.Namespace) -> int:
                 from_ops = to_op.parents()
     except (pyjj.JjError, pyjj.WorkspaceLoadError, pyjj.RepoLoadError,
             CommandError) as e:
-        print(f"Error: {getattr(e, 'message', str(e))}", file=sys.stderr)
+        print_error(e)
         return 1
 
     return print_operation_diff(args, settings, ws, repo, from_ops, to_op)

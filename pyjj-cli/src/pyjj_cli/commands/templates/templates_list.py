@@ -6,6 +6,8 @@ import subprocess
 import sys
 from typing import TYPE_CHECKING
 
+from ..common import print_error
+
 if TYPE_CHECKING:
     import argparse
 
@@ -22,7 +24,7 @@ def templates_list(args: argparse.Namespace) -> int:
     try:
         result = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
     except OSError as e:
-        print(f"Error: {e}", file=sys.stderr)
+        print_error(e)
         return 1
     if result.returncode != 0:
         print(result.stderr, file=sys.stderr, end="")

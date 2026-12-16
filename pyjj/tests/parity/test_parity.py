@@ -6709,6 +6709,47 @@ def test_push_and_track_warn_as_jj_does(pair: RepoPair) -> None:
         pair.assert_parity()
 
 
+def _assert_same_refusal(pair: RepoPair, argv: list[str]) -> None:
+    """Both refuse `argv` with the same error and hints, but for the
+    program name in a hint's command."""
+    pair.op(jj=argv, may_fail=True)
+    jj_err, py_err = pair.stderr
+    assert jj_err.startswith("Error: "), jj_err
+    expected = jj_err.replace("`jj bookmark", "`pyjj bookmark").replace("`jj abandon", "`pyjj abandon")
+    assert _sorted_targets(expected) == _sorted_targets(py_err), (
+        f"{argv}\njj:\n{jj_err}\npyjj:\n{py_err}")
+
+
+def _sorted_targets(stderr: str) -> str:
+    """A conflicted ref's targets, sorted. Concurrent operations merge in
+    end-time order; the two sides pin one time, so the tie falls to the
+    operation ids, which differ because each records its own command."""
+    return re.sub(r"(select single revision from: )(.*)",
+                  lambda m: m.group(1) + ", ".join(sorted(m.group(2).split(", "))), stderr)
+
+
+def test_an_unresolved_revision_hints_as_jj_does(pair: RepoPair) -> None:
+    """A misspelt name, a remote-only bookmark, a divergent change and
+    a conflicted bookmark each get jj's hints, wherever the revset is
+    read (#57)."""
+    chain(pair)
+    pair.op(jj=["bookmark", "create", "c", "-r", rev("one")])
+    pair.op(jj=["bookmark", "set", "c", "-r", rev("two")])
+    pair.op(jj=["bookmark", "set", "c", "-r", rev("base"), "--allow-backwards",
+                "--at-op", "@-"])
+    pair.op(jj=["describe", "-r", rev("two"), "-m", "two again"])
+    pair.op(jj=["describe", "-r", rev("two"), "-m", "two, once more", "--at-op", "@-"])
+    pair.op(jj=["status"])
+    for argv in (["log", "-r", "mian"], ["new", "mian"], ["log", "-r", "c"],
+                 ["log", "-r", "c-"], ["show", "c"]):
+        _assert_same_refusal(pair, argv)
+    # Only jj's side is read; pyjj's request is a stand-in.
+    change, _ = pair.outputs_asymmetric(
+        ["log", "--no-graph", "-r", rev("two again"), "-T", "change_id.short()"],
+        ["log", "--no-graph", "-r", "root()", "-T", "{{ '' }}"])
+    _assert_same_refusal(pair, ["log", "-r", change.strip()])
+
+
 def test_a_commit_summary_lists_remote_bookmarks_as_jj_does(pair: RepoPair) -> None:
     """An untracked `main@origin` shows beside the commit, as jj's
     `bookmarks` keyword lists it; a tracked, synced one does not."""

@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 import pyjj
 
-from ..common import _operation_args, apply_config_args
+from ..common import _operation_args, apply_config_args, print_error
 from .clone import report_created
 
 if TYPE_CHECKING:
@@ -36,12 +36,12 @@ def git_init(args: argparse.Namespace) -> int:
             settings, args.destination, colocate=colocate, git_repo=git_repo or None,
             object_hash=getattr(args, "object_hash", None), args=_operation_args())
     except pyjj.create.CreateRefused as e:
-        print(f"Error: {e.message}", file=sys.stderr)
+        print_error(e)
         if e.hint:
             print(f"Hint: {e.hint}", file=sys.stderr)
         return 1
     except pyjj.WorkspaceInitError as e:
-        print(f"Error: {e.message}", file=sys.stderr)
+        print_error(e)
         return 1
     warning = None
     if created.in_worktree:

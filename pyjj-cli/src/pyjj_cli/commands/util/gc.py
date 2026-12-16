@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 
 import pyjj
 
-from ...commands.common import CommandError, read_repo
+from ...commands.common import CommandError, print_error, read_repo
 
 if TYPE_CHECKING:
     import argparse
@@ -36,6 +36,6 @@ def util_gc(args: argparse.Namespace) -> int:
             repo.gc(max_age)
     except (pyjj.JjError, pyjj.WorkspaceLoadError, pyjj.RepoLoadError,
             CommandError) as e:
-        print(f"Error: {getattr(e, 'message', str(e))}", file=sys.stderr)
+        print_error(e)
         return 1
     return 0

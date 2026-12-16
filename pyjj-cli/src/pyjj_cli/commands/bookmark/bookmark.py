@@ -20,8 +20,9 @@ from ..common import (
     _resolve_all,
     _resolve_one,
     _resolve_template,
-    _summary_bookmarks,
     _sort_ref_items,
+    _summary_bookmarks,
+    print_error,
     read_repo,
     write_tx,
 )
@@ -47,7 +48,7 @@ def bookmark(args: argparse.Namespace) -> int:
                                    fmt=fmt)
                 return 0
         except (pyjj.JjError, CommandError) as e:
-            print(f"Error: {getattr(e, 'message', e)}", file=sys.stderr)
+            print_error(e)
             return 1
     if cmd == "create":
         try:
@@ -67,7 +68,7 @@ def bookmark(args: argparse.Namespace) -> int:
                             f"pointing to commit {target.id.hex()}",
                         settings, ws, repo)
         except (pyjj.JjError, CommandError) as e:
-            print(f"Error: {getattr(e, 'message', e)}", file=sys.stderr)
+            print_error(e)
             return 1
         return 0
     if cmd == "set":
@@ -103,7 +104,7 @@ def bookmark(args: argparse.Namespace) -> int:
                 _finish(tx, f"point bookmark {', '.join(names)} to commit "
                             f"{target.id.hex()}", settings, ws, repo)
         except (pyjj.JjError, CommandError) as e:
-            print(f"Error: {getattr(e, 'message', e)}", file=sys.stderr)
+            print_error(e)
             return 1
         return 0
     if cmd in ("delete", "forget"):
@@ -164,7 +165,7 @@ def bookmark(args: argparse.Namespace) -> int:
                 _finish(tx, f"{cmd} bookmark {', '.join(matched)}",
                         settings, ws, repo)
         except (pyjj.JjError, CommandError) as e:
-            print(f"Error: {getattr(e, 'message', e)}", file=sys.stderr)
+            print_error(e)
             return 1
         return 0
     if cmd == "rename":
@@ -182,7 +183,7 @@ def bookmark(args: argparse.Namespace) -> int:
                 if notice.hint:
                     print(f"Hint: {notice.hint}", file=sys.stderr)
         except (pyjj.JjError, pyjj.PyjjError, CommandError) as e:
-            print(f"Error: {getattr(e, 'message', e)}", file=sys.stderr)
+            print_error(e)
             return 1
         return 0
     if cmd == "move":
@@ -234,7 +235,7 @@ def bookmark(args: argparse.Namespace) -> int:
                             f"{', '.join(b.name for b in to_move)} to commit "
                             f"{target.id.hex()}", settings, ws, repo)
         except (pyjj.JjError, CommandError) as e:
-            print(f"Error: {getattr(e, 'message', e)}", file=sys.stderr)
+            print_error(e)
             return 1
         return 0
     print("usage: pyjj bookmark {create,set,delete,forget,list,move,rename}", file=sys.stderr)

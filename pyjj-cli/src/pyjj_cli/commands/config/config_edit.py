@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Literal
 
 import pyjj
 
-from ..common import CommandError, apply_config_args
+from ..common import CommandError, apply_config_args, print_error
 from .config_set import _workspace_root
 from pyjj.config_files import Scope, config_path, write_config
 
@@ -66,13 +66,13 @@ def config_edit(args: argparse.Namespace) -> int:
                 root = _workspace_root(args)
             path = config_path(root, scope, create=True)
     except (pyjj.JjError, CommandError, OSError) as e:
-        print(f"Error: {getattr(e, 'message', str(e))}", file=sys.stderr)
+        print_error(e)
         return 1
     if not path.exists():
         try:
             write_config(path, {})
         except OSError as e:
-            print(f"Error: {e}", file=sys.stderr)
+            print_error(e)
             return 1
     proc = subprocess.run([*_editor_argv(settings), str(path)])
     return proc.returncode

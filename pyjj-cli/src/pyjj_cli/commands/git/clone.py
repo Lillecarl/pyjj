@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 import pyjj
 
-from ..common import apply_config_args
+from ..common import apply_config_args, print_error
 
 if TYPE_CHECKING:
     import argparse
@@ -44,10 +44,10 @@ def git_clone(args: argparse.Namespace) -> int:
             depth=getattr(args, "depth", None),
             object_hash=requested_hash)
     except pyjj.create.CreateRefused as e:
-        print(f"Error: {e.message}", file=sys.stderr)
+        print_error(e)
         return 1
     except (pyjj.WorkspaceInitError, pyjj.JjError) as e:
-        print(f"Error: {getattr(e, 'message', str(e))}", file=sys.stderr)
+        print_error(e)
         if isinstance(e, pyjj.GitObjectFormatMismatchError) and requested_hash is not None:
             print("Hint: Remove `--object-hash` to clone with the remote's object format.",
                   file=sys.stderr)

@@ -29,6 +29,10 @@ if TYPE_CHECKING:
 #: The program name a hint tells the user to run.
 PROG: Final = "pyjj"
 
+#: A command named in a binding error's hint. `jj help -k` stays: pyjj
+#: has no keyword help, and jj's is the documentation it points at.
+_JJ_COMMAND: Final = re.compile(r"`jj (?!help )")
+
 #: How two lines compare: exactly, or across whitespace (`-w`, `-b`).
 CompareMode = Literal["exact", "ignore-all-space", "ignore-space-change"]
 
@@ -138,11 +142,21 @@ def command(
             except TrialStop as stop:
                 return stop.exit_code
             except (pyjj.JjError, CommandError, *catch) as e:
-                print(f"Error: {getattr(e, 'message', str(e))}",
-                      file=sys.stderr)
+                print_error(e)
                 return 1
         return run
     return decorate(fn) if fn is not None else decorate
+
+
+def print_error(e: BaseException) -> None:
+    """`Error: <message>` on stderr, then any `Hint:` lines a binding
+    error carries. Every caught error prints through here, so no command
+    drops the hints jj would print."""
+    message = e.message if isinstance(e, (pyjj.JjError, CommandError)) else str(e)
+    print(f"Error: {message}", file=sys.stderr)
+    if isinstance(e, pyjj.JjError):
+        for hint in e.hints:
+            print(f"Hint: {_JJ_COMMAND.sub(f'`{PROG} ', hint)}", file=sys.stderr)
 
 
 class ConfigArgsError(Exception):
@@ -193,7 +207,7 @@ def apply_config_args(settings: pyjj.raw.UserSettings, workspace: pyjj.raw.Works
             seen = settings.with_command_args(layers)
             layers = pyjj.extensions.identity_config(seen, workspace) + layers
     except pyjj.extensions.ExtensionError as e:
-        print(f"Error: {e}", file=sys.stderr)
+        print_error(e)
         raise ConfigArgsError from e
     except pyjj.JjError:
         # The command-line layer is at fault; the rebuild below reports it.
@@ -275,7 +289,7 @@ def _dot_preamble(
             fields = select_fields(getattr(args, "dot_fields", None),
                                    default, catalogue)
         except CommandError as e:
-            print(f"Error: {e}", file=sys.stderr)
+            print_error(e)
             return None
         return True, fields
     if getattr(args, "dot_fields", None):
@@ -1726,7 +1740,7 @@ def _render_or_error(template: Template, context: Mapping[str, object]) -> str |
         return template.render(context)
     except CommandError as e:
         sys.stdout.buffer.flush()
-        print(f"Error: {e}", file=sys.stderr)
+        print_error(e)
         return None
 
 def _rev(args: argparse.Namespace, attr: str, default: str = "@") -> str:

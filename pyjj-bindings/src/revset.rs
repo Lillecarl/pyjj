@@ -6,6 +6,7 @@ use pyo3::prelude::*;
 use jj_lib::config::{ConfigNamePathBuf, StackedConfig};
 use jj_lib::dsl_util::{AliasDeclarationParser, AliasesMap};
 use jj_lib::fileset::{FilesetAliasesMap, FilesetExpression};
+use jj_lib::object_id::ObjectId as _;
 use jj_lib::repo::Repo as _;
 use jj_lib::revset::{
     self, ResolvedRevset, ResolvedRevsetExpression, RevsetAliasesMap, RevsetDiagnostics,
@@ -228,7 +229,95 @@ fn resolve_user_revset<'a>(
     let extensions = RevsetExtensions::new();
     let symbol_resolver = SymbolResolver::new(repo, extensions.symbol_resolvers());
     pollster::block_on(expression.resolve_user_expression(repo, &symbol_resolver))
-        .map_err(map_revset_eval_err)
+        .map_err(|err| map_revset_resolution_err(&err))
+}
+
+/// A `RevsetEvalError` carrying the hints jj prints under a resolution
+/// failure (`revset_resolution_error_hints` in `cli/src/command_error.rs`).
+pub fn map_revset_resolution_err(err: &revset::RevsetResolutionError) -> PyErr {
+    crate::errors::RevsetEvalError::new_err_hinted(
+        crate::errors::error_chain_body(err),
+        revset_resolution_error_hints(err),
+    )
+}
+
+const MAX_SIMILAR_NAMES: usize = 5;
+
+fn revset_resolution_error_hints(err: &revset::RevsetResolutionError) -> Vec<String> {
+    use revset::RevsetResolutionError as E;
+    let multiple_targets_hint = |targets: &[jj_lib::backend::CommitId]| {
+        format!(
+            "Use commit ID to select single revision from: {}",
+            targets.iter().map(|id| id.hex()[..12].to_owned()).collect::<Vec<_>>().join(", ")
+        )
+    };
+    match err {
+        E::NoSuchRevision { name, candidates } => {
+            similarity_hint(&similarity_key(name), candidates).into_iter().collect()
+        }
+        E::DivergentChangeId { symbol, visible_targets } => vec![
+            format!(
+                "Use change offset to select single revision: {}",
+                visible_targets
+                    .iter()
+                    .map(|(offset, _)| format!("{symbol}/{offset}"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+            format!("Use `change_id({symbol})` to select all revisions"),
+            "To abandon unneeded revisions, run `jj abandon <commit_id>`".to_owned(),
+        ],
+        E::ConflictedRef { kind: "bookmark", symbol, targets } => vec![
+            multiple_targets_hint(targets),
+            format!("Use `bookmarks({symbol})` to select all revisions"),
+            format!(
+                "To set which revision the bookmark points to, run `jj bookmark set {symbol} -r \
+                 <REVISION>`"
+            ),
+        ],
+        E::ConflictedRef { targets, .. } => vec![multiple_targets_hint(targets)],
+        _ => vec![],
+    }
+}
+
+/// jj's `format_similarity_hint` with `MAX_SIMILAR_NAMES`, comparing
+/// each candidate by the name it refers to rather than its quoting.
+fn similarity_hint(key: &str, candidates: &[String]) -> Option<String> {
+    if candidates.is_empty() {
+        return None;
+    }
+    let keyed: Vec<(String, &str)> =
+        candidates.iter().map(|symbol| (similarity_key(symbol), symbol.as_str())).collect();
+    let keys: Vec<&str> = keyed.iter().map(|(key, _)| key.as_str()).collect();
+    let picked = jj_lib::dsl_util::take_most_similar(key, &keys, MAX_SIMILAR_NAMES);
+    let quoted = picked
+        .iter()
+        .map(|key| {
+            // Equal keys share a position; take the symbol at the first.
+            let index = keys.iter().position(|k| std::ptr::eq(*k, **key)).unwrap_or(0);
+            format!("`{}`", keyed[index].1)
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    match candidates.len() - picked.len() {
+        0 => Some(format!("Did you mean {quoted}?")),
+        n => Some(format!("Did you mean {quoted}, or {n} others?")),
+    }
+}
+
+/// The string a formatted symbol is compared by. A remote symbol's name
+/// and remote are joined by NUL, which Git forbids in a ref name, so the
+/// local `"a@b"` is not taken for `a@b`.
+fn similarity_key(symbol: &str) -> String {
+    use revset::ExpressionKind;
+    match revset::parse_program(symbol).map(|node| node.kind) {
+        Ok(ExpressionKind::Identifier(name)) => name.to_owned(),
+        Ok(ExpressionKind::String(name)) => name,
+        Ok(ExpressionKind::RemoteSymbol(symbol)) => {
+            format!("{}\0{}", symbol.name.as_str(), symbol.remote.as_str())
+        }
+        _ => symbol.to_owned(),
+    }
 }
 
 /// Evaluates through `ResolvedRevset::evaluate`, which merges in the index

@@ -31,6 +31,7 @@ from ..common import (
     _resolve_template,
     _short_id,
     dot_attribute,
+    print_error,
     read_repo,
     use_color,
 )
@@ -106,7 +107,7 @@ def evolog(args: argparse.Namespace) -> int:
                 else repo.evolution_graph(start, limit=limit)
             )
     except (pyjj.JjError, CommandError) as e:
-        print(f"Error: {getattr(e, 'message', str(e))}", file=sys.stderr)
+        print_error(e)
         return 1
 
     # `jj evolog` compares a version with the one it was rewritten

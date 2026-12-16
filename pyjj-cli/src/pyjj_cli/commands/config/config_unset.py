@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 import pyjj
 
-from ..common import CommandError
+from ..common import CommandError, print_error
 from .config_set import _scope, _target_path, _workspace_root
 from pyjj.config_files import config_path, read_config, unset_key, write_config
 
@@ -41,6 +41,6 @@ def config_unset(args: argparse.Namespace) -> int:
             return 1
         write_config(path, data)
     except (pyjj.JjError, CommandError, OSError) as e:
-        print(f"Error: {getattr(e, 'message', str(e))}", file=sys.stderr)
+        print_error(e)
         return 1
     return 0

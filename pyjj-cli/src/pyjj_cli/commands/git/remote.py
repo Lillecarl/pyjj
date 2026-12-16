@@ -10,6 +10,7 @@ import pyjj
 from ..common import (
     _finish,
     command,
+    print_error,
     write_tx,
 )
 
@@ -48,7 +49,7 @@ def git_remote(args: argparse.Namespace) -> int:
                     args.name, args.url,
                     push_url=getattr(args, "push_url", None))
             except pyjj.JjError as e:
-                print(f"Error: {getattr(e, 'message', e)}", file=sys.stderr)
+                print_error(e)
                 return 1
             _finish(tx, f"add git remote {args.name}", settings, ws, repo)
             return 0
@@ -56,7 +57,7 @@ def git_remote(args: argparse.Namespace) -> int:
             try:
                 tx.git_remove_remote(args.name)
             except pyjj.JjError as e:
-                print(f"Error: {getattr(e, 'message', str(e))}", file=sys.stderr)
+                print_error(e)
                 return 1
             _finish(tx, f"remove git remote {args.name}", settings, ws, repo)
             return 0
@@ -64,7 +65,7 @@ def git_remote(args: argparse.Namespace) -> int:
             try:
                 tx.git_rename_remote(args.old, args.new)
             except pyjj.JjError as e:
-                print(f"Error: {getattr(e, 'message', str(e))}", file=sys.stderr)
+                print_error(e)
                 return 1
             _finish(tx, f"rename git remote {args.old} to {args.new}", settings, ws, repo)
             return 0
@@ -81,7 +82,7 @@ def git_remote(args: argparse.Namespace) -> int:
             try:
                 tx.git_set_remote_urls(args.name, url=fetch, push_url=push_url)
             except pyjj.JjError as e:
-                print(f"Error: {getattr(e, 'message', e)}", file=sys.stderr)
+                print_error(e)
                 return 1
             _finish(tx, f"set git remote {args.name} URL", settings, ws, repo)
             return 0

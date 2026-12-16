@@ -16,6 +16,7 @@ from ...commands.common import (
     CommandError,
     _operation_args,
     _workspace_path,
+    print_error,
     report_git_head,
     report_refused,
     settings_for,
@@ -35,7 +36,7 @@ def util_snapshot(args: argparse.Namespace) -> int:
         _repo, stats = ws.snapshot(settings, _operation_args())
     except (pyjj.JjError, pyjj.WorkspaceLoadError, pyjj.RepoLoadError,
             CommandError) as e:
-        print(f"Error: {getattr(e, 'message', str(e))}", file=sys.stderr)
+        print_error(e)
         return 1
     report_git_head(stats)
     report_refused(stats)

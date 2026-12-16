@@ -12,6 +12,7 @@ from ..common import (
     _cli_fileset,
     _warn_unmatched_paths,
     _wc_commit,
+    print_error,
     read_repo,
 )
 
@@ -37,7 +38,7 @@ def file_untrack(args: argparse.Namespace) -> int:
             _warn_unmatched_paths(ws, fileset, [wc])
             _repo, added_back = ws.untrack_paths(settings, wc.list_files(fileset))
     except (pyjj.JjError, CommandError) as e:
-        print(f"Error: {getattr(e, 'message', str(e))}", file=sys.stderr)
+        print_error(e)
         return 1
     if added_back:
         print(f"Error: '{added_back[0]}' is not ignored.", file=sys.stderr)

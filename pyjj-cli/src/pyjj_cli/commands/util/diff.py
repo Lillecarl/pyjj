@@ -15,6 +15,7 @@ from ..common import (
     _diff_formats,
     _render_diff,
     _unified_hunk_lines,
+    print_error,
     settings_for,
     use_color,
 )
@@ -42,7 +43,7 @@ def util_diff(args: argparse.Namespace) -> int:
     try:
         settings = settings_for(args)
     except (pyjj.JjError, CommandError) as e:
-        print(f"Error: {getattr(e, 'message', e)}", file=sys.stderr)
+        print_error(e)
         return 1
     before_path = args.path1
     after_path = args.path2
@@ -66,7 +67,7 @@ def util_diff(args: argparse.Namespace) -> int:
     try:
         _short, long = _diff_formats(args)
     except CommandError as e:
-        print(f"Error: {e.message}", file=sys.stderr)
+        print_error(e)
         return 1
     if before == after:
         return 0

@@ -46,6 +46,7 @@ from ..common import (
     command,
     conflicting_flags,
     dot_attribute,
+    print_error,
     read_repo,
     remote_state,
     unpushed,
@@ -276,7 +277,7 @@ def log(args: argparse.Namespace) -> int:
             try:
                 found = repo.revset(settings, revset_expr, files=paths)
             except pyjj.JjError as e:
-                print(f"Error: {getattr(e, 'message', e)}", file=sys.stderr)
+                print_error(e)
                 return 1
             print(len(found) if limit is None else min(len(found), limit))
             return 0
@@ -284,7 +285,7 @@ def log(args: argparse.Namespace) -> int:
         try:
             nodes = repo.log_graph(settings, revset_expr, limit=limit, files=paths)
         except pyjj.JjError as e:
-            print(f"Error: {getattr(e, 'message', e)}", file=sys.stderr)
+            print_error(e)
             return 1
 
         view = repo.view()
@@ -426,7 +427,7 @@ def log(args: argparse.Namespace) -> int:
                     keys = _dot_keys(repo, items, by_id)
                 except CommandError as e:
                     sys.stdout.buffer.flush()
-                    print(f"Error: {e}", file=sys.stderr)
+                    print_error(e)
                     return 1
                 _write(render_dot(
                     _rekey(items, keys),

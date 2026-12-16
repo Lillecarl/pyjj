@@ -32,6 +32,7 @@ from ..common import (
     _finish,
     _load,
     _start_transaction,
+    print_error,
 )
 from .resolve import read_graph, resolve
 
@@ -55,14 +56,14 @@ def apply(args: argparse.Namespace) -> int:
     try:
         settings, ws, repo = _load(args)
     except (pyjj.WorkspaceLoadError, pyjj.RepoLoadError) as e:
-        print(f"Error: {e.message}", file=sys.stderr)
+        print_error(e)
         return 1
 
     try:
         steps, abandons, commits = resolve(repo, settings,
                                            read_graph(getattr(args, "file")))
     except CommandError as e:
-        print(f"Error: {e}", file=sys.stderr)
+        print_error(e)
         return 2
 
     if not steps and not abandons:
@@ -125,7 +126,7 @@ def apply(args: argparse.Namespace) -> int:
     except (pyjj.JjError, CommandError) as e:
         # Nothing committed: the transaction is dropped, so the
         # repository is exactly as it was -- no rollback to run.
-        print(f"Error: {getattr(e, 'message', e)}", file=sys.stderr)
+        print_error(e)
         return 1
 
     if getattr(args, "format", "text") == "json":

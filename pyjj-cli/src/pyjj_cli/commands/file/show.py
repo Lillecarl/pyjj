@@ -13,6 +13,7 @@ from ..common import (
     _resolve_template,
     _warn_unmatched_paths,
     command,
+    print_error,
     read_repo,
 )
 
@@ -52,6 +53,6 @@ def file_show(args: argparse.Namespace) -> int:
                 header(p)
                 sys.stdout.buffer.write(content)
             except pyjj.JjError as e:
-                print(f"Error: {getattr(e, 'message', e)}", file=sys.stderr)
+                print_error(e)
                 return 1
         return 0

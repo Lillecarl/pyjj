@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 
 import pyjj
 
-from ..common import CommandError, read_repo
+from ..common import CommandError, print_error, read_repo
 from pyjj.config_files import Scope, config_path, read_config, set_key, write_config
 
 if TYPE_CHECKING:
@@ -50,7 +50,7 @@ def config_set(args: argparse.Namespace) -> int:
         set_key(data, args.name, _parse(args.value))
         write_config(path, data)
     except (pyjj.JjError, CommandError, ValueError, OSError) as e:
-        print(f"Error: {getattr(e, 'message', str(e))}", file=sys.stderr)
+        print_error(e)
         return 1
     if args.name in ("user.name", "user.email"):
         # jj says this when the new value moves the author, because the

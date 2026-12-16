@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 
 import pyjj
 
-from ..common import CommandError, command, read_repo
+from ..common import CommandError, command, print_error, read_repo
 from .resolve import read_graph, resolve
 
 if TYPE_CHECKING:
@@ -27,7 +27,7 @@ def plan(args: argparse.Namespace) -> int:
             steps, abandons, commits = resolve(repo, settings,
                                                read_graph(getattr(args, "file")))
         except CommandError as e:
-            print(f"Error: {e}", file=sys.stderr)
+            print_error(e)
             return 2
 
         described = [
