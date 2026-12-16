@@ -136,6 +136,29 @@ def test_a_fetch_follows_the_remote_backwards(repo):
     assert repo.commit_id("main") == older
 
 
+def test_rebasing_unpushed_work_onto_a_diverged_remote_is_forward(repo):
+    """After a fetch, local `main` (unpushed `two`) and `main@origin`
+    (someone else's commit) conflict. Rebasing the local side onto the
+    remote side moves `main` to a descendant of the remote: forward (#66).
+    Leaving the remote behind stays refused."""
+    one = repo.commit_id("main")
+    git = ["git", "-C", str(repo.remote)]
+    tree = subprocess.run([*git, "rev-parse", f"{one}^{{tree}}"], check=True,
+                          capture_output=True, text=True).stdout.strip()
+    theirs = subprocess.run([*git, "commit-tree", tree, "-p", one, "-m", "theirs"],
+                            check=True, capture_output=True, text=True,
+                            env={**os.environ, "GIT_AUTHOR_NAME": "o", "GIT_AUTHOR_EMAIL": "o@x",
+                                 "GIT_COMMITTER_NAME": "o", "GIT_COMMITTER_EMAIL": "o@x"},
+                            ).stdout.strip()
+    subprocess.run([*git, "update-ref", "refs/heads/main", theirs], check=True)
+    repo.ok("bookmark", "set", "main", "-r", "@-")
+    repo.ok("git", "fetch")
+    assert "main" in repo.ok("bookmark", "list", "--conflicted")
+    refused(repo.run("bookmark", "set", "main", "-r", one, "--allow-backwards"))
+    repo.ok("rebase", "-s", "roots(bookmarks(main) ~ ::main@origin)", "-d", "main@origin")
+    assert repo.ok("log", "-r", "main- & main@origin", "--no-graph", "-T", "{{ commit_id }}")
+
+
 def test_a_script_is_refused_too(repo):
     script = textwrap.dedent("""
         try:

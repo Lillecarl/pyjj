@@ -7,7 +7,9 @@ bookmark has a `@git` mirror, so that one does not count, and a repo
 that was never pushed stays unconstrained. A protected bookmark may be
 created or moved to a descendant of where it was; moving it backwards
 or sideways, deleting it, or leaving it conflicted is refused before
-the transaction commits, so nothing is written.
+the transaction commits, so nothing is written. A trunk a fetch left
+conflicted may move to a descendant of its remote target: that rebases
+unpushed local work onto what the remote published.
 
 The check reads the transaction's final view, so it catches every way
 of moving the bookmark: `bookmark set --allow-backwards`, an abandon or
@@ -70,9 +72,23 @@ def refusals(tx: pyjj_bindings.Transaction, base_repo: pyjj_bindings.ReadonlyRep
         target = new_ids[0]
         # The transaction's revset sees commits it wrote; the base's
         # would not.
-        if not all(tx.revset(settings, f"{old_id} & ::{target}") for old_id in old_ids):
-            refused.append((name, "move backwards or sideways"))
+        if all(tx.revset(settings, f"{old_id} & ::{target}") for old_id in old_ids):
+            continue
+        if old.has_conflict and _follows_remote(tx, base_repo, settings, name, target):
+            continue
+        refused.append((name, "move backwards or sideways"))
     return refused
+
+
+def _follows_remote(tx: pyjj_bindings.Transaction, base_repo: pyjj_bindings.ReadonlyRepo,
+                    settings: pyjj_bindings.UserSettings, name: str, target: str) -> bool:
+    """A trunk conflicted between unpushed local work and a remote that
+    moved resolves forward when the new target descends from every
+    remote side: the local side was never published."""
+    remote_ids = [i.hex() for rb in base_repo.remote_bookmarks()
+                  if rb.name == name and rb.remote != "git" for i in rb.target_ids]
+    return bool(remote_ids) and all(
+        tx.revset(settings, f"{remote_id} & ::{target}") for remote_id in remote_ids)
 
 
 def check(tx: pyjj_bindings.Transaction, base_repo: pyjj_bindings.ReadonlyRepo,
