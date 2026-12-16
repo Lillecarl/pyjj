@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 import pyjj
 
 from ..common import (
+    PROG,
     _summary_bookmarks,
     _cli_fileset,
     _commit_summary_spans,
@@ -23,6 +24,8 @@ from ..common import (
 
 if TYPE_CHECKING:
     import argparse
+
+    from ...formatter import Formatter
 
 
 @command(catch=(pyjj.WorkspaceLoadError, pyjj.RepoLoadError,))
@@ -77,4 +80,31 @@ def status(args: argparse.Namespace) -> int:
                 fmt.sync()
                 fmt.write("\n")
                 _write_lines(fmt, conflicts)
+            _write_conflicted_bookmarks(fmt, repo)
         return 0
+
+
+def _write_conflicted_bookmarks(fmt: Formatter, repo: pyjj.raw.ReadonlyRepo) -> None:
+    """jj's closing warnings for conflicted local and remote bookmarks."""
+    local = [b.name for b in repo.bookmarks() if b.has_conflict]
+    remote = [f"{b.name}@{b.remote}" for b in repo.remote_bookmarks() if b.has_conflict]
+    for names, what, hint in (
+        (local, "bookmarks", f"Use `{PROG} bookmark list` to see details. Use "
+                             f"`{PROG} bookmark set <name> -r <rev>` to resolve."),
+        (remote, "remote bookmarks", f"Use `{PROG} bookmark list` to see details. "
+                                     "Resolve by fetching an updated bookmark from the remote."),
+    ):
+        if not names:
+            continue
+        fmt.write("Warning: ", "warning", "heading")
+        fmt.write(f"These {what} have conflicts:", "warning")
+        fmt.sync()
+        fmt.write("\n")
+        for name in names:
+            fmt.write("  ")
+            fmt.write(name, "bookmark")
+            fmt.write("\n")
+        fmt.write("Hint: ", "hint", "heading")
+        fmt.write(hint, "hint")
+        fmt.sync()
+        fmt.write("\n")

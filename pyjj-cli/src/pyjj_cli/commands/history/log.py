@@ -39,10 +39,12 @@ from ..common import (
     _immutable_ids,
     _is_empty,
     _pyjj_template,
+    _ref_name_spans,
     _render_or_error,
     _resolve_template,
     _short_id,
     _short_id_spans,
+    _summary_bookmarks,
     command,
     conflicting_flags,
     dot_attribute,
@@ -303,6 +305,9 @@ def log(args: argparse.Namespace) -> int:
             for target in bookmark.target_ids:
                 bookmarks_by_commit.setdefault(target.hex(), []).append(
                     bookmark.name)
+        # What a row shows: jj's `bookmarks` keyword, with unsynced remote
+        # names and `??`/`*`. Templates and DOT keep the local names.
+        shown_by_commit = _summary_bookmarks(repo)
         immutable = _immutable_ids(repo, settings,
                                   [node.commit for node in nodes])
 
@@ -347,6 +352,7 @@ def log(args: argparse.Namespace) -> int:
             root = not commit.parent_ids
             kind = _commit_kind(repo, commit, wc_ids, immutable)
             names = sorted(bookmarks_by_commit.get(hex_id, []))
+            shown = shown_by_commit.get(hex_id, [])
 
             if dot_fields:
                 dot_attrs[hex_id] = _dot_attributes(
@@ -408,7 +414,7 @@ def log(args: argparse.Namespace) -> int:
                                "immutable")], indent=False)
                 else:
                     emit([Line(_commit_header_spans(repo, settings, commit,
-                                                    bookmarks=names,
+                                                    bookmarks=shown,
                                                     working_copies=workspaces),
                                kind),
                           Line(_commit_body_spans(repo, settings, commit), kind)],
@@ -416,9 +422,9 @@ def log(args: argparse.Namespace) -> int:
             else:
                 # pyjj-cli names the workspace on any working-copy row,
                 # whether or not the repository has a second one.
-                own = names + ([f"{names_by_hex[hex_id]}@"]
+                own = shown + ([f"{names_by_hex[hex_id]}@"]
                                if hex_id in all_wc_ids else [])
-                emit(_default_lines(repo, settings, commit, kind, sorted(own),
+                emit(_default_lines(repo, settings, commit, kind, own,
                                     root, short_year))
 
         if dot:
@@ -456,7 +462,7 @@ def _default_lines(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings,
         commit.id.hex(),
         repo.shortest_commit_id_prefix_len(commit.id, settings),
         "commit_id")
-    refs = [[(name, "bookmarks name")] for name in names]
+    refs = [_ref_name_spans(name, "bookmarks") for name in names]
     if root:
         # The root commit has no author and no timestamp worth
         # printing: the epoch reads as a 1970 commit nobody made.

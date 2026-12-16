@@ -2585,19 +2585,28 @@ def _summary_bookmarks(repo: pyjj.raw.ReadonlyRepo,
     """
     if local is None:
         local = repo.bookmarks()
+    by_name = {b.name: b for b in local}
     local_targets = {b.name: list(b.target_ids) for b in local}
     remotes: dict[str, list[pyjj.raw.RemoteBookmark]] = {}
     for remote in repo.remote_bookmarks():
         remotes.setdefault(remote.name, []).append(remote)
     by_commit: dict[str, list[str]] = {}
     for name in sorted(set(local_targets) | set(remotes)):
-        for target in local_targets.get(name, []):
-            by_commit.setdefault(target.hex(), []).append(name)
+        bookmark = by_name.get(name)
+        if bookmark is not None:
+            # jj's `CommitRef` display: `??` when conflicted, else `*` when a
+            # tracked remote is elsewhere; never both.
+            synced = all(not r.tracked or list(r.target_ids) == local_targets[name]
+                         for r in remotes.get(name, []))
+            sigil = "??" if bookmark.has_conflict else "" if synced else "*"
+            for target in local_targets[name]:
+                by_commit.setdefault(target.hex(), []).append(name + sigil)
         for remote in sorted(remotes.get(name, []), key=lambda r: r.remote):
             if remote.tracked and list(remote.target_ids) == local_targets.get(name):
                 continue
+            sigil = "??" if remote.has_conflict else ""
             for target in remote.target_ids:
-                by_commit.setdefault(target.hex(), []).append(f"{name}@{remote.remote}")
+                by_commit.setdefault(target.hex(), []).append(f"{name}@{remote.remote}{sigil}")
     return by_commit
 
 
@@ -2822,6 +2831,16 @@ def _commit_glyph(kind: str) -> str:
     return "○"
 
 
+def _ref_name_spans(name: str, label: str) -> list[Span]:
+    """One name from `_summary_bookmarks`, labelled as jj's `CommitRef`:
+    the name under `<label> name`, a `??` or `*` sigil under `label`."""
+    bare = name.removesuffix("??").removesuffix("*")
+    spans: list[Span] = [(bare, f"{label} name")]
+    if bare != name:
+        spans.append((name[len(bare):], label))
+    return spans
+
+
 def _commit_header_spans(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, commit: pyjj.raw.Commit, *, kw: str = "",
                          bookmarks: Iterable[str] = (), tags: Iterable[str] = (),
                          working_copies: Iterable[str] = (),
@@ -2871,7 +2890,7 @@ def _commit_header_spans(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSet
             who.append(("@", under("author", "email")))
             who.append((domain, under("author", "email", "domain")))
 
-    names = [[(name, under(kind, "name"))]
+    names = [_ref_name_spans(name, under(kind))
              for kind, group in (("bookmarks", bookmarks), ("tags", tags),
                                  ("working_copies", working_copies))
              for name in group]
@@ -2996,7 +3015,7 @@ def _commit_summary_spans(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSe
         for index, name in enumerate(bookmarks):
             if index:
                 spans.append((" ", ""))
-            spans.append((name, "bookmarks name"))
+            spans.extend(_ref_name_spans(name, "bookmarks"))
         spans.append((" | ", "separator"))
 
     rest = []

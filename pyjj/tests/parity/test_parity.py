@@ -6765,6 +6765,24 @@ def test_a_command_imports_what_git_did(pair: RepoPair) -> None:
     pair.assert_parity()
 
 
+def test_status_marks_conflicted_and_unsynced_bookmarks(pair: RepoPair) -> None:
+    """`c??` for a conflicted bookmark, with jj's closing warning, and
+    `d*` for one its Git ref has not caught up with (#57)."""
+    chain(pair)
+    pair.op(jj=["bookmark", "create", "c", "-r", rev("one")])
+    pair.op(jj=["bookmark", "set", "c", "-r", "@"])
+    pair.op(jj=["bookmark", "set", "c", "-r", rev("base"), "--allow-backwards",
+                "--at-op", "@-"])
+    pair.op(jj=["bookmark", "create", "d", "-r", "@-"])
+    pair.op(jj=["bookmark", "set", "d", "-r", "@", "--ignore-working-copy"])
+    out, py_out = pair.outputs(["status"])
+    assert "c??" in out and "d*" in out and "These bookmarks have conflicts" in out, out
+    assert out.replace("`jj ", "`pyjj ") == py_out
+    pair.assert_output(["log", "-r", "all()", "-T", "builtin_log_compact"])
+    _, default = pair.outputs(["log", "-r", "all()"])
+    assert "c??" in default and "d*" in default and "d@git" in default, default
+
+
 _IMMUTABLE_MAIN = ["--config", 'revset-aliases."immutable_heads()"="main"']
 
 
