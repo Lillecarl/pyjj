@@ -418,13 +418,16 @@ def test_resolve_list_shows_conflicts(pair: RepoPair) -> None:
     pair.op(jj=["resolve", "-l"])
     # --list must not touch state at all.
     pair.assert_parity()
+    # Each path carries jj's description, `f.txt    2-sided conflict`.
+    assert "2-sided conflict" in pair.assert_output(["resolve", "-l"])
 
 
 @pytest.mark.covers("resolve")
 def test_resolve_no_conflicts_is_an_error(pair: RepoPair) -> None:
     chain(pair)
     rc = pair.op(jj=["resolve"], may_fail=True)
-    assert rc != 0
+    # jj's cli_error, not a runtime failure.
+    assert rc == 2
     pair.assert_parity()
 
 

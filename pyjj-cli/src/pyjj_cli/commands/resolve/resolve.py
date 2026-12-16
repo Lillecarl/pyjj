@@ -10,10 +10,14 @@ import pyjj
 from ..common import (
     _check_rewritable,
     _cli_paths,
+    _conflict_spans,
     _finish,
+    _formatter,
     _resolve_one,
     _run_merge_tool,
+    _ui_path_formatter,
     _warn_unmatched_paths,
+    _write_lines,
     command,
     write_tx,
 )
@@ -54,11 +58,13 @@ def resolve(args: argparse.Namespace) -> int:
             else:
                 print("Error: No conflicts found at this revision",
                       file=sys.stderr)
-            return 1
+            # jj's cli_error: a usage-class failure, exit 2.
+            return 2
 
         if args.list_:
-            for p in conflicts:
-                print(p)
+            fmt = _formatter(settings)
+            _write_lines(fmt, _conflict_spans(
+                commit, _ui_path_formatter(ws), only=set(conflicts)))
             return 0
 
         if not args.tool:

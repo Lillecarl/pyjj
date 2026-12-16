@@ -1896,7 +1896,8 @@ def _write_lines(
         fmt.write("\n")
 
 
-def _conflict_spans(commit: pyjj.raw.Commit, to_ui_path: UiPath) -> list[SpanLine]:
+def _conflict_spans(commit: pyjj.raw.Commit, to_ui_path: UiPath,
+                    only: Container[str] | None = None) -> list[SpanLine]:
     """The paths jj lists under its unresolved-conflicts warning.
 
     Each reads `<path> <n>-sided conflict`, and names anything in the
@@ -1908,9 +1909,12 @@ def _conflict_spans(commit: pyjj.raw.Commit, to_ui_path: UiPath) -> list[SpanLin
     The path column is padded to the longest path, capped at 32, plus
     three -- jj's width, so a long path does not push every other line
     across the terminal -- and then a separator space, which jj writes
-    after the padding rather than as part of it.
+    after the padding rather than as part of it. `only` narrows the list
+    to those repo paths, and the width to them, as `jj resolve --list`
+    does.
     """
-    entries = commit.conflicted_paths()
+    entries = [e for e in commit.conflicted_paths()
+               if only is None or e[0] in only]
     if not entries:
         return []
     paths = [to_ui_path(path) for path, _, _, _ in entries]
