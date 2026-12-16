@@ -3372,17 +3372,16 @@ def _print_diff_stats(stats: Sequence[_StatEntry], settings: pyjj.raw.UserSettin
                        use_color(settings)))
 
 
-def _diff_base(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, commit: pyjj.raw.Commit) -> pyjj.raw.Commit:
-    """What a one-revision diff compares against: the first parent, or
-    the root commit when there is none.
+def _diff_base(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings,
+               commit: pyjj.raw.Commit) -> pyjj.raw.MergedTree:
+    """What a one-revision diff compares against: the commit's parents
+    merged, as jj's `parent_tree`.
 
-    jj diffs a parentless commit against the root commit, whose tree is
-    empty, so every file in it reads as added. Every format goes through
-    here, so none of them needs a branch for the case.
+    A merge then shows only what it changes itself, not what its other
+    parents brought in. The root commit has no parents, and merging none
+    gives the empty tree, so every file in it reads as added.
     """
-    if commit.parent_ids:
-        return repo.get_commit(commit.parent_ids[0])
-    return repo.revset(settings, "root()")[0]
+    return pyjj.raw.MergedTree(repo, _parent_commits(repo, commit))
 
 
 # jj gives a commit description a dummy path so a `--git` diff of one

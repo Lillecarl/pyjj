@@ -44,6 +44,12 @@ pub struct PyCommit {
     pub(crate) _repo: Option<Arc<jj_lib::repo::ReadonlyRepo>>,
 }
 
+impl PyCommit {
+    fn side(&self) -> crate::tree::DiffSide {
+        crate::tree::DiffSide::Commit(self.clone())
+    }
+}
+
 #[pymethods]
 impl PyCommit {
     #[getter]
@@ -201,10 +207,10 @@ impl PyCommit {
     fn diff(
         &self,
         py: Python<'_>,
-        other: &Self,
+        other: crate::tree::DiffSide,
         paths: Option<crate::rewrite::PathSpec>,
     ) -> PyResult<Vec<crate::tree::PyDiffEntry>> {
-        py.detach(|| crate::tree::diff_commits(self, other, paths))
+        py.detach(|| crate::tree::diff_commits(&self.side(), &other, paths))
     }
 
     /// `jj diff --stat`'s numbers: lines added and removed at each
@@ -221,12 +227,12 @@ impl PyCommit {
     fn diff_stats(
         &self,
         py: Python<'_>,
-        other: &Self,
+        other: crate::tree::DiffSide,
         settings: &crate::settings::PyUserSettings,
         paths: Option<crate::rewrite::PathSpec>,
         compare: &str,
     ) -> PyResult<Vec<crate::tree::PyDiffStat>> {
-        py.detach(|| crate::tree::diff_stats(self, other, settings, paths, compare))
+        py.detach(|| crate::tree::diff_stats(&self.side(), &other, settings, paths, compare))
     }
 
     /// `diff_stats()` against this commit's parents *merged*, as
@@ -254,12 +260,12 @@ impl PyCommit {
     fn git_diff(
         &self,
         py: Python<'_>,
-        other: &Self,
+        other: crate::tree::DiffSide,
         settings: &crate::settings::PyUserSettings,
         paths: Option<crate::rewrite::PathSpec>,
         copies: bool,
     ) -> PyResult<Vec<crate::tree::PyGitDiffFile>> {
-        py.detach(|| crate::tree::git_diff_files(self, other, settings, paths, copies))
+        py.detach(|| crate::tree::git_diff_files(&self.side(), &other, settings, paths, copies))
     }
 
     /// Like `diff()`, but detects copies and renames (backend-dependent —
@@ -269,10 +275,10 @@ impl PyCommit {
     fn diff_with_copies(
         &self,
         py: Python<'_>,
-        other: &Self,
+        other: crate::tree::DiffSide,
         paths: Option<crate::rewrite::PathSpec>,
     ) -> PyResult<Vec<crate::tree::PyDiffEntry>> {
-        py.detach(|| crate::tree::diff_commits_with_copies(self, other, paths))
+        py.detach(|| crate::tree::diff_commits_with_copies(&self.side(), &other, paths))
     }
 
     /// The content of the file (or symlink target) at `path` in this

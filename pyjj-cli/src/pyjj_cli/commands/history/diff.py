@@ -4,9 +4,13 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import pyjj
+
 from ..common import (
+    CommandError,
     _cli_fileset,
     _diff_base,
+    _parent_commits,
     _print_diff,
     _resolve_one,
     _warn_unmatched_paths,
@@ -26,12 +30,24 @@ def diff(args: argparse.Namespace) -> int:
         # Determine from/to commits
         if getattr(args, "revisions", None) is not None:
             # -r mode: aggregate diff across revset (like jj diff -r B::D = from first parent to last)
-            revs = repo.revset(settings, args.revisions)
-            if not revs:
+            # jj's rule: the roots' parents outside the set, merged, to
+            # the heads merged.
+            union = f"({args.revisions})"
+            roots = repo.revset(settings, f"roots({union})")
+            if not roots:
                 return 0
-            # Multiple revs: diff from first's parent to last (simplified)
-            target = revs[0]
-            base = _diff_base(repo, settings, revs[-1])
+            # jj's `check_diff_revset_has_no_gaps`: the diff of a set
+            # with a hole in it is not defined.
+            gaps = repo.revset(settings, f"(roots({union})..heads({union})) ~ {union}")
+            if gaps:
+                raise CommandError(
+                    "Cannot diff revsets with gaps in.\n"
+                    f"Hint: Revision {gaps[0].id.hex()[:12]} would need to be in the set.")
+            heads = repo.revset(settings, f"heads({union})")
+            parents = list({p.id.hex(): p for root in roots
+                            for p in _parent_commits(repo, root)}.values())
+            base = pyjj.raw.MergedTree(repo, parents)
+            target = heads[0] if len(heads) == 1 else pyjj.raw.MergedTree(repo, heads)
         else:
             from_rev = getattr(args, "from_", None)
             to_rev = getattr(args, "to", None)

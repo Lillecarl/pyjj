@@ -100,9 +100,13 @@ pub fn parent_contents(
 /// `"file-conflict"` (every side a file or absent -- materializable as
 /// text), or `"other-conflict"`.
 pub fn file_kind(commit: &PyCommit, path: &str) -> PyResult<String> {
+    tree_file_kind(&commit.inner.tree(), path)
+}
+
+/// `file_kind` in any tree, a merged one included.
+pub fn tree_file_kind(tree: &jj_lib::merged_tree::MergedTree, path: &str) -> PyResult<String> {
     let repo_path = crate::tree::repo_path(path)?;
-    let tree = commit.inner.tree();
-    let value = crate::tree::tree_value(&tree, &repo_path)?;
+    let value = crate::tree::tree_value(tree, &repo_path)?;
     let kind = match value.as_resolved() {
         Some(Some(TreeValue::File { .. })) => "file",
         Some(Some(TreeValue::Symlink(_))) => "symlink",

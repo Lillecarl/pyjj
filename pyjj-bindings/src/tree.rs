@@ -142,11 +142,157 @@ impl PyDiffEntry {
 /// <path>...`. `None` (the default) diffs the whole tree, matching
 /// `EverythingMatcher`.
 pub fn diff_commits(
-    from: &PyCommit,
-    to: &PyCommit,
+    from: &DiffSide,
+    to: &DiffSide,
     paths: Option<crate::rewrite::PathSpec>,
 ) -> PyResult<Vec<PyDiffEntry>> {
-    diff_trees(&from.inner.tree(), &to.inner.tree(), paths)
+    diff_trees(&from.tree(), &to.tree(), paths)
+}
+
+/// Several commits' trees merged into one, as jj merges them for a diff
+/// base: `merge_commit_trees`. A merge's parents give the tree `jj diff
+/// -r MERGE` compares against, so a merge that resolves nothing shows no
+/// change. No commits give the empty tree, as the root commit has.
+///
+/// It has the diffing methods of `Commit`, and either can stand on
+/// either side of one.
+#[pyclass(name = "MergedTree", module = "pyjj_bindings", frozen, from_py_object)]
+#[derive(Clone)]
+pub struct PyMergedTree {
+    tree: MergedTree,
+    store: std::sync::Arc<jj_lib::store::Store>,
+    commit_ids: Vec<jj_lib::backend::CommitId>,
+}
+
+/// One side of a diff: a commit's tree, or several merged.
+#[derive(FromPyObject)]
+pub enum DiffSide {
+    Commit(PyCommit),
+    Merged(PyMergedTree),
+}
+
+impl DiffSide {
+    pub(crate) fn tree(&self) -> MergedTree {
+        match self {
+            Self::Commit(commit) => commit.inner.tree(),
+            Self::Merged(merged) => merged.tree.clone(),
+        }
+    }
+
+    fn store(&self) -> &std::sync::Arc<jj_lib::store::Store> {
+        match self {
+            Self::Commit(commit) => commit.inner.store(),
+            Self::Merged(merged) => &merged.store,
+        }
+    }
+
+    /// The commits whose copy records the backend holds for this side.
+    fn commit_ids(&self) -> Vec<jj_lib::backend::CommitId> {
+        match self {
+            Self::Commit(commit) => vec![commit.inner.id().clone()],
+            Self::Merged(merged) => merged.commit_ids.clone(),
+        }
+    }
+}
+
+/// Copy records between every commit of `from` and every commit of `to`,
+/// as `jj diff -r` gathers them between each parent and each head.
+fn copy_records(from: &DiffSide, to: &DiffSide) -> PyResult<CopyRecords> {
+    let mut records = CopyRecords::default();
+    for from_id in from.commit_ids() {
+        for to_id in to.commit_ids() {
+            let stream = from
+                .store()
+                .get_copy_records(None, &from_id, &to_id)
+                .map_err(map_backend_err)?;
+            let found: Vec<_> =
+                pollster::block_on(stream.try_collect()).map_err(map_backend_err)?;
+            records.add_records(found);
+        }
+    }
+    Ok(records)
+}
+
+#[pymethods]
+impl PyMergedTree {
+    #[new]
+    fn new(py: Python<'_>, repo: &PyReadonlyRepo, commits: Vec<PyCommit>) -> PyResult<Self> {
+        py.detach(|| {
+            let commits: Vec<Commit> = commits.into_iter().map(|c| c.inner).collect();
+            let tree = pollster::block_on(jj_lib::rewrite::merge_commit_trees(
+                repo.inner.as_ref(),
+                &commits,
+            ))
+            .map_err(map_backend_err)?;
+            Ok(Self {
+                tree,
+                store: repo.inner.store().clone(),
+                commit_ids: commits.iter().map(|c| c.id().clone()).collect(),
+            })
+        })
+    }
+
+    /// `Commit.diff()`, from this tree.
+    #[pyo3(signature = (other, paths=None))]
+    fn diff(
+        &self,
+        py: Python<'_>,
+        other: DiffSide,
+        paths: Option<crate::rewrite::PathSpec>,
+    ) -> PyResult<Vec<PyDiffEntry>> {
+        py.detach(|| diff_commits(&DiffSide::Merged(self.clone()), &other, paths))
+    }
+
+    /// `Commit.diff_with_copies()`, from this tree.
+    #[pyo3(signature = (other, paths=None))]
+    fn diff_with_copies(
+        &self,
+        py: Python<'_>,
+        other: DiffSide,
+        paths: Option<crate::rewrite::PathSpec>,
+    ) -> PyResult<Vec<PyDiffEntry>> {
+        py.detach(|| diff_commits_with_copies(&DiffSide::Merged(self.clone()), &other, paths))
+    }
+
+    /// `Commit.diff_stats()`, from this tree.
+    #[pyo3(signature = (other, settings, paths=None, *, compare: "typing.Literal['exact', 'ignore-all-space', 'ignore-space-change']" = "exact"))]
+    fn diff_stats(
+        &self,
+        py: Python<'_>,
+        other: DiffSide,
+        settings: &crate::settings::PyUserSettings,
+        paths: Option<crate::rewrite::PathSpec>,
+        compare: &str,
+    ) -> PyResult<Vec<PyDiffStat>> {
+        py.detach(|| diff_stats(&DiffSide::Merged(self.clone()), &other, settings, paths, compare))
+    }
+
+    /// `Commit.git_diff()`, from this tree.
+    #[pyo3(signature = (other, settings, paths=None, *, copies=true))]
+    fn git_diff(
+        &self,
+        py: Python<'_>,
+        other: DiffSide,
+        settings: &crate::settings::PyUserSettings,
+        paths: Option<crate::rewrite::PathSpec>,
+        copies: bool,
+    ) -> PyResult<Vec<PyGitDiffFile>> {
+        py.detach(|| {
+            git_diff_files(&DiffSide::Merged(self.clone()), &other, settings, paths, copies)
+        })
+    }
+
+    /// `Commit.file_kind()`, in this tree.
+    #[pyo3(signature = (path) -> "typing.Literal['file', 'symlink', 'dir', 'submodule', 'absent', 'file-conflict', 'other-conflict']")]
+    fn file_kind(&self, py: Python<'_>, path: &str) -> PyResult<String> {
+        py.detach(|| crate::file::tree_file_kind(&self.tree, path))
+    }
+
+    /// The commits merged, in the order given.
+    #[getter]
+    fn commit_ids(&self) -> Vec<crate::ids::PyCommitId> {
+        self.commit_ids.iter().cloned().map(crate::ids::PyCommitId).collect()
+    }
 }
 
 /// The shared half of `diff_commits`: two trees in, diff entries out.
@@ -255,21 +401,13 @@ pub fn contains_changes(onto: &PyCommit, base: &PyCommit, tip: &PyCommit) -> PyR
 ///
 /// `paths` restricts the diff the same way as `diff_commits`.
 pub fn diff_commits_with_copies(
-    from: &PyCommit,
-    to: &PyCommit,
+    from: &DiffSide,
+    to: &DiffSide,
     paths: Option<crate::rewrite::PathSpec>,
 ) -> PyResult<Vec<PyDiffEntry>> {
-    let store = from.inner.store();
-    let record_stream = store
-        .get_copy_records(None, from.inner.id(), to.inner.id())
-        .map_err(map_backend_err)?;
-    let records: Vec<_> =
-        pollster::block_on(record_stream.try_collect()).map_err(map_backend_err)?;
-    let mut copy_records = CopyRecords::default();
-    copy_records.add_records(records);
-
-    let from_tree = from.inner.tree();
-    let to_tree = to.inner.tree();
+    let copy_records = copy_records(from, to)?;
+    let from_tree = from.tree();
+    let to_tree = to.tree();
     let matcher = crate::rewrite::paths_matcher(paths)?;
     let stream = from_tree.diff_with_copies(&to_tree, matcher.as_ref(), &copy_records);
     let entries: Vec<_> = pollster::block_on(stream.collect());
@@ -352,13 +490,13 @@ impl PyDiffStat {
 /// Binary is decided the way jj (and git) decide it: a NUL byte in the
 /// first 8000 bytes. Such a file reports `None` for both counts.
 pub fn diff_stats(
-    from: &PyCommit,
-    to: &PyCommit,
+    from: &DiffSide,
+    to: &DiffSide,
     settings: &crate::settings::PyUserSettings,
     paths: Option<crate::rewrite::PathSpec>,
     compare: &str,
 ) -> PyResult<Vec<PyDiffStat>> {
-    diff_stats_trees(&from.inner.tree(), &to.inner.tree(), settings, paths, compare)
+    diff_stats_trees(&from.tree(), &to.tree(), settings, paths, compare)
 }
 
 /// `diff_stats` against `commit`'s parents merged, the base `jj diff
@@ -572,20 +710,14 @@ impl PyGitDiffFile {
 /// `copies` turns on the backend's copy and rename detection, as `jj
 /// diff --git` does by default.
 pub fn git_diff_files(
-    from: &PyCommit,
-    to: &PyCommit,
+    from: &DiffSide,
+    to: &DiffSide,
     settings: &crate::settings::PyUserSettings,
     paths: Option<crate::rewrite::PathSpec>,
     copies: bool,
 ) -> PyResult<Vec<PyGitDiffFile>> {
-    git_diff_trees(
-        &from.inner.tree(),
-        &to.inner.tree(),
-        from.inner.store(),
-        settings,
-        paths,
-        copies.then(|| (from.inner.id().clone(), to.inner.id().clone())),
-    )
+    let records = if copies { copy_records(from, to)? } else { CopyRecords::default() };
+    git_diff_trees(&from.tree(), &to.tree(), from.store(), settings, paths, &records)
 }
 
 /// The interdiff of two commits, in the same per-file shape as
@@ -615,7 +747,7 @@ pub fn interdiff_files(
         to.inner.store(),
         settings,
         paths,
-        None,
+        &CopyRecords::default(),
     )
 }
 
@@ -674,7 +806,7 @@ pub fn interdiff_sets_files(
         repo.inner.store(),
         settings,
         paths,
-        None,
+        &CopyRecords::default(),
     )
 }
 
@@ -700,7 +832,7 @@ fn git_diff_trees(
     store: &std::sync::Arc<jj_lib::store::Store>,
     settings: &crate::settings::PyUserSettings,
     paths: Option<crate::rewrite::PathSpec>,
-    copy_ids: Option<(jj_lib::backend::CommitId, jj_lib::backend::CommitId)>,
+    copy_records: &CopyRecords,
 ) -> PyResult<Vec<PyGitDiffFile>> {
     use jj_lib::conflicts::{
         ConflictMarkerStyle, ConflictMaterializeOptions, materialized_diff_stream,
@@ -719,16 +851,7 @@ fn git_diff_trees(
     };
 
     let matcher = crate::rewrite::paths_matcher(paths)?;
-    let mut copy_records = CopyRecords::default();
-    if let Some((from_id, to_id)) = copy_ids {
-        let record_stream = store
-            .get_copy_records(None, &from_id, &to_id)
-            .map_err(map_backend_err)?;
-        let records: Vec<_> =
-            pollster::block_on(record_stream.try_collect()).map_err(map_backend_err)?;
-        copy_records.add_records(records);
-    }
-    let tree_diff = from_tree.diff_with_copies(to_tree, matcher.as_ref(), &copy_records);
+    let tree_diff = from_tree.diff_with_copies(to_tree, matcher.as_ref(), copy_records);
     pollster::block_on(async {
         // A conflicted tree carries the labels its conflict was created
         // with, and jj names the sides of a materialized conflict from

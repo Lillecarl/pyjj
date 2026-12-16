@@ -6595,3 +6595,38 @@ def test_restore_takes_filesets(pair: RepoPair) -> None:
     _md_and_py(pair)
     pair.op(jj=["restore", "glob:*.md"])
     pair.assert_parity()
+
+
+def _clean_merge(pair: RepoPair) -> None:
+    """base <- one (adds one.txt), base <- two (adds two.txt), and an
+    empty merge of the two on top: it resolves nothing itself."""
+    pair.init()
+    pair.op(files={"base.txt": b"base\n"}, jj=["describe", "-m", "base"])
+    pair.op(jj=["new", "-m", "one"])
+    pair.op(files={"one.txt": b"one\n"}, jj=["status"])
+    pair.op(jj=["new", rev("base"), "-m", "two"])
+    pair.op(files={"two.txt": b"two\n"}, jj=["status"])
+    pair.op(jj=["new", rev("one"), rev("two"), "-m", "merge"])
+
+
+@pytest.mark.parametrize("fmt", ["--summary", "--stat", "--git", "--name-only", "--types"])
+def test_diff_of_a_merge_is_against_its_merged_parents(pair: RepoPair, fmt: str) -> None:
+    """A merge that resolves nothing shows no change (#40)."""
+    _clean_merge(pair)
+    pair.assert_output(["diff", fmt, "-r", "@"])
+    pair.assert_output(["show", fmt, "-r", "@"])
+    pair.assert_output(["log", "--no-graph", "-r", "@", "-T", "builtin_log_compact", fmt])
+
+
+@pytest.mark.parametrize("revset", [f"{rev('one')} | {rev('two')}", f"({rev('base')})::",
+                                    f"({rev('one')} | {rev('two')})::@"])
+def test_diff_of_a_revision_range(pair: RepoPair, revset: str) -> None:
+    """The roots' parents merged, to the heads merged."""
+    _clean_merge(pair)
+    pair.assert_output(["diff", "--summary", "-r", revset])
+
+
+def test_diff_of_a_revision_set_with_a_gap_fails(pair: RepoPair) -> None:
+    """one::@ leaves two out, a hole between root and head."""
+    _clean_merge(pair)
+    assert pair.op(jj=["diff", "-r", f"({rev('one')})::@"], may_fail=True) != 0
