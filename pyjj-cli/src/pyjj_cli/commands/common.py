@@ -583,8 +583,7 @@ def _open(settings: pyjj.raw.UserSettings, args: argparse.Namespace):
     ws = pyjj.raw.Workspace.load(settings, _workspace_path(args))
     at_op = getattr(args, "at_operation", None)
     if at_op:
-        repo = ws.load_at_head()
-        return ws, repo.load_at_operation(_resolve_operation(repo, at_op))
+        return ws, ws.load_at_operation(at_op)
     rebased = ws.reconcile_operations(_operation_args())
     if rebased is not None:
         print("Concurrent modification detected, resolving automatically.", file=sys.stderr)

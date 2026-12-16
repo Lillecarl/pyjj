@@ -725,6 +725,38 @@ impl PyWorkspace {
         })
     }
 
+    /// `jj --at-op OP`: load the repo at the operation `op` names
+    /// (`resolve_op_for_load`). Unlike `load_at_head()` it never merges
+    /// concurrent heads, so it writes nothing; `@` with several heads
+    /// raises jj's error and hint instead.
+    fn load_at_operation(&self, py: Python<'_>, op: String) -> PyResult<PyReadonlyRepo> {
+        self.with_ws(py, move |inner| {
+            let loader = inner.repo_loader();
+            let operation = pollster::block_on(jj_lib::op_walk::resolve_op_for_load(loader, &op))
+                .map_err(|err| {
+                    let hints = match &err {
+                        jj_lib::op_walk::OpsetEvaluationError::OpsetResolution(
+                            jj_lib::op_walk::OpsetResolutionError::MultipleOperations {
+                                candidates,
+                                ..
+                            },
+                        ) => vec![format!(
+                            "Try specifying one of the operations by ID: {}",
+                            candidates
+                                .iter()
+                                .map(|id| id.hex()[..12].to_owned())
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        )],
+                        _ => vec![],
+                    };
+                    PyErr::new::<JjError, _>((err.to_string(), Some(hints)))
+                })?;
+            let repo = pollster::block_on(loader.load_at(&operation)).map_err(map_repo_load_err)?;
+            Ok(wrap_repo(&inner, repo))
+        })
+    }
+
     /// Merge concurrent operation heads into one, as jj does before a
     /// command loads the repo, recording `args` as the command line.
     /// `None` when there is one head; else how many commits the merge

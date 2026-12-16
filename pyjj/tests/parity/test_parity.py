@@ -6741,6 +6741,23 @@ def test_merging_concurrent_operations_reports_as_jj_does(pair: RepoPair) -> Non
     pair.assert_parity()
 
 
+def test_at_op_leaves_concurrent_operations_unmerged(pair: RepoPair) -> None:
+    """`--at-op @` with two operation heads refuses as jj does, and a
+    read at a past operation merges nothing (#82)."""
+    chain(pair)
+    pair.op(jj=["describe", "-r", rev("one"), "-m", "one, renamed"])
+    pair.op(jj=["describe", "-r", rev("two"), "-m", "two, renamed", "--at-op", "@-"])
+    pair.op(jj=["log", "--at-op", "@"], may_fail=True)
+    jj_err, py_err = pair.stderr
+    assert jj_err.startswith('Error: The "@" expression resolved to more than one operation')
+    def masked(err: str) -> list[str]:
+        return [re.sub(r"\b[0-9a-f]{12}\b", "<op>", line) for line in err.splitlines()]
+    assert masked(jj_err) == masked(py_err)
+    pair.op(jj=["log", "--at-op", "@-"], may_fail=True)
+    for repo in (pair.cli_repo, pair.py_repo):
+        assert len(list((repo / ".jj/repo/op_heads/heads").iterdir())) == 2
+
+
 def test_a_command_exports_refs_a_concurrent_merge_moved(pair: RepoPair) -> None:
     """After a merge of concurrent operations, the next command exports
     the merged bookmarks to Git, as jj's `import_export_git_refs` does
