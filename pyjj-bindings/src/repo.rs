@@ -182,8 +182,10 @@ impl PyReadonlyRepo {
     /// semantics (same primitives `jj log`'s own graph is built on).
     /// `limit`, if given, stops after that many rows. `files` narrows the
     /// revset the way `revset()`'s does, so elided commits draw as
-    /// indirect edges.
-    #[pyo3(signature = (settings, revision, limit=None, files=None))]
+    /// indirect edges. `prioritize` is a revset whose branches come first
+    /// among siblings, as jj's `revsets.log-graph-prioritize` (`present(@)`
+    /// by default) puts `@`'s branch first in a drawn graph.
+    #[pyo3(signature = (settings, revision, limit=None, files=None, prioritize=None))]
     fn log_graph(
         &self,
         py: Python<'_>,
@@ -191,9 +193,17 @@ impl PyReadonlyRepo {
         revision: &str,
         limit: Option<usize>,
         files: Option<crate::file::PyFileset>,
+        prioritize: Option<String>,
     ) -> PyResult<Vec<crate::graph::PyGraphNode>> {
         py.detach(|| {
-            crate::graph::log_graph(self, settings, revision, limit, files.as_ref().map(|f| &f.0))
+            crate::graph::log_graph(
+                self,
+                settings,
+                revision,
+                limit,
+                files.as_ref().map(|f| &f.0),
+                prioritize.as_deref(),
+            )
         })
     }
 

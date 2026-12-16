@@ -6796,6 +6796,8 @@ def test_log_marks_a_divergent_change(pair: RepoPair) -> None:
     jj_rows, py_rows = (sorted(re.sub(r"/\d+ ", "/N ", out).splitlines()) for out in pair.outputs(
         ["log", "-r", "all()", "-T", "builtin_log_compact", "--no-graph"]))
     assert jj_rows == py_rows
+    for graph in pair.outputs(["log", "-r", "all()", "-T", "builtin_log_compact"]):
+        assert graph.startswith("@  "), graph
     _, default = pair.outputs(["log", "-r", "all()"])
     assert default.count("(divergent)") == 2 and "/0" in default and "/1" in default, default
 

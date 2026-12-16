@@ -285,8 +285,12 @@ def log(args: argparse.Namespace) -> int:
             print(len(found) if limit is None else min(len(found), limit))
             return 0
 
+        # jj puts these branches first only when it draws the graph.
+        prioritize = (None if getattr(args, "no_graph", False)
+                      else settings.get_string("revsets.log-graph-prioritize"))
         try:
-            nodes = repo.log_graph(settings, revset_expr, limit=limit, files=paths)
+            nodes = repo.log_graph(settings, revset_expr, limit=limit, files=paths,
+                                   prioritize=prioritize)
         except pyjj.JjError as e:
             print_error(e)
             return 1

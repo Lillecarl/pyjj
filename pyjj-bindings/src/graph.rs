@@ -104,6 +104,7 @@ pub fn log_graph(
     revision: &str,
     limit: Option<usize>,
     files: Option<&jj_lib::fileset::FilesetExpression>,
+    prioritize: Option<&str>,
 ) -> PyResult<Vec<PyGraphNode>> {
     let repo_ref = repo.inner.as_ref();
     let resolved = crate::revset::resolve_revset(
@@ -114,8 +115,28 @@ pub fn log_graph(
         revision,
         files,
     )?;
-    let evaluated = resolved.evaluate(repo_ref).map_err(map_revset_eval_err)?;
-    let grouped = TopoGroupedGraph::new(evaluated.stream_graph(), |id| id);
+    let evaluated = resolved.clone().evaluate(repo_ref).map_err(map_revset_eval_err)?;
+    let mut grouped = TopoGroupedGraph::new(evaluated.stream_graph(), |id| id);
+    if let Some(prioritize) = prioritize {
+        let prio = crate::revset::resolve_revset(
+            repo_ref,
+            &repo.workspace_root,
+            &repo.workspace_name,
+            settings,
+            prioritize,
+            None,
+        )?
+        // `prioritize_branch` panics on a commit outside the graph; jj
+        // intersects the two the same way.
+        .intersection(&resolved)
+        .evaluate(repo_ref)
+        .map_err(map_revset_eval_err)?;
+        let ids: Vec<jj_lib::backend::CommitId> = pollster::block_on(prio.stream().try_collect())
+            .map_err(map_revset_eval_err)?;
+        for id in ids {
+            grouped.prioritize_branch(id);
+        }
+    }
     let store = repo.inner.store();
 
     pollster::block_on(async {
