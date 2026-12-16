@@ -169,6 +169,18 @@ def test_split_paths_on_wc(pair: RepoPair) -> None:
     pair.assert_parity()
 
 
+@pytest.mark.parametrize("parallel", [[], ["--parallel"]], ids=["chained", "parallel"])
+def test_split_without_legacy_bookmarks_keeps_them_on_the_selected_half(
+        pair: RepoPair, parallel: list[str]) -> None:
+    pair.add_config("[split]\nlegacy-bookmark-behavior = false")
+    pair.init()
+    pair.op(files={"a.txt": b"a\n", "b.txt": b"b\n"}, jj=["describe", "-m", "both"])
+    pair.op(jj=["bookmark", "create", "feat", "-r", "@"])
+    pair.op(jj=["new", "-m", "child"])
+    pair.op(jj=["split", "-r", "@-", *parallel, "a.txt", "-m", "sel"])
+    pair.assert_parity()
+
+
 def _subdir_changes(pair: RepoPair) -> None:
     """`@` changes two files in `sub/` and one at the top, on a base that
     already has all three, so a path argument from `sub/` has something

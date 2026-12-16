@@ -170,6 +170,14 @@ def split(args: argparse.Namespace) -> int:
                           .set_description(second_description).write(repo))
             if target.id.hex() == repo.view().get(ws.workspace_name):
                 tx.set_wc_commit(ws.workspace_name, second.id)
+            legacy = settings.get_bool("split.legacy-bookmark-behavior")
+            if not moving and legacy is False:
+                # Descendants still go onto the remainder, but jj leaves the
+                # target's bookmarks on the selected half. Pointing them
+                # there first keeps the rebase from moving them.
+                for bookmark in repo.bookmarks():
+                    if [t.hex() for t in bookmark.target_ids] == [target.id.hex()]:
+                        tx.set_bookmark(bookmark.name, first.id)
             if moving:
                 # jj settles the descendants onto the remainder first, then
                 # moves the selected half away -- which pulls the remainder
