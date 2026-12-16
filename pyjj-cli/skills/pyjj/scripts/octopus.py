@@ -1,9 +1,13 @@
-"""Octopus fork health check.
+"""Octopus fork health check, and the recipes that rewrite it.
 
     pyjj python <this file> check [--octopus NAME] [--json]
+    pyjj python <this file> lane NAME [-r REV] [--onto TOPIC] [--dry-run]
     pyjj wf octopus check ...        # with this file in `pyjj.extensions`
 
-Reads the fork and prints one line per finding, problems first, each
+`lane` is one operation; it prints JSON on stdout and notes on stderr,
+then updates the stale workspaces where nothing can be lost.
+
+`check` reads the fork and prints one line per finding, problems first, each
 with the command that fixes it. Exit 1 when there is a problem, 0 when
 there are only notes. Writes nothing to the operation log: the conflict
 predictions rebase and merge inside a transaction that is never
@@ -27,6 +31,8 @@ from typing import TYPE_CHECKING
 import pyjj
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from pyjj_bindings import Commit
 
 
@@ -469,6 +475,176 @@ def check(repo: pyjj.Repo, octopus: str = "octopus") -> Report:
     return report
 
 
+# -- rewrites ---------------------------------------------------------------
+
+
+class Refused(Exception):
+    """The rewrite would not do what was asked. Nothing was written."""
+
+
+class _Discard(Exception):
+    """Leaves a transaction block, so it writes nothing."""
+
+
+@dataclass
+class Outcome:
+    verb: str
+    topic: str
+    commit: str  # change id of the commit moved
+    onto: str
+    dry_run: bool
+    restore: str  # operation before the rewrite: `pyjj op restore` it
+    operation: str = ""
+    working_copy: str = ""
+    stale_updated: list[str] = field(default_factory=list)
+    stale_left: list[dict[str, str]] = field(default_factory=list)
+
+
+def _bm(name: str) -> str:
+    """A bookmark as revset text; `integ/A-B` would parse as an expression."""
+    return f"bookmarks(exact:{json.dumps(name)})"
+
+
+def _pick(repo: pyjj.Repo, octopus: str, revision: str | None) -> pyjj.Commit:
+    """The finished commit to move: REVISION, else `@` when it holds
+    changes, else `@-` when `@` is an empty child of it."""
+    wc = repo.working_copy
+    octo = repo[_bm(octopus)]
+    if revision is not None:
+        x = repo[revision]
+    elif not wc.is_empty:
+        x = wc
+    elif len(wc.parents) == 1 and wc.parent.id != octo.id:
+        x = wc.parent
+    else:
+        raise Refused(f"nothing to move: @ is empty and sits on the {octopus}; name it with -r")
+    short = x.change_id[:8]
+    if x.id == octo.id or repo.revs(f"{x.id} & ::{octo.id}").count():
+        raise Refused(f"{short} is already in the {octopus}; pick a commit in {octopus}..@")
+    if not repo.revs(f"{x.id} & ({octo.id}..@)").count():
+        raise Refused(f"{short} is not work on top of the {octopus}: pick one in {octopus}..@")
+    if len(x.parents) != 1:
+        raise Refused(f"{short} is a merge; move single commits")
+    if x.is_empty:
+        raise Refused(f"{short} is empty: nothing to move")
+    if not x.description.strip():
+        raise Refused(f"{short} has no description: pyjj describe -r {short} -m 'topic: what'")
+    return x
+
+
+def _rewrite(
+    repo: pyjj.Repo,
+    description: str,
+    steps: Callable[[pyjj.Transaction], None],
+    *,
+    dry_run: bool,
+) -> list[str]:
+    """Run `steps` as one operation. Returns the commits that would newly
+    conflict; when there are any, or on a dry run, nothing is written."""
+    before = {c.change_id for c in repo.revs("conflicts()")}
+    new: list[str] = []
+    try:
+        with repo.transaction(description, allow_conflicts=True) as tx:
+            steps(tx)
+            fresh = [c.id for c in tx.revs("conflicts()") if c.change_id not in before]
+            if fresh:
+                new = [
+                    f"{c.change_id[:8]} {c.subject}"
+                    for c in tx.revs(f"roots({'|'.join(fresh)})")
+                ]
+            if new or dry_run:
+                raise _Discard
+    except _Discard:
+        pass
+    return new
+
+
+def _topics(repo: pyjj.Repo, octopus: str) -> list[str]:
+    octo = repo[_bm(octopus)]
+    parents = {p.id for p in octo.parents}
+    return sorted(
+        b.name
+        for b in repo.bookmarks.values()
+        if len(b.targets) == 1 and b.targets[0].id in parents and b.name != octopus
+    )
+
+
+def _finish(repo: pyjj.Repo, outcome: Outcome) -> Outcome:
+    if outcome.dry_run:
+        return outcome
+    outcome.operation = repo.operation.id[:12]
+    outcome.working_copy = repo.working_copy.change_id
+    updated, left = update_safe_stale(repo)
+    outcome.stale_updated = updated
+    outcome.stale_left = [
+        {"workspace": ws.name, "root": ws.root, "why": ws.why, "fix": ws.fix} for ws in left
+    ]
+    for name in updated:
+        _note(f"updated stale workspace {name} (its @ was empty)")
+    for ws in left:
+        _note(f"workspace {ws.name} is stale and {ws.why}; its owner runs: {ws.fix}")
+    _note(f"undo: pyjj op restore {outcome.restore}")
+    return outcome
+
+
+def _note(text: str) -> None:
+    print(text, file=sys.stderr)
+
+
+def lane(
+    repo: pyjj.Repo,
+    name: str,
+    revision: str | None = None,
+    onto: str | None = None,
+    octopus: str = "octopus",
+    dry_run: bool = False,
+) -> Outcome:
+    """Recipe D: a finished commit becomes topic NAME, on trunk() or
+    stacked on topic ONTO, and a parent of the octopus. `@` ends on the
+    octopus."""
+    if name in repo.bookmarks:
+        raise Refused(f"bookmark {name} exists; to add a commit to it: move {name}")
+    if onto is not None and onto not in repo.bookmarks:
+        raise Refused(f"no bookmark {onto} to stack on")
+    x = _pick(repo, octopus, revision)
+    was_wc = x.id == repo.working_copy.id
+    base = "trunk()" if onto is None else _bm(onto)
+
+    def steps_onto(where: str) -> Callable[[pyjj.Transaction], None]:
+        def steps(tx: pyjj.Transaction) -> None:
+            tx.rebase(revisions=x, onto=where)
+            tx.bookmarks[name] = x
+            octo = tx[_bm(octopus)]
+            tx.rebase(source=octo, onto=[*octo.parents, x])
+            if was_wc:
+                tx.new(_bm(octopus))
+
+        return steps
+
+    restore = repo.operation.id[:12]
+    conflicts = _rewrite(
+        repo, f"octopus lane {name}", steps_onto(base), dry_run=dry_run
+    )
+    if conflicts:
+        clean = [
+            t
+            for t in _topics(repo, octopus)
+            if t != onto and not _rewrite(repo, "trial", steps_onto(_bm(t)), dry_run=True)
+        ]
+        hint = (
+            f"it applies cleanly stacked on: {', '.join(clean)}; rerun with --onto TOPIC"
+            if clean
+            else "it depends on more than one topic; if it belongs in one, move it "
+            "there (recipe C), else stack the topics first (recipe H)"
+        )
+        raise Refused(
+            f"{x.change_id[:8]} would conflict on {onto or 'trunk()'} at "
+            f"{'; '.join(conflicts)}: {hint}"
+        )
+    outcome = Outcome("lane", name, x.change_id, onto or "trunk()", dry_run, restore)
+    return _finish(repo, outcome)
+
+
 def render(report: Report) -> str:
     lines = [f"trunk    {report.trunk}", f"octopus  {report.octopus}"]
     for name, info in report.topics.items():
@@ -489,12 +665,22 @@ def render(report: Report) -> str:
 
 
 def run(repo: pyjj.Repo, args: argparse.Namespace) -> int:
-    report = check(repo.snapshot(), args.octopus)
-    if args.json:
-        print(json.dumps({**asdict(report), "ok": report.ok}, indent=2))
-    else:
-        print(render(report))
-    return 0 if report.ok else 1
+    repo = repo.snapshot()
+    if args.verb == "check":
+        report = check(repo, args.octopus)
+        if args.json:
+            print(json.dumps({**asdict(report), "ok": report.ok}, indent=2))
+        else:
+            print(render(report))
+        return 0 if report.ok else 1
+    try:
+        outcome = lane(repo, args.name, args.revision, args.onto, args.octopus, args.dry_run)
+    except Refused as e:
+        _note(f"refused: {e}")
+        print(json.dumps({"ok": False, "refused": str(e)}, indent=2))
+        return 1
+    print(json.dumps({"ok": True, **asdict(outcome)}, indent=2))
+    return 0
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
@@ -502,6 +688,14 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     c = sub.add_parser("check", help="Verify the fork and predict conflicts")
     c.add_argument("--octopus", default="octopus", metavar="BOOKMARK")
     c.add_argument("--json", action="store_true")
+    ln = sub.add_parser("lane", help="Make a finished commit a new topic in the octopus")
+    ln.add_argument("name", metavar="NAME", help="the new topic's bookmark")
+    ln.add_argument(
+        "-r", dest="revision", metavar="REVSET", help="the commit (default: @, or @- if @ is empty)"
+    )
+    ln.add_argument("--onto", metavar="BOOKMARK", help="stack on this topic instead of trunk()")
+    ln.add_argument("--octopus", default="octopus", metavar="BOOKMARK")
+    ln.add_argument("--dry-run", action="store_true", help="report, write nothing")
 
 
 class Octopus(pyjj.Workflow):

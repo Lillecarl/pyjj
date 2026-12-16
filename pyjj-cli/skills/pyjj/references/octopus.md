@@ -51,6 +51,28 @@ conflict at (fetch first). It writes nothing. `--json` for machine output.
 A task is done when the check says `OK` and `@` holds only unfinished work.
 NOTE lines never block `OK`; read them, act on the ones your task covers.
 
+## Commands: prefer them to the recipes
+
+`octopus.py VERB` below = `pyjj python "$(dirname "$(pyjj skill path)")/scripts/octopus.py" VERB`.
+
+| Task | Command | Recipe it replaces |
+|---|---|---|
+| Finished commit becomes a new topic | `octopus.py lane NAME [-r X] [--onto TOPIC]` | D (H with `--onto`) |
+
+- X defaults to `@` when it holds changes, else `@-` when `@` is empty
+  (after `pyjj commit`). X must sit in `octopus..@`, be described, non-empty,
+  not a merge.
+- One operation. A rewrite that would newly conflict is refused, nothing
+  written; the refusal names the topics X applies cleanly onto: rerun with
+  `--onto TOPIC`.
+- Ends with `@` on the octopus. Stale workspaces with an empty `@` and no
+  unsnapshotted edits are updated; others are listed with their fix.
+- stdout: JSON (`ok`, `commit`, `operation`, `restore`, `stale_updated`,
+  `stale_left`, or `refused`). stderr: notes, including
+  `undo: pyjj op restore ID`. Exit 1 on refusal. `--dry-run` writes nothing.
+
+The recipes below stay as the manual fallback.
+
 Before a rewrite, note `pyjj op log --no-graph --limit 1`; on any mess,
 `pyjj op restore <id>` and start over. Most rewrites take `--dry-run`, which
 reports `Would write N commits` and any new conflicts. A successful rewrite
@@ -96,6 +118,7 @@ by accident.
 
 ### D. Start a new topic from a finished commit
 
+One command: `octopus.py lane NAME`. By hand:
 ```
 pyjj rebase -r X -d 'trunk()'                       # 1. onto trunk, beside the others
 pyjj bookmark create NAME -r X                      # 2. name the topic

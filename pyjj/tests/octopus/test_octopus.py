@@ -9,6 +9,7 @@ docstring of `octolab.py`.
 
 from __future__ import annotations
 
+import json
 import subprocess
 from pathlib import Path
 
@@ -329,6 +330,59 @@ def test_check_lists_stale_workspaces(tmp_path: Path) -> None:
     result = _octopus_check(lab)
     assert result.returncode == 0, result.stdout
     assert [line.split()[2] for line in _stale_lines(result)] == ["busy"]
+
+
+def _octopus(at: Path, *argv: str) -> tuple[int, dict[str, object], str]:
+    done = subprocess.run(["pyjj", "python", str(_skill_script()), *argv],
+                          cwd=at, capture_output=True, text=True, check=False)
+    return done.returncode, json.loads(done.stdout), done.stderr
+
+
+def _last_op(lab: Lab) -> str:
+    return pj(lab.fork, "op", "log", "--no-graph", "--limit", "1", "-T", "{{ id }}")
+
+
+def test_lane_solves_new_topic_and_updates_an_idle_workspace(tmp_path: Path) -> None:
+    lab = build("new-topic", tmp_path / "lab")
+    idle = _add_workspace(lab, "idle")
+    before = _last_op(lab)
+    code, out, _ = _octopus(lab.fork, "lane", "delta", "--dry-run")
+    assert (code, out["dry_run"]) == (0, True)
+    assert _last_op(lab) == before
+    code, out, err = _octopus(lab.fork, "lane", "delta")
+    assert code == 0, err
+    assert out["stale_updated"] == ["idle"]
+    assert check("new-topic", lab.root) == []
+    assert _on_octopus(idle)
+    assert "delta.py" in pj(idle, "file", "list")
+    assert _octopus_check(lab).returncode == 0
+
+
+def test_lane_takes_the_committed_parent(tmp_path: Path) -> None:
+    """After `pyjj commit`, the finished commit is @- under an empty @."""
+    lab = build("new-topic", tmp_path / "lab")
+    pj(lab.fork, "new")
+    code, _, err = _octopus(lab.fork, "lane", "delta")
+    assert code == 0, err
+    assert check("new-topic", lab.root) == []
+
+
+def test_lane_refuses_a_conflict_and_names_the_topic_to_stack_on(tmp_path: Path) -> None:
+    lab = build("absorb", tmp_path / "lab")
+    pj(lab.fork, "restore")
+    set_line(lab.fork / "config.txt", "k2", "alpha2")
+    pj(lab.fork, "describe", "-m", "zeta: retune k2")
+    before = _last_op(lab)
+    code, out, _ = _octopus(lab.fork, "lane", "zeta")
+    assert code == 1
+    assert "stacked on: alpha" in str(out["refused"])
+    assert _last_op(lab) == before
+    code, out, err = _octopus(lab.fork, "lane", "zeta", "--onto", "alpha")
+    assert code == 0, err
+    result = _octopus_check(lab)
+    assert result.returncode == 0, result.stdout
+    assert "zeta: 1 commit(s)" in result.stdout
+    assert "stacked on alpha" in result.stdout
 
 
 def test_check_refuses_changes_in_the_octopus(tmp_path: Path) -> None:
