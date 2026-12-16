@@ -1572,11 +1572,9 @@ def _run_diff_tool(settings: pyjj.raw.UserSettings, tool: str, before: FileBytes
     surviving files carry their edited bytes, deleted files become None,
     and brand-new files are picked up too."""
     args_tmpl = settings.get_string_list(f"merge-tools.{tool}.edit-args")
-    if not args_tmpl:
-        raise CommandError(
-            f"No edit-args configured for diff editor '{tool}' "
-            "(set merge-tools.<name>.edit-args)"
-        )
+    if args_tmpl is None:
+        # jj's ExternalMergeTool default, for a tool with no entry.
+        args_tmpl = ["$left", "$right"]
     # The program is merge-tools.<name>.program (default: the tool name,
     # resolved via PATH), mirroring upstream's ExternalMergeTool.
     program = settings.get_string(f"merge-tools.{tool}.program") or tool

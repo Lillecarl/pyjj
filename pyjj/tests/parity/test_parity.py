@@ -5978,6 +5978,15 @@ def test_diffedit_a_revisions_own_changes(pair: RepoPair, argv) -> None:
     pair.assert_parity()
 
 
+def test_diffedit_with_an_unconfigured_tool_uses_default_edit_args(
+        pair: RepoPair) -> None:
+    """A tool with no merge-tools entry runs as `TOOL $left $right`, jj's
+    default; `true` edits nothing."""
+    chain(pair)
+    pair.op(jj=["diffedit", "-r", rev("one"), "--tool", "true"])
+    pair.assert_parity()
+
+
 DIFFEDIT_SPELLING_ARGV = [
     ["-f", rev("base"), "-t", rev("two")],
     ["--from", rev("base"), "--to", rev("two")],
