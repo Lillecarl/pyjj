@@ -6688,6 +6688,27 @@ def test_a_conflicting_rebase_reports_like_jj(pair: RepoPair) -> None:
     assert jj_err.replace("  jj ", "  pyjj ").replace("`jj ", "`pyjj ") == py_err
 
 
+def test_push_and_track_warn_as_jj_does(pair: RepoPair) -> None:
+    """Names that match nothing, an empty push and a no-op track or
+    untrack each say so on stderr, in jj's words (#56)."""
+    with push_pair(pair):
+        steps = [
+            ["git", "push"],
+            ["git", "push", "--bookmark", "nosuch"],
+            ["bookmark", "create", "feature"],
+            ["git", "push", "--bookmark", "feature"],
+            ["bookmark", "track", "feature@origin"],
+            ["bookmark", "untrack", "feature@origin"],
+            ["bookmark", "untrack", "feature@origin"],
+            ["bookmark", "track", "feature@origin"],
+        ]
+        for argv in steps:
+            pair.op(jj=argv)
+            jj_err, py_err = pair.stderr
+            assert jj_err == py_err, f"{argv}\njj:\n{jj_err}\npyjj:\n{py_err}"
+        pair.assert_parity()
+
+
 def test_a_commit_summary_lists_remote_bookmarks_as_jj_does(pair: RepoPair) -> None:
     """An untracked `main@origin` shows beside the commit, as jj's
     `bookmarks` keyword lists it; a tracked, synced one does not."""

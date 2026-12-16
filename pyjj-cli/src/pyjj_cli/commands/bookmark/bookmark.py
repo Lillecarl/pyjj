@@ -20,6 +20,7 @@ from ..common import (
     _resolve_all,
     _resolve_one,
     _resolve_template,
+    _summary_bookmarks,
     _sort_ref_items,
     read_repo,
     write_tx,
@@ -59,6 +60,9 @@ def bookmark(args: argparse.Namespace) -> int:
                             "(use `bookmark set` to move it)"
                         )
                     tx.set_bookmark(name, target.id)
+                _warn_empty_target(repo, target)
+                print(f"Created {len(args.names)} bookmarks pointing to "
+                      f"{_summary_in(tx, repo, settings, target)}", file=sys.stderr)
                 _finish(tx, f"create bookmark {', '.join(args.names)} "
                             f"pointing to commit {target.id.hex()}",
                         settings, ws, repo)
@@ -78,8 +82,24 @@ def bookmark(args: argparse.Namespace) -> int:
                     if not _is_fast_forward(repo, settings, targets, target.id):
                         backwards.append(name)
                 _warn_backwards(backwards)
+                _warn_empty_target(repo, target)
+                tracked = {r.name for r in repo.remote_bookmarks()
+                           if r.tracked and r.remote != "git"}
+                created = moved = 0
+                for name in dict.fromkeys(names):
+                    existing = repo.get_bookmark(name)
+                    if existing is None and name not in tracked:
+                        created += 1
+                    elif existing is None or list(existing.target_ids) != [target.id]:
+                        moved += 1
                 for name in names:
                     tx.set_bookmark(name, target.id)
+                summary = _summary_in(tx, repo, settings, target)
+                if created:
+                    print(f"Created {created} bookmarks pointing to {summary}",
+                          file=sys.stderr)
+                if moved:
+                    print(f"Moved {moved} bookmarks to {summary}", file=sys.stderr)
                 _finish(tx, f"point bookmark {', '.join(names)} to commit "
                             f"{target.id.hex()}", settings, ws, repo)
         except (pyjj.JjError, CommandError) as e:
@@ -202,12 +222,11 @@ def bookmark(args: argparse.Namespace) -> int:
                 _warn_backwards([b.name for b in to_move
                                  if not _is_fast_forward(repo, settings,
                                                          b.target_ids, target.id)])
-                if _is_empty(repo, target) and not target.description:
-                    print("Warning: Target revision is empty.", file=sys.stderr)
+                _warn_empty_target(repo, target)
                 for bookmark in to_move:
                     tx.set_bookmark(bookmark.name, target.id)
                 print(f"Moved {len(to_move)} bookmarks to "
-                      f"{_commit_summary(repo, settings, target)}", file=sys.stderr)
+                      f"{_summary_in(tx, repo, settings, target)}", file=sys.stderr)
                 if len(to_move) > 1 and not names:
                     print("Hint: Specify bookmark by name to update just one of "
                           "the bookmarks.", file=sys.stderr)
@@ -220,6 +239,21 @@ def bookmark(args: argparse.Namespace) -> int:
         return 0
     print("usage: pyjj bookmark {create,set,delete,forget,list,move,rename}", file=sys.stderr)
     return 2
+
+
+def _summary_in(tx: pyjj.raw.Transaction, repo: pyjj.raw.ReadonlyRepo,
+                settings: pyjj.raw.UserSettings, target: pyjj.raw.Commit) -> str:
+    """`target`'s summary with the bookmarks the transaction gave it, as
+    jj's `write_commit_summary` prints it mid-command."""
+    names = _summary_bookmarks(repo, tx.bookmarks()).get(target.id.hex(), [])
+    return _commit_summary(repo, settings, target, names)
+
+
+def _warn_empty_target(repo: pyjj.raw.ReadonlyRepo, target: pyjj.raw.Commit) -> None:
+    """jj warns when a bookmark lands on an empty commit with no
+    description: usually `@`, where `@-` was meant."""
+    if _is_empty(repo, target) and not target.description:
+        print("Warning: Target revision is empty.", file=sys.stderr)
 
 
 def _warn_backwards(names: Sequence[str]) -> None:

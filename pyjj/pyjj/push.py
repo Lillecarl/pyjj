@@ -43,6 +43,9 @@ GIT_REMOTE: Final = "git"
 CHANGE_PREFIX: Final = "push-"
 CHANGE_ID_LENGTH: Final = 12
 
+#: jj's `revsets.git-push`, named in the warning when it selects nothing.
+DEFAULT_PUSH_REVSET: Final = "remote_bookmarks(remote=exact:remote)..@"
+
 
 class PushRefused(PyjjError):
     """jj will not make this push. Nothing was sent or written."""
@@ -183,6 +186,11 @@ def plan(repo: ReadonlyRepo, settings: UserSettings, remote: str, request: Reque
         for name, target in result.created.items():
             local[name] = _Created(name, target)
             take(name, True, False, strict=True)
+        unmatched = [name for name in dict.fromkeys(
+                         n for n in map(exact_name, request.bookmarks) if n is not None)
+                     if name not in local and not (name in remotes and remotes[name].tracked)]
+        if unmatched:
+            warn(f"No matching bookmarks for names: {', '.join(unmatched)}")
         for name in names:
             if not any(matches(name, pattern) for pattern in request.bookmarks):
                 continue
@@ -191,7 +199,7 @@ def plan(repo: ReadonlyRepo, settings: UserSettings, remote: str, request: Reque
             if name not in local and not (name in remotes and remotes[name].tracked):
                 continue
             take(name, not _has_tracked_remote(repo, name), True, strict=True)
-        for name in _by_revisions(request, repo, settings, remote, local):
+        for name in _by_revisions(request, repo, settings, remote, local, warn):
             take(name, False, False, strict=False)
     return result
 
@@ -267,7 +275,8 @@ class _Created:
 
 
 def _by_revisions(request: Request, repo: ReadonlyRepo, settings: UserSettings, remote: str,
-                  local: dict[str, Bookmark | _Created]) -> list[str]:
+                  local: dict[str, Bookmark | _Created],
+                  warn: Callable[[str], None]) -> list[str]:
     """The bookmarks jj adds from `revisions`, or from its default revset.
 
     The default is `remote_bookmarks(remote=<remote>)..@`, narrowed to
@@ -287,6 +296,9 @@ def _by_revisions(request: Request, repo: ReadonlyRepo, settings: UserSettings, 
     for expression in expressions:
         for commit in repo.revset(settings, expression):
             targets.add(commit.id.hex())
+    if not targets and not request.revisions:
+        text = settings.get_string("revsets.git-push") or DEFAULT_PUSH_REVSET
+        warn(f"No bookmarks/tags found in revsets.git-push: {text} (remote={remote})")
     return [name for name, bookmark in sorted(local.items())
             if any(i.hex() in targets for i in bookmark.target_ids)]
 
@@ -352,6 +364,18 @@ def matches(name: str, pattern: str) -> bool:
         if pattern.startswith(prefix):
             return test(name, _unquote(pattern[len(prefix):]))
     return fnmatch.fnmatchcase(name, pattern)
+
+
+def exact_name(pattern: str) -> str | None:
+    """The one name `pattern` can match, or `None` when it can match
+    several. jj warns about these when they match nothing."""
+    for prefix in ("exact:", "glob:"):
+        if pattern.startswith(prefix):
+            text = _unquote(pattern[len(prefix):])
+            return text if prefix == "exact:" or not any(c in text for c in "*?[") else None
+    if pattern.startswith("substring:") or any(c in pattern for c in "*?["):
+        return None
+    return pattern
 
 
 def _unquote(text: str) -> str:

@@ -1283,11 +1283,29 @@ def _track_remote(args: argparse.Namespace, kind: str, verb: str) -> int:
         pairs = _resolve_remote_refs(
             names, getattr(args, "remote", None), kind=kind,
             fan_out=repo.remote_tags if kind == "tag" else None)
+        listed = repo.remote_tags() if kind == "tag" else repo.remote_bookmarks()
+        tracked = {(r.name, r.remote): r.tracked for r in listed}
         apply = getattr(tx, f"git_{verb}_remote_{kind}")
+        symbols = []
         for ref, remote in pairs:
-            apply(remote, ref)
+            symbol = f"{ref}@{remote}"
+            state = tracked.get((ref, remote))
+            if verb == "untrack" and remote == "git":
+                print(f"Warning: Git-tracking {kind} cannot be untracked: {symbol}", file=sys.stderr)
+            elif verb == "track" and state:
+                print(f"Warning: Remote {kind} already tracked: {symbol}", file=sys.stderr)
+            elif verb == "untrack" and state is False:
+                print(f"Warning: Remote {kind} not tracked yet: {symbol}", file=sys.stderr)
+            else:
+                apply(remote, ref)
+                symbols.append(symbol)
+        if not symbols:
+            print("Nothing changed.", file=sys.stderr)
+            return 0
+        started = "Started" if verb == "track" else "Stopped"
+        print(f"{started} tracking {len(symbols)} remote {kind}s.", file=sys.stderr)
         # Tracking adopts where the remote put the bookmark.
-        _finish(tx, f"{verb} remote {kind} {', '.join(names)}",
+        _finish(tx, f"{verb} remote {kind} {', '.join(symbols)}",
                 settings, ws, repo, fast_forward_only=False)
         return 0
 
