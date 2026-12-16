@@ -637,6 +637,18 @@ def test_squash_combines_messages_via_editor(pair: RepoPair) -> None:
     pair.assert_parity()
 
 
+def test_a_failed_combining_editor_names_the_ways_around_it(pair: RepoPair) -> None:
+    """The combining editor fails as jj's does, and pyjj adds a hint
+    naming the flags that squash without it (#62)."""
+    chain(pair)
+    pair.op(jj=["squash", "-r", rev("one")], may_fail=True)
+    jj_err, py_err = pair.stderr
+    assert "\nError: Failed to edit description\n" in jj_err, jj_err
+    assert "\nError: Failed to edit description\n" in py_err, py_err
+    assert "Pass `-m`, `--use-destination-message` or `--keep-emptied`" in py_err
+    pair.assert_parity()
+
+
 @pytest.mark.covers("squash", "--from", "--into")
 def test_squash_partial_keeps_both_descriptions(pair: RepoPair) -> None:
     """A source that keeps changes is not abandoned, so jj combines no

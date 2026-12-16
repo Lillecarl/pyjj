@@ -208,7 +208,16 @@ def _description(args: argparse.Namespace, settings: pyjj.raw.UserSettings,
                 "JJ: Description from the destination commit:\n" + dest.description)
             for commit in abandoned:
                 combined += "\nJJ: Description from source commit:\n" + commit.description
-            return _run_editor(settings, combined)
+            try:
+                return _run_editor(settings, combined)
+            except CommandError as e:
+                # More than jj says: an agent with no terminal does not know
+                # why an editor opened, nor how to squash without one (#62).
+                raise CommandError(
+                    f"{e.message}\nHint: The squash abandons a described commit, so "
+                    "its description and the destination's are combined in the "
+                    "editor. Pass `-m`, `--use-destination-message` or "
+                    "`--keep-emptied` to squash without it.") from None
         text = candidates[0] if candidates else ""
     if getattr(args, "editor", False):
         return _run_editor(settings, text)
