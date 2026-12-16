@@ -89,5 +89,6 @@ def test_an_unknown_operation_is_refused(tmp_path):
     home.mkdir()
     _init(root, home)
 
-    result = _run(root, "op", "restore", "0" * 64, home=home)
+    # All zeros would be a prefix of the root operation, which jj restores.
+    result = _run(root, "op", "restore", "f" * 64, home=home)
     assert result.returncode == 1

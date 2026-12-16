@@ -13,7 +13,7 @@ import tempfile
 from collections.abc import Callable, Container, Iterable, Iterator, Mapping, Sequence
 from datetime import datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
-from typing import TYPE_CHECKING, Any, Literal, Protocol, cast, overload
+from typing import TYPE_CHECKING, Any, Final, Literal, Protocol, cast, overload
 
 import pyjj
 
@@ -23,6 +23,9 @@ if TYPE_CHECKING:
     import argparse
 
     from jinja2 import Template
+
+#: The program name a hint tells the user to run.
+PROG: Final = "pyjj"
 
 #: How two lines compare: exactly, or across whitespace (`-w`, `-b`).
 CompareMode = Literal["exact", "ignore-all-space", "ignore-space-change"]
@@ -852,19 +855,131 @@ def _wc_commit(repo: pyjj.raw.ReadonlyRepo, ws: pyjj.raw.Workspace):
                            "working-copy commit")
     return repo.get_commit(pyjj.raw.CommitId(hex_id))
 
-def _checkout_if_moved(settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace, old_wc_hex: str) -> None:
+def _checkout_if_moved(settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace, old_wc_hex: str | None) -> tuple[pyjj.raw.ReadonlyRepo, pyjj.raw.Commit, pyjj.raw.CheckoutStats] | None:
     """Mirror the real CLI's transaction-finish behavior: when the current
     view's working-copy commit differs from `old_wc_hex`, update the
-    on-disk working copy to match."""
+    on-disk working copy to match.
+
+    Returns the head repo, the new working-copy commit and the checkout
+    stats when it checked out, for `_report_working_copy`."""
     if _IGNORE_WORKING_COPY:
         # jj's `--ignore-working-copy` is both halves: don't snapshot at
         # the start, and don't update the working copy at the end.
-        return
+        return None
     fresh_ws = pyjj.raw.Workspace.load(settings, ws.workspace_root)
     fresh_repo = fresh_ws.load_at_head()
-    new_wc_hex = fresh_repo.view()[fresh_ws.workspace_name]
-    if new_wc_hex != old_wc_hex:
-        fresh_ws.check_out(fresh_repo, fresh_repo.get_commit(pyjj.raw.CommitId(new_wc_hex)))
+    new_wc_hex = fresh_repo.view().get(fresh_ws.workspace_name)
+    if new_wc_hex is None or new_wc_hex == old_wc_hex:
+        return None
+    commit = fresh_repo.get_commit(pyjj.raw.CommitId(new_wc_hex))
+    return fresh_repo, commit, fresh_ws.check_out(fresh_repo, commit)
+
+
+def _print_checkout_stats(stats: pyjj.raw.CheckoutStats, commit_hex: str) -> None:
+    """jj's `print_checkout_stats`, on stderr."""
+    if stats.added_files or stats.updated_files or stats.removed_files:
+        print(f"Added {stats.added_files} files, modified "
+              f"{stats.updated_files} files, removed "
+              f"{stats.removed_files} files", file=sys.stderr)
+    if stats.skipped_files:
+        short = commit_hex[:12]
+        print(f"Warning: {stats.skipped_files} of those updates were "
+              f"skipped because there were conflicting changes in the "
+              f"working copy.", file=sys.stderr)
+        print(f"Hint: Inspect the changes compared to the intended target "
+              f"with `jj diff --from {short}`.\n"
+              f"Discard the conflicting changes with `jj restore --from "
+              f"{short}`.", file=sys.stderr)
+
+
+def _report_working_copy(settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace,
+                         repo: pyjj.raw.ReadonlyRepo, commit: pyjj.raw.Commit,
+                         stats: pyjj.raw.CheckoutStats) -> None:
+    """jj's `print_updated_working_copy_stats`: where `@` moved to."""
+    bookmarks = _bookmarks_by_commit(repo)
+    with Formatter(sys.stderr, use_color(settings)) as fmt:
+        fmt.write("Working copy  (@) now at: ")
+        _write_lines(fmt, [[(text, f"commit {labels}".strip()) for text, labels
+                            in _commit_summary_spans(repo, settings, commit,
+                                                     bookmarks.get(commit.id.hex(), []))]])
+        for parent_id in commit.parent_ids:
+            parent = repo.get_commit(parent_id)
+            fmt.write("Parent commit (@-)      : ")
+            _write_lines(fmt, [[(text, f"commit {labels}".strip()) for text, labels
+                                in _commit_summary_spans(repo, settings, parent,
+                                                         bookmarks.get(parent.id.hex(), []))]])
+    _print_checkout_stats(stats, commit.id.hex())
+    if commit.has_conflict:
+        with Formatter(sys.stderr, use_color(settings)) as fmt:
+            fmt.write("Warning: ", "warning", "heading")
+            fmt.write("There are unresolved conflicts at these paths:", "warning")
+            fmt.sync()
+            fmt.write("\n")
+            _write_lines(fmt, _conflict_spans(commit, _ui_path_formatter(ws)))
+
+
+def _report_repo_changes(settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace,
+                         old_repo: pyjj.raw.ReadonlyRepo,
+                         new_repo: pyjj.raw.ReadonlyRepo) -> None:
+    """jj's `report_repo_changes`: conflicts the operation added or removed.
+
+    Compared over the commits between the two views' heads, by change id,
+    so a rewrite of an already conflicted commit is not a new conflict.
+    """
+    if (ws.workspace_name in old_repo.view()
+            and ws.workspace_name not in new_repo.view()):
+        print(f"Warning: The current workspace '{ws.workspace_name}' no longer "
+              "exists after this operation. The working copy was left untouched.",
+              file=sys.stderr)
+        print("Hint: Restore to an operation that contains the workspace "
+              "(e.g. `pyjj undo` or `pyjj redo`).", file=sys.stderr)
+    old_heads = "|".join(c.id.hex() for c in old_repo.revset(settings, "visible_heads()"))
+    new_heads = "|".join(c.id.hex() for c in new_repo.revset(settings, "visible_heads()"))
+    if old_heads == new_heads:
+        return
+    conflicted = "conflicts() & ~empty()"
+    removed = new_repo.revset(settings, f"(({new_heads})..({old_heads})) & {conflicted}")
+    added = new_repo.revset(settings, f"(({old_heads})..({new_heads})) & {conflicted}")
+    removed_changes = {c.change_id.reverse_hex() for c in removed}
+    added_changes = {c.change_id.reverse_hex() for c in added}
+    resolved = [c for c in removed if c.change_id.reverse_hex() not in added_changes]
+    new = [c for c in added if c.change_id.reverse_hex() not in removed_changes]
+    if resolved:
+        print(f"Existing conflicts were resolved or abandoned from {len(resolved)} commits.",
+              file=sys.stderr)
+    if new:
+        print(f"New conflicts appeared in {len(new)} commits:", file=sys.stderr)
+        for commit in new[:10]:
+            print(f"  {_commit_summary(new_repo, settings, commit)}", file=sys.stderr)
+        if len(new) > 10:
+            print("  ...", file=sys.stderr)
+    if not added or not (resolved or new):
+        return
+    if not new:
+        print("There are still unresolved conflicts in rebased descendants.", file=sys.stderr)
+    try:
+        hints = settings.get_bool("hints.resolving-conflicts")
+    except pyjj.JjError:
+        hints = True
+    if hints is False:
+        return
+    roots = new_repo.revset(settings, f"roots({'|'.join(c.id.hex() for c in added)})")
+    if len(added) == 1:
+        which = "the conflicted commit"
+    elif len(roots) == 1:
+        which = "the first conflicted commit"
+    else:
+        which = "one of the first conflicted commits"
+    lines = ["To resolve the conflicts, start by creating a commit on top of", f"{which}:"]
+    for root in roots:
+        change = _commit_summary(new_repo, settings, root).split(" ", 1)[0]
+        lines.append(f"  {PROG} new {change}")
+    lines += [
+        f"Then use `{PROG} resolve`, or edit the conflict markers in the file directly.",
+        f"Once the conflicts are resolved, you can inspect the result with `{PROG} diff`.",
+        f"Then run `{PROG} squash` to move the resolution into the conflicted commit.",
+    ]
+    print("Hint: " + "\n".join(lines), file=sys.stderr)
 
 class _DeletedRef:
     """A ref whose local target is gone but whose remotes remain.
@@ -1427,14 +1542,16 @@ def _finish(tx: pyjj.raw.Transaction, description: str, settings: pyjj.raw.UserS
     `fast_forward_only`) is false where the write records what a remote
     already did; `git push` passes it, since `pre_push` gated the send.
     """
-    old_wc_hex = base_repo.view()[ws.workspace_name]
+    old_wc_hex = base_repo.view().get(ws.workspace_name)
     if refusable is None:
         refusable = fast_forward_only
+    num_rebased = 0
     if rebase:
         if restore_descendants:
             tx.reparent_descendants()
         else:
-            tx.rebase_descendants(delete_abandoned_bookmarks=delete_abandoned_bookmarks)
+            num_rebased = tx.rebase_descendants(
+                delete_abandoned_bookmarks=delete_abandoned_bookmarks)
     if fast_forward_only and not _ALLOW_NONFF:
         # Before the trial, so `--dry-run` reports the refusal too.
         try:
@@ -1455,7 +1572,12 @@ def _finish(tx: pyjj.raw.Transaction, description: str, settings: pyjj.raw.UserS
     _advance_if_immutable(tx, settings, ws, base_repo)
     _export_git_refs(tx, ws)
     new_repo = tx.commit(description)
-    _checkout_if_moved(settings, ws, old_wc_hex)
+    if num_rebased:
+        print(f"Rebased {num_rebased} descendant commits.", file=sys.stderr)
+    moved = _checkout_if_moved(settings, ws, old_wc_hex)
+    if moved is not None:
+        _report_working_copy(settings, ws, *moved)
+    _report_repo_changes(settings, ws, base_repo, new_repo)
     if pyjj.extensions.has_hooks(pyjj.HookPoint.AFTER_WRITE, settings):
         context = pyjj.WriteContext(settings, ws, hooks, description=description,
                                     base=base_repo, after=new_repo, refusable=False)

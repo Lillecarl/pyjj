@@ -6642,3 +6642,47 @@ def test_an_unresolvable_trunk_alias_falls_back_to_root(pair: RepoPair) -> None:
     pair.assert_output(["bookmark", "list"])
     pair.op(jj=["new", "-m", "after"])
     pair.assert_parity()
+
+
+def _conflicting_siblings(pair: RepoPair) -> None:
+    """base <- left, base <- right <- top: left and right both rewrite
+    f.txt, so moving right onto left conflicts it and top."""
+    pair.init()
+    pair.op(files={"f.txt": b"base\n"}, jj=["describe", "-m", "base"])
+    pair.op(jj=["new", "-m", "left"])
+    pair.op(files={"f.txt": b"left\n"}, jj=["status"])
+    pair.op(jj=["new", rev("base"), "-m", "right"])
+    pair.op(files={"f.txt": b"right\n"}, jj=["status"])
+    pair.op(jj=["new", "-m", "top"])
+
+
+@pytest.mark.parametrize("argv", [
+    ["rebase", "-s", rev("right"), "-d", rev("left")],
+    ["describe", "-r", rev("right"), "-m", "right, renamed"],
+    ["new", rev("left")],
+    ["edit", rev("left")],
+])
+def test_a_write_reports_what_it_changed(pair: RepoPair, argv: list[str]) -> None:
+    """Every write ends with jj's report: rebased descendants, where `@`
+    went and which conflicts appeared (#41)."""
+    _conflicting_siblings(pair)
+    pair.op(jj=argv)
+    pair.assert_parity()
+    jj_err, py_err = pair.stderr
+    for line in jj_err.splitlines():
+        if line.startswith(("Rebased", "Working copy", "Parent commit", "Added",
+                            "New conflicts", "Existing conflicts", "  ", "Hint:",
+                            "Warning: There are unresolved", "Then ", "Once ",
+                            "the ", "one of", "To resolve")):
+            assert line.replace("jj ", "pyjj ").replace("`jj", "`pyjj") in py_err.splitlines(), (
+                f"missing {line!r}\njj:\n{jj_err}\npyjj:\n{py_err}")
+
+
+def test_a_conflicting_rebase_reports_like_jj(pair: RepoPair) -> None:
+    """Verbatim, but for the program name in the hint. The empty `top`
+    is conflicted too, and jj leaves it out of the count."""
+    _conflicting_siblings(pair)
+    pair.op(jj=["rebase", "-s", rev("right"), "-d", rev("left")])
+    jj_err, py_err = pair.stderr
+    assert "New conflicts appeared in 1 commits:" in jj_err
+    assert jj_err.replace("  jj ", "  pyjj ").replace("`jj ", "`pyjj ") == py_err

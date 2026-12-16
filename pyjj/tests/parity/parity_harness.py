@@ -181,6 +181,9 @@ class RepoPair:
         self.py_repo.mkdir(parents=True)
         (self.home / ".config").mkdir(parents=True, exist_ok=True)
         self._step = 0
+        self._last_stderr = ""
+        #: Both sides' stderr from the last `op`, jj's first.
+        self.stderr: tuple[str, str] = ("", "")
 
     def add_config(self, toml: str) -> None:
         """Add to the scratch-home jj config both sides load.
@@ -244,6 +247,7 @@ class RepoPair:
         env.pop("PARITY_EDITOR_SPEC", None)
         env.pop("PARITY_DIFF_SPEC", None)
         env.pop("PARITY_MERGE_SPEC", None)
+        self._last_stderr = proc.stderr
         if proc.returncode != 0 and not may_fail:
             raise AssertionError(
                 f"command failed ({proc.returncode}): {argv}\n"
@@ -431,6 +435,7 @@ class RepoPair:
                                         editor_spec=cli_spec,
                                         diff_spec=diff_spec, merge_spec=merge_spec,
                                         may_fail=may_fail)
+            cli_stderr = self._last_stderr
         if jj or py:
             py_rc = self._run(
                 [sys.executable, str(DRIVER), str(self.py_repo), *(py if py is not None else jj)],
@@ -442,6 +447,7 @@ class RepoPair:
                 merge_spec=merge_spec,
                 may_fail=may_fail,
             )
+            self.stderr = (cli_stderr if jj else "", self._last_stderr)
             if may_fail and jj:
                 # State comparison cannot tell "both refused" from "one
                 # side succeeded without writing", and this return value

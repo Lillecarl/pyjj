@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-import sys
 from typing import TYPE_CHECKING
 
 from pyjj import workspaces
+
+from ..common import _print_checkout_stats
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -17,16 +18,4 @@ def update_sparse_patterns(ws: pyjj.raw.Workspace, repo: pyjj.raw.ReadonlyRepo, 
     """jj's `update_sparse_patterns_with`: deduplicate and sort, set the
     patterns, then report the checkout like `print_checkout_stats`."""
     stats = ws.set_sparse_patterns(workspaces.ordered_patterns(patterns))
-    if stats.added_files or stats.updated_files or stats.removed_files:
-        print(f"Added {stats.added_files} files, modified "
-              f"{stats.updated_files} files, removed "
-              f"{stats.removed_files} files", file=sys.stderr)
-    if stats.skipped_files:
-        short = repo.view()[ws.workspace_name][:12]
-        print(f"Warning: {stats.skipped_files} of those updates were "
-              f"skipped because there were conflicting changes in the "
-              f"working copy.", file=sys.stderr)
-        print(f"Hint: Inspect the changes compared to the intended target "
-              f"with `jj diff --from {short}`.\n"
-              f"Discard the conflicting changes with "
-              f"`jj restore --from {short}`.", file=sys.stderr)
+    _print_checkout_stats(stats, repo.view()[ws.workspace_name])

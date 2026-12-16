@@ -120,7 +120,7 @@ def rebase(args: argparse.Namespace) -> int:
         # `-A`/`-B` also rebase whatever followed the insertion point.
         _check_rewritable(
             tx, settings, target_commit_ids + target_root_ids + new_child_ids)
-        tx.move_commits(
+        stats = tx.move_commits(
             target_commit_ids=target_commit_ids, target_root_ids=target_root_ids,
             new_parent_ids=new_parent_ids, new_child_ids=new_child_ids,
             skip_emptied=getattr(args, "skip_emptied", False),
@@ -128,8 +128,22 @@ def rebase(args: argparse.Namespace) -> int:
             # with identical contents, unless this asks it not to.
             keep_divergent=getattr(args, "keep_divergent", False),
             simplify_parents=getattr(args, "simplify_parents", False))
+        if not getattr(args, "dry_run", False):
+            _print_move_commits_stats(stats)
         _finish(tx, "rebase commit", settings, ws, repo, trial=args)
         return 0
+
+
+def _print_move_commits_stats(stats: pyjj.raw.MoveCommitsStats) -> None:
+    """jj's `print_move_commits_stats`, on stderr."""
+    for count, text in (
+        (stats.num_skipped_rebases, "Skipped rebase of {} commits that were already in place."),
+        (stats.num_rebased_targets, "Rebased {} commits to destination."),
+        (stats.num_rebased_descendants, "Rebased {} descendant commits."),
+        (stats.num_abandoned_empty, "Abandoned {} newly emptied commits."),
+    ):
+        if count:
+            print(text.format(count), file=sys.stderr)
 
 
 def _check_destinations(
