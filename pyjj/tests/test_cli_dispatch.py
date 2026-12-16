@@ -89,3 +89,10 @@ def test_arrange_parses_r_flag():
     """
     args = build_parser().parse_args(["arrange", "-r", "@"])
     assert args.revision_flags == ["@"]
+
+
+def test_git_push_help_spells_named_as_the_parser_wants(capsys):
+    """jj and the parser both take `--named NAME=REVISION`."""
+    with pytest.raises(SystemExit):
+        build_parser().parse_args(["git", "push", "--help"])
+    assert "--named NAME=REVISION" in capsys.readouterr().out

@@ -382,7 +382,7 @@ def add_change_flag(parser: argparse.ArgumentParser) -> None:
 
 
 def add_named_flag(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--named", dest="named", action="append", default=None, metavar="NAME@REV", help="Push a revision as a named bookmark")
+    parser.add_argument("--named", dest="named", action="append", default=None, metavar="NAME=REVISION", help="Push a revision as a named bookmark")
 
 
 def add_depth_flag(parser: argparse.ArgumentParser) -> None:
