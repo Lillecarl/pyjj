@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 from ..common import (
     _changed_files,
     _check_rewritable,
-    _cli_paths,
+    _cli_fileset,
     _finish,
     _parent_commits,
     _prepare_insertion,
@@ -79,7 +79,7 @@ def split(args: argparse.Namespace) -> int:
                 # `CommandError` tail below -- same text, same exit 1.
                 new_parent_ids, new_child_ids = _prepare_insertion(
                     tx, repo, settings, ontos, afters, befores)
-            paths = _cli_paths(ws, args.paths_pos)
+            paths = _cli_fileset(settings, ws, args.paths_pos)
             if paths:
                 # The parents count too: a path the target deletes is in
                 # them and not in the target.

@@ -23,14 +23,24 @@ use crate::hunks::apply_hunk_selection;
 use crate::ids::PyCommitId;
 use jj_lib::commit_builder::DetachedCommitBuilder;
 
-/// Builds a matcher from `paths`: `None` matches everything; `Some(paths)`
+/// The `paths` argument of every path-filtering binding: a list of
+/// repo-relative names, or a parsed `Fileset`.
+#[derive(FromPyObject)]
+pub enum PathSpec {
+    Fileset(crate::file::PyFileset),
+    Paths(Vec<String>),
+}
+
+/// Builds a matcher from `paths`: `None` matches everything; a list
 /// matches each named path *and* everything under it if it's a directory
 /// (`PrefixMatcher` -- the same "path or subtree" semantics `jj squash
-/// <path>`/`jj diff <path>` use, not an exact-files-only match).
-pub(crate) fn paths_matcher(paths: Option<Vec<String>>) -> PyResult<Box<dyn Matcher>> {
+/// <path>`/`jj diff <path>` use, not an exact-files-only match); a
+/// `Fileset` matches what its expression matches.
+pub(crate) fn paths_matcher(paths: Option<PathSpec>) -> PyResult<Box<dyn Matcher>> {
     match paths {
         None => Ok(Box::new(EverythingMatcher)),
-        Some(paths) => {
+        Some(PathSpec::Fileset(fileset)) => Ok(fileset.0.to_matcher()),
+        Some(PathSpec::Paths(paths)) => {
             let repo_paths: Vec<RepoPathBuf> = paths
                 .iter()
                 .map(|p| crate::tree::repo_path(p))
@@ -158,7 +168,7 @@ fn file_value<'a>(
 fn select(
     mut_repo: &MutableRepo,
     commit: &Commit,
-    paths: Option<Vec<String>>,
+    paths: Option<crate::rewrite::PathSpec>,
     hunks: Option<HashMap<String, Vec<usize>>>,
 ) -> PyResult<CommitWithSelection> {
     let parent_tree =
@@ -216,7 +226,7 @@ pub fn squash(
     mut_repo: &mut MutableRepo,
     source: &PyCommit,
     destination: &PyCommit,
-    paths: Option<Vec<String>>,
+    paths: Option<crate::rewrite::PathSpec>,
     hunks: Option<HashMap<String, Vec<usize>>>,
     keep_emptied: bool,
 ) -> PyResult<Option<Squashed>> {
@@ -285,7 +295,7 @@ pub fn squash_edited(
 pub fn split_selected(
     mut_repo: &mut MutableRepo,
     target: &PyCommit,
-    paths: Option<Vec<String>>,
+    paths: Option<crate::rewrite::PathSpec>,
     hunks: Option<HashMap<String, Vec<usize>>>,
 ) -> PyResult<DetachedCommitBuilder> {
     reject_root(mut_repo, target.inner.id())?;
@@ -568,7 +578,7 @@ pub fn restore(
     mut_repo: &mut MutableRepo,
     from_commit: Option<&PyCommit>,
     into_commit: &PyCommit,
-    paths: Option<Vec<String>>,
+    paths: Option<crate::rewrite::PathSpec>,
 ) -> PyResult<DetachedCommitBuilder> {
     // No source is `jj restore`'s own default: restore from the merge of
     // the destination's parents. The first parent alone would report a
@@ -579,12 +589,13 @@ pub fn restore(
             .map_err(map_backend_err)?,
     };
     let into_tree = into_commit.inner.tree();
-    if let Some(paths) = &paths {
+    if let Some(PathSpec::Paths(paths)) = &paths {
         // A path naming nothing in either tree is a typo (or a path in
         // the wrong form, like a display-prefixed one), not an empty
         // restore: restoring it would succeed with the tree unchanged
         // and say nothing. An unresolved conflict counts as present --
-        // restoring may be exactly what resolves it.
+        // restoring may be exactly what resolves it. A `Fileset` is the
+        // CLI's, which warns the way jj does instead.
         for path in paths {
             let repo_path = crate::tree::repo_file_path(path)?;
             let absent = |tree: &MergedTree| -> PyResult<bool> {
@@ -727,6 +738,7 @@ fn immutable_set(
         workspace_name,
         settings,
         "immutable()",
+        None,
     )
 }
 

@@ -52,7 +52,7 @@ pub fn absorb(
     settings: &PyUserSettings,
     source_commit: &PyCommit,
     destinations: &str,
-    paths: Option<Vec<String>>,
+    paths: Option<crate::rewrite::PathSpec>,
     check_immutable: bool,
     selections: Option<HashMap<String, Option<Vec<u8>>>>,
 ) -> PyResult<PyAbsorbStats> {
@@ -63,6 +63,7 @@ pub fn absorb(
         tx.workspace_name(),
         settings,
         destinations,
+        None,
     )?;
 
     let source = match selections {

@@ -10,7 +10,7 @@ import pyjj
 
 from ..common import (
     CommandError,
-    _cli_paths,
+    _cli_fileset,
     _description_diff_bytes,
     _parent_commits,
     _print_diff_files,
@@ -65,7 +65,7 @@ def interdiff(args: argparse.Namespace) -> int:
         with read_repo(args) as (settings, ws, repo):
             source = _resolve_side(repo, settings, getattr(args, "from_", None))
             target = _resolve_side(repo, settings, getattr(args, "to", None))
-            paths = _cli_paths(ws, getattr(args, "paths", None)) or None
+            paths = _cli_fileset(settings, ws, getattr(args, "paths", None)) or None
             if paths:
                 # The parents count, for a file either side deletes.
                 _warn_unmatched_paths(ws, paths, [

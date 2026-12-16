@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 from ..common import (
     _changed_files,
     _check_rewritable,
-    _cli_paths,
+    _cli_fileset,
     _finish,
     _parent_commits,
     _resolve_one,
@@ -38,7 +38,7 @@ def restore(args: argparse.Namespace) -> int:
                       file=sys.stderr)
                 return 2
             tool = getattr(args, "tool", None)
-            paths = _cli_paths(ws, args.paths_pos) or None
+            paths = _cli_fileset(settings, ws, args.paths_pos) or None
             if tool and paths:
                 # jj shows the editor only the matched paths and leaves the
                 # rest of the destination alone. Doing that here needs jj's

@@ -9,7 +9,7 @@ import pyjj
 
 from ..common import (
     CommandError,
-    _cli_paths,
+    _cli_fileset,
     _warn_unmatched_paths,
     _wc_commit,
     read_repo,
@@ -32,9 +32,10 @@ def file_untrack(args: argparse.Namespace) -> int:
         return 2
     try:
         with read_repo(args) as (settings, ws, repo):
-            paths = _cli_paths(ws, paths)
-            _warn_unmatched_paths(ws, paths, [_wc_commit(repo, ws)])
-            _repo, added_back = ws.untrack_paths(settings, paths)
+            fileset = _cli_fileset(settings, ws, paths)
+            wc = _wc_commit(repo, ws)
+            _warn_unmatched_paths(ws, fileset, [wc])
+            _repo, added_back = ws.untrack_paths(settings, wc.list_files(fileset))
     except (pyjj.JjError, CommandError) as e:
         print(f"Error: {getattr(e, 'message', str(e))}", file=sys.stderr)
         return 1

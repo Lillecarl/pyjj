@@ -157,6 +157,7 @@ impl PyBisector {
             &repo.workspace_name,
             settings,
             &union,
+            None,
         )?;
         // Let jj_lib seed the bad set from the range's heads rather than
         // reimplementing that rule here.

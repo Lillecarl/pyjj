@@ -6531,3 +6531,54 @@ def test_git_fetch_only_tracked_branches(pair: RepoPair) -> None:
         remotes["advance"]()
         pair.op(jj=["git", "fetch", "--remote", "origin", "--tracked"])
         pair.assert_parity()
+
+
+# Path arguments are filesets (#44, #39, #74): a pattern or an operator
+# selects what jj selects, rather than naming a literal path.
+_FILESET_ARGS = ["glob:*.txt", "~two.txt", "one.txt | two.txt", 'glob:"o*"']
+
+
+@pytest.mark.parametrize("pattern", _FILESET_ARGS)
+def test_read_commands_take_filesets(pair: RepoPair, pattern: str) -> None:
+    chain(pair)
+    pair.assert_output(["diff", "--summary", "--from", "root()", pattern])
+    pair.assert_output(["file", "list", pattern])
+    pair.assert_output(["file", "show", pattern])
+    cli, py = pair.outputs_asymmetric(
+        ["log", "--no-graph", "-T", 'commit_id ++ "\\n"', pattern],
+        ["log", "--no-graph", "-T", "{{ commit_id }}\n", pattern])
+    assert cli
+    assert py == cli
+
+
+def _md_and_py(pair: RepoPair) -> None:
+    chain(pair)
+    for side in ("cli", "py"):
+        for name in ("a.md", "b.md", "c.py"):
+            pair.write_wc_file(side, name, name.encode() + b"\n")
+
+
+@pytest.mark.parametrize("pattern", ['glob:"*.md"', "~c.py", "a.md | c.py"])
+def test_commit_takes_filesets(pair: RepoPair, pattern: str) -> None:
+    _md_and_py(pair)
+    pair.op(jj=["commit", "-m", "some", pattern])
+    pair.assert_parity()
+
+
+@pytest.mark.parametrize("pattern", ['glob:"*.md"', "~c.py"])
+def test_split_takes_filesets(pair: RepoPair, pattern: str) -> None:
+    _md_and_py(pair)
+    pair.op(jj=["split", "-m", "some", pattern])
+    pair.assert_parity()
+
+
+def test_squash_takes_filesets(pair: RepoPair) -> None:
+    _md_and_py(pair)
+    pair.op(jj=["squash", "--into", "@-", "a.md | c.py"])
+    pair.assert_parity()
+
+
+def test_restore_takes_filesets(pair: RepoPair) -> None:
+    _md_and_py(pair)
+    pair.op(jj=["restore", "glob:*.md"])
+    pair.assert_parity()

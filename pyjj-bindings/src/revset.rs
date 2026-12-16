@@ -5,7 +5,7 @@ use pyo3::prelude::*;
 
 use jj_lib::config::{ConfigNamePathBuf, StackedConfig};
 use jj_lib::dsl_util::{AliasDeclarationParser, AliasesMap};
-use jj_lib::fileset::FilesetAliasesMap;
+use jj_lib::fileset::{FilesetAliasesMap, FilesetExpression};
 use jj_lib::repo::Repo as _;
 use jj_lib::revset::{
     self, ResolvedRevset, ResolvedRevsetExpression, RevsetAliasesMap, RevsetDiagnostics,
@@ -107,6 +107,7 @@ pub fn evaluate_revset(
     repo: &PyReadonlyRepo,
     settings: &PyUserSettings,
     revision: &str,
+    files: Option<&FilesetExpression>,
 ) -> PyResult<Vec<PyCommit>> {
     let repo_ref = repo.inner.as_ref();
     let evaluated = evaluate_user_revset(
@@ -115,6 +116,7 @@ pub fn evaluate_revset(
         &repo.workspace_name,
         settings,
         revision,
+        files,
     )?;
 
     let store = repo.inner.store();
@@ -142,7 +144,8 @@ pub fn evaluate_revset_mut(
     settings: &PyUserSettings,
     revision: &str,
 ) -> PyResult<Vec<crate::ids::PyCommitId>> {
-    let evaluated = evaluate_user_revset(repo, workspace_root, workspace_name, settings, revision)?;
+    let evaluated =
+        evaluate_user_revset(repo, workspace_root, workspace_name, settings, revision, None)?;
     let ids: Vec<jj_lib::backend::CommitId> =
         pollster::block_on(evaluated.stream().try_collect()).map_err(map_revset_eval_err)?;
     Ok(ids.into_iter().map(crate::ids::PyCommitId).collect())
@@ -167,6 +170,7 @@ fn parse_user_revset(
     workspace_root: &std::path::Path,
     workspace_name: &jj_lib::ref_name::WorkspaceNameBuf,
     revision: &str,
+    files: Option<&FilesetExpression>,
 ) -> PyResult<Arc<revset::UserRevsetExpression>> {
     let path_converter = RepoPathUiConverter::Fs {
         cwd: workspace_root.to_path_buf(),
@@ -196,7 +200,13 @@ fn parse_user_revset(
     };
 
     let mut diagnostics = RevsetDiagnostics::new();
-    revset::parse(&mut diagnostics, revision, &parse_context).map_err(map_revset_parse_err)
+    let expression =
+        revset::parse(&mut diagnostics, revision, &parse_context).map_err(map_revset_parse_err)?;
+    // `jj log FILESETS`: the paths narrow the revset, not the rows.
+    Ok(match files {
+        Some(files) => expression.filtered(revset::RevsetFilterPredicate::File(files.clone())),
+        None => expression,
+    })
 }
 
 fn resolve_user_revset<'a>(
@@ -205,6 +215,7 @@ fn resolve_user_revset<'a>(
     workspace_name: &jj_lib::ref_name::WorkspaceNameBuf,
     settings: &PyUserSettings,
     revision: &str,
+    files: Option<&FilesetExpression>,
 ) -> PyResult<ResolvedRevset<'a>> {
     let expression = parse_user_revset(
         repo.store(),
@@ -212,6 +223,7 @@ fn resolve_user_revset<'a>(
         workspace_root,
         workspace_name,
         revision,
+        files,
     )?;
     let extensions = RevsetExtensions::new();
     let symbol_resolver = SymbolResolver::new(repo, extensions.symbol_resolvers());
@@ -229,8 +241,9 @@ fn evaluate_user_revset(
     workspace_name: &jj_lib::ref_name::WorkspaceNameBuf,
     settings: &PyUserSettings,
     revision: &str,
+    files: Option<&FilesetExpression>,
 ) -> PyResult<Box<dyn revset::Revset>> {
-    resolve_user_revset(repo, workspace_root, workspace_name, settings, revision)?
+    resolve_user_revset(repo, workspace_root, workspace_name, settings, revision, files)?
         .evaluate()
         .map_err(map_revset_eval_err)
 }
@@ -244,9 +257,10 @@ pub fn resolve_revset(
     workspace_name: &jj_lib::ref_name::WorkspaceNameBuf,
     settings: &PyUserSettings,
     revision: &str,
+    files: Option<&FilesetExpression>,
 ) -> PyResult<Arc<ResolvedRevsetExpression>> {
     Ok(
-        resolve_user_revset(repo, workspace_root, workspace_name, settings, revision)?
+        resolve_user_revset(repo, workspace_root, workspace_name, settings, revision, files)?
             .into_inner()
             .0,
     )
@@ -263,5 +277,5 @@ pub fn parse_revset(
     settings: &PyUserSettings,
     revision: &str,
 ) -> PyResult<Arc<revset::UserRevsetExpression>> {
-    parse_user_revset(store, settings, workspace_root, workspace_name, revision)
+    parse_user_revset(store, settings, workspace_root, workspace_name, revision, None)
 }

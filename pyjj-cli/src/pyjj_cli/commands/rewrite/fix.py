@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 from pyjj import fix as _fix
 
 from ..common import (
-    _cli_paths,
+    _cli_fileset,
     _finish,
     _ignore_immutable,
     command,
@@ -49,7 +49,7 @@ def fix(args: argparse.Namespace) -> int:
         include_unchanged = bool(getattr(args, "include_unchanged", False))
         # jj also warns about unmatched paths here, against the trees of
         # the commits it fixes; those are chosen inside the binding.
-        paths = _cli_paths(ws, getattr(args, "filesets", None)) or None
+        paths = _cli_fileset(settings, ws, getattr(args, "filesets", None)) or None
         files = tx.fix_enumerate(settings, revset=revset, paths=paths,
                                  include_unchanged_files=include_unchanged,
                                  check_immutable=not _ignore_immutable())

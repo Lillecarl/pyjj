@@ -156,6 +156,8 @@ mod _native {
     #[pymodule_export]
     use crate::evolution::PyEvolutionEntry;
     #[pymodule_export]
+    use crate::file::PyFileset;
+    #[pymodule_export]
     use crate::file::parse_file_paths;
     #[pymodule_export]
     use crate::fix::PyFileToFix;

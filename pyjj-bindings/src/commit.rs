@@ -126,7 +126,7 @@ impl PyCommit {
         &self,
         py: Python<'_>,
         repo: &PyReadonlyRepo,
-        paths: Option<Vec<String>>,
+        paths: Option<crate::rewrite::PathSpec>,
     ) -> PyResult<Vec<crate::tree::PyDiffEntry>> {
         py.detach(|| crate::tree::diff_from_parents(self, repo, paths))
     }
@@ -202,7 +202,7 @@ impl PyCommit {
         &self,
         py: Python<'_>,
         other: &Self,
-        paths: Option<Vec<String>>,
+        paths: Option<crate::rewrite::PathSpec>,
     ) -> PyResult<Vec<crate::tree::PyDiffEntry>> {
         py.detach(|| crate::tree::diff_commits(self, other, paths))
     }
@@ -223,7 +223,7 @@ impl PyCommit {
         py: Python<'_>,
         other: &Self,
         settings: &crate::settings::PyUserSettings,
-        paths: Option<Vec<String>>,
+        paths: Option<crate::rewrite::PathSpec>,
         compare: &str,
     ) -> PyResult<Vec<crate::tree::PyDiffStat>> {
         py.detach(|| crate::tree::diff_stats(self, other, settings, paths, compare))
@@ -238,7 +238,7 @@ impl PyCommit {
         py: Python<'_>,
         repo: &PyReadonlyRepo,
         settings: &crate::settings::PyUserSettings,
-        paths: Option<Vec<String>>,
+        paths: Option<crate::rewrite::PathSpec>,
         compare: &str,
     ) -> PyResult<Vec<crate::tree::PyDiffStat>> {
         py.detach(|| crate::tree::diff_stats_from_parents(self, repo, settings, paths, compare))
@@ -256,7 +256,7 @@ impl PyCommit {
         py: Python<'_>,
         other: &Self,
         settings: &crate::settings::PyUserSettings,
-        paths: Option<Vec<String>>,
+        paths: Option<crate::rewrite::PathSpec>,
         copies: bool,
     ) -> PyResult<Vec<crate::tree::PyGitDiffFile>> {
         py.detach(|| crate::tree::git_diff_files(self, other, settings, paths, copies))
@@ -270,7 +270,7 @@ impl PyCommit {
         &self,
         py: Python<'_>,
         other: &Self,
-        paths: Option<Vec<String>>,
+        paths: Option<crate::rewrite::PathSpec>,
     ) -> PyResult<Vec<crate::tree::PyDiffEntry>> {
         py.detach(|| crate::tree::diff_commits_with_copies(self, other, paths))
     }
@@ -305,7 +305,7 @@ impl PyCommit {
     /// optionally restricted to `paths` (see `pyjj_bindings.file.list_files`
     /// for the path-or-subtree matching rules).
     #[pyo3(signature = (paths=None))]
-    fn list_files(&self, py: Python<'_>, paths: Option<Vec<String>>) -> PyResult<Vec<String>> {
+    fn list_files(&self, py: Python<'_>, paths: Option<crate::rewrite::PathSpec>) -> PyResult<Vec<String>> {
         py.detach(|| crate::file::list_files(self, paths))
     }
 

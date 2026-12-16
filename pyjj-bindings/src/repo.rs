@@ -148,14 +148,19 @@ impl PyReadonlyRepo {
 
     /// Parse and evaluate a revset expression (e.g. `"@"`, `"main"`,
     /// `"ancestors(@, 5)"`), returning matching commits in topological
-    /// (children-before-parents) order.
+    /// (children-before-parents) order. `files` keeps only the commits
+    /// that touch a path it matches, as `jj log FILESETS` does.
+    #[pyo3(signature = (settings, revision, files=None))]
     fn revset(
         &self,
         py: Python<'_>,
         settings: &PyUserSettings,
         revision: &str,
+        files: Option<crate::file::PyFileset>,
     ) -> PyResult<Vec<PyCommit>> {
-        py.detach(|| crate::revset::evaluate_revset(self, settings, revision))
+        py.detach(|| {
+            crate::revset::evaluate_revset(self, settings, revision, files.as_ref().map(|f| &f.0))
+        })
     }
 
     /// `jj converge`'s search half: evaluate `revset` and return the
@@ -175,16 +180,21 @@ impl PyReadonlyRepo {
     /// ancestors instead of being a flat list -- see
     /// `pyjj_bindings.graph::log_graph`'s docs for the exact edge/ordering
     /// semantics (same primitives `jj log`'s own graph is built on).
-    /// `limit`, if given, stops after that many rows.
-    #[pyo3(signature = (settings, revision, limit=None))]
+    /// `limit`, if given, stops after that many rows. `files` narrows the
+    /// revset the way `revset()`'s does, so elided commits draw as
+    /// indirect edges.
+    #[pyo3(signature = (settings, revision, limit=None, files=None))]
     fn log_graph(
         &self,
         py: Python<'_>,
         settings: &PyUserSettings,
         revision: &str,
         limit: Option<usize>,
+        files: Option<crate::file::PyFileset>,
     ) -> PyResult<Vec<crate::graph::PyGraphNode>> {
-        py.detach(|| crate::graph::log_graph(self, settings, revision, limit))
+        py.detach(|| {
+            crate::graph::log_graph(self, settings, revision, limit, files.as_ref().map(|f| &f.0))
+        })
     }
 
     /// The same graph over a set of commits named outright. `jj op diff`
@@ -246,7 +256,7 @@ impl PyReadonlyRepo {
         from_: Vec<PyRef<'_, PyCommit>>,
         to: &PyCommit,
         settings: &crate::settings::PyUserSettings,
-        paths: Option<Vec<String>>,
+        paths: Option<crate::rewrite::PathSpec>,
     ) -> PyResult<Vec<crate::tree::PyGitDiffFile>> {
         let from: Vec<_> = from_.iter().map(|c| c.inner.clone()).collect();
         py.detach(|| crate::tree::interdiff_files(self, &from, to, settings, paths))
@@ -264,7 +274,7 @@ impl PyReadonlyRepo {
         to_roots: Vec<PyRef<'_, PyCommit>>,
         to_heads: Vec<PyRef<'_, PyCommit>>,
         settings: &crate::settings::PyUserSettings,
-        paths: Option<Vec<String>>,
+        paths: Option<crate::rewrite::PathSpec>,
     ) -> PyResult<Vec<crate::tree::PyGitDiffFile>> {
         let inner =
             |cs: &[PyRef<'_, PyCommit>]| -> Vec<_> { cs.iter().map(|c| c.inner.clone()).collect() };
@@ -379,7 +389,7 @@ impl PyReadonlyRepo {
         py: Python<'_>,
         from_: &PyCommit,
         to: &PyCommit,
-        paths: Option<Vec<String>>,
+        paths: Option<crate::rewrite::PathSpec>,
     ) -> PyResult<Vec<crate::tree::PyDiffEntry>> {
         py.detach(|| crate::tree::interdiff_commits(self, from_, to, paths))
     }
@@ -463,7 +473,7 @@ impl PyReadonlyRepo {
         revision: &str,
     ) -> PyResult<PyCommit> {
         py.detach(|| {
-            let mut commits = crate::revset::evaluate_revset(self, settings, revision)?;
+            let mut commits = crate::revset::evaluate_revset(self, settings, revision, None)?;
             match commits.len() {
                 1 => Ok(commits.pop().unwrap()),
                 0 => Err(crate::errors::RevsetEvalError::new_err(format!(
@@ -1188,7 +1198,7 @@ impl PyTransaction {
         slf: &Bound<'_, Self>,
         source: &PyCommit,
         destination: &PyCommit,
-        paths: Option<Vec<String>>,
+        paths: Option<crate::rewrite::PathSpec>,
         hunks: Option<std::collections::HashMap<String, Vec<usize>>>,
         keep_emptied: bool,
     ) -> PyResult<Option<PyCommitBuilder>> {
@@ -1222,7 +1232,7 @@ impl PyTransaction {
     fn split_selected(
         slf: &Bound<'_, Self>,
         target: &PyCommit,
-        paths: Option<Vec<String>>,
+        paths: Option<crate::rewrite::PathSpec>,
         hunks: Option<std::collections::HashMap<String, Vec<usize>>>,
     ) -> PyResult<PyCommitBuilder> {
         PyCommitBuilder::bind(slf, |mut_repo| {
@@ -1387,7 +1397,7 @@ impl PyTransaction {
         slf: &Bound<'_, Self>,
         from_commit: Option<&PyCommit>,
         into_commit: &PyCommit,
-        paths: Option<Vec<String>>,
+        paths: Option<crate::rewrite::PathSpec>,
     ) -> PyResult<PyCommitBuilder> {
         PyCommitBuilder::bind(slf, |mut_repo| {
             crate::rewrite::restore(mut_repo, from_commit, into_commit, paths)
@@ -1416,7 +1426,7 @@ impl PyTransaction {
         settings: &PyUserSettings,
         source_commit: &PyCommit,
         destinations: Option<&str>,
-        paths: Option<Vec<String>>,
+        paths: Option<crate::rewrite::PathSpec>,
         check_immutable: bool,
         selections: Option<std::collections::HashMap<String, Option<Vec<u8>>>>,
     ) -> PyResult<crate::absorb::PyAbsorbStats> {
@@ -1486,7 +1496,7 @@ impl PyTransaction {
         &self,
         settings: &PyUserSettings,
         revset: Option<&str>,
-        paths: Option<Vec<String>>,
+        paths: Option<crate::rewrite::PathSpec>,
         include_unchanged_files: bool,
         check_immutable: bool,
     ) -> PyResult<Vec<crate::fix::PyFileToFix>> {
@@ -1516,7 +1526,7 @@ impl PyTransaction {
         settings: &PyUserSettings,
         fixes: std::collections::HashMap<String, Vec<u8>>,
         revset: Option<&str>,
-        paths: Option<Vec<String>>,
+        paths: Option<crate::rewrite::PathSpec>,
         include_unchanged_files: bool,
     ) -> PyResult<crate::fix::PyFixSummary> {
         with_mut_repo(self, |mut_repo| {

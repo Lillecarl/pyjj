@@ -103,6 +103,7 @@ pub fn log_graph(
     settings: &PyUserSettings,
     revision: &str,
     limit: Option<usize>,
+    files: Option<&jj_lib::fileset::FilesetExpression>,
 ) -> PyResult<Vec<PyGraphNode>> {
     let repo_ref = repo.inner.as_ref();
     let resolved = crate::revset::resolve_revset(
@@ -111,6 +112,7 @@ pub fn log_graph(
         &repo.workspace_name,
         settings,
         revision,
+        files,
     )?;
     let evaluated = resolved.evaluate(repo_ref).map_err(map_revset_eval_err)?;
     let grouped = TopoGroupedGraph::new(evaluated.stream_graph(), |id| id);

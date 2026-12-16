@@ -11,7 +11,7 @@ import pyjj
 
 from ..common import (
     CommandError,
-    _cli_paths,
+    _cli_fileset,
     _resolve_one,
     _warn_unmatched_paths,
     command,
@@ -45,7 +45,7 @@ def file_search(args: argparse.Namespace) -> int:
     with read_repo(args) as (settings, ws, repo):
         commit = _resolve_one(repo, settings, args.revision)
         matches = _line_matcher(getattr(args, "pattern", "") or "")
-        paths = _cli_paths(ws, getattr(args, "filesets", None))
+        paths = _cli_fileset(settings, ws, getattr(args, "filesets", None))
         _warn_unmatched_paths(ws, paths, [commit])
         paths = paths or None
         name_only = getattr(args, "name_only", False)

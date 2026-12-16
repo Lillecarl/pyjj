@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 from ..common import (
     _check_rewritable,
-    _cli_paths,
+    _cli_fileset,
     _finish,
     _resolve_one,
     _warn_unmatched_paths,
@@ -25,11 +25,9 @@ def file_chmod(args: argparse.Namespace) -> int:
         mode = getattr(args, "mode", "x")
         executable = mode in ("x", "executable")
         _check_rewritable(tx, settings, [commit])
-        paths = _cli_paths(ws, getattr(args, "paths", []))
-        _warn_unmatched_paths(ws, paths, [commit])
-        for path in paths:
-            if commit.file_kind(path) == "absent":
-                continue
+        fileset = _cli_fileset(settings, ws, getattr(args, "paths", []))
+        _warn_unmatched_paths(ws, fileset, [commit])
+        for path in commit.list_files(fileset) if fileset else []:
             # Each path builds on the last write: two rewrites of one
             # commit leave its change divergent.
             commit = tx.set_executable(commit, path, executable).write(repo)

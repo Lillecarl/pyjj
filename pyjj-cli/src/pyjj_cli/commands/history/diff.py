@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from ..common import (
-    _cli_paths,
+    _cli_fileset,
     _diff_base,
     _print_diff,
     _resolve_one,
@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 def diff(args: argparse.Namespace) -> int:
     """`jj diff` — compare file contents between revisions."""
     with read_repo(args) as (settings, ws, repo):
-        paths = _cli_paths(ws, getattr(args, "filesets", None))
+        paths = _cli_fileset(settings, ws, getattr(args, "filesets", None))
         # Determine from/to commits
         if getattr(args, "revisions", None) is not None:
             # -r mode: aggregate diff across revset (like jj diff -r B::D = from first parent to last)

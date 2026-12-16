@@ -126,7 +126,7 @@ pub fn fix_enumerate(
     mut_repo: &mut MutableRepo,
     settings: &PyUserSettings,
     revset: Option<&str>,
-    paths: Option<Vec<String>>,
+    paths: Option<crate::rewrite::PathSpec>,
     include_unchanged_files: bool,
     check_immutable: bool,
 ) -> PyResult<Vec<PyFileToFix>> {
@@ -191,7 +191,7 @@ pub fn fix_apply(
     mut_repo: &mut MutableRepo,
     settings: &PyUserSettings,
     revset: Option<&str>,
-    paths: Option<Vec<String>>,
+    paths: Option<crate::rewrite::PathSpec>,
     fixes: HashMap<String, Vec<u8>>,
     include_unchanged_files: bool,
 ) -> PyResult<PyFixSummary> {
@@ -234,6 +234,7 @@ fn resolve_root_commits(
         tx.workspace_name(),
         settings,
         revset.unwrap_or("reachable(@, mutable())"),
+        None,
     )?;
     let evaluated = expr.evaluate(mut_repo).map_err(map_py_err)?;
     let commits: Vec<jj_lib::backend::CommitId> =

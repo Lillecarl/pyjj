@@ -239,6 +239,7 @@ pub fn divergent_changes_for(
         &repo.workspace_name,
         settings,
         revset,
+        None,
     )?;
     let by_change = pollster::block_on(find_divergent_changes(&repo.inner, resolved))
         .map_err(map_revset_eval_err)?;

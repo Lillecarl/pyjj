@@ -676,18 +676,23 @@ refusal left.
 
 ### Path arguments
 
-jj reads a path argument relative to the current directory, absolute
-allowed, never relative to the workspace root. Every repo-path binding
-takes repo-relative paths, so each command converts first:
-`_cli_paths(ws, paths)` in `common.py` (binding `parse_file_paths`,
-jj's `RepoPathUiConverter`); a path outside the workspace raises.
-`match_filesets` takes `cwd=` for the same reason. Then
-`_warn_unmatched_paths(ws, paths, commits)` prints jj's `No matching
-entries for paths:` -- pass the trees jj's own
+jj reads `<FILESETS>` as fileset expressions (`glob:"*.md"`, `a | b`,
+`~x`), a bare path relative to the current directory, never relative
+to the workspace root. `_cli_fileset(settings, ws, patterns)` in
+`common.py` parses them once into a `pyjj.raw.Fileset`, and every
+binding with a `paths` parameter takes one in place of a list (`log`
+passes it as `files=` to `revset`/`log_graph`, which filters the revset
+the way jj does). A list stays a list of repo-relative names matched
+by prefix, so a library caller's file named `a|b` never parses as an
+expression. `_warn_unmatched_paths(ws, fileset, commits)` prints jj's
+`No matching entries for paths:` for the fileset's explicit paths only
+-- never for a glob -- against the trees jj's own
 `print_unmatched_explicit_paths` call site checks (per command, read
-`cli/src/commands/*.rs`). Not converted: `debug` (passes cwd itself),
-`util diff` (disk paths), hunk specs (repo-relative by design). `fix`
-converts but does not warn: its trees are chosen in the binding.
+`cli/src/commands/*.rs`). A command taking one `<PATH>` (`file
+annotate`, `file edit`) uses `_cli_paths` (binding `parse_file_paths`).
+Not converted: `debug` (passes cwd itself), `util diff` (disk paths),
+hunk specs (repo-relative by design). `fix` converts but does not warn:
+its trees are chosen in the binding.
 
 ### Operation metadata
 

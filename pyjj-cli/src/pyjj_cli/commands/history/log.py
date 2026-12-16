@@ -26,7 +26,7 @@ import pyjj
 from ...formatter import Line, render_block, separate
 from ..common import (
     CommandError,
-    _cli_paths,
+    _cli_fileset,
     _commit_body_spans,
     _commit_glyph,
     _commit_header_spans,
@@ -108,37 +108,21 @@ _DOT_DEFAULT = ("change_id", "commit_id", "author", "datetime",
                 "subject", "bookmarks", "unpushed_bookmarks")
 
 
-def _log_revset(settings: pyjj.raw.UserSettings, revisions: str | None, paths: Sequence[str] | None) -> str:
+def _log_revset(settings: pyjj.raw.UserSettings, revisions: str | None,
+                paths: pyjj.raw.Fileset | None) -> str:
     """Which commits `jj log` walks, given what was asked for.
 
     The configured `revsets.log` applies only when neither a revision
-    nor a path is named. A path alone means every commit, narrowed to
-    the ones that touch it -- jj adds that as a filter on the revset,
-    not as a filter on the rows, so the graph elides what it leaves out
+    nor a path is named. A path alone means every commit. The binding
+    narrows the result to the commits that touch `paths` -- a filter on
+    the revset, not on the rows, so the graph elides what it leaves out
     instead of dropping it silently.
     """
     if revisions:
-        expression = revisions
-    elif paths:
-        expression = "all()"
-    else:
-        expression = settings.get_string("revsets.log") or "all()"
-    if not paths:
-        return expression
-    matching = " | ".join(f"files({_fileset_literal(path)})"
-                          for path in paths)
-    return f"({expression}) & ({matching})"
-
-
-def _fileset_literal(path: str) -> str:
-    """One path as a string literal in jj's fileset language.
-
-    pyjj-cli reads a path argument as a path and not as a fileset
-    expression -- every other command matches them by prefix -- so the
-    text goes in quoted rather than parsed.
-    """
-    escaped = path.replace("\\", "\\\\").replace('"', '\\"')
-    return f'"{escaped}"'
+        return revisions
+    if paths:
+        return "all()"
+    return settings.get_string("revsets.log") or "all()"
 
 
 def _dot_keys(
@@ -264,8 +248,7 @@ def _spans_millennia(nodes: Iterable[pyjj.raw.GraphNode]) -> bool:
 @command(catch=(pyjj.WorkspaceLoadError, pyjj.RepoLoadError,))
 def log(args: argparse.Namespace) -> int:
     with read_repo(args) as (settings, ws, repo):
-        # Repo-relative: the revset binding reads a fileset from the root.
-        paths = _cli_paths(ws, getattr(args, "filesets", None)) or None
+        paths = _cli_fileset(settings, ws, getattr(args, "filesets", None))
         revset_expr = _log_revset(settings, getattr(args, "revisions", None),
                                   paths)
 
@@ -291,7 +274,7 @@ def log(args: argparse.Namespace) -> int:
                       file=sys.stderr)
                 return 2
             try:
-                found = repo.revset(settings, revset_expr)
+                found = repo.revset(settings, revset_expr, files=paths)
             except pyjj.JjError as e:
                 print(f"Error: {getattr(e, 'message', e)}", file=sys.stderr)
                 return 1
@@ -299,7 +282,7 @@ def log(args: argparse.Namespace) -> int:
             return 0
 
         try:
-            nodes = repo.log_graph(settings, revset_expr, limit=limit)
+            nodes = repo.log_graph(settings, revset_expr, limit=limit, files=paths)
         except pyjj.JjError as e:
             print(f"Error: {getattr(e, 'message', e)}", file=sys.stderr)
             return 1

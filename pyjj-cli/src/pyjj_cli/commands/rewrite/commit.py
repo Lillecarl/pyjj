@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 from ..common import (
     _changed_files,
-    _cli_paths,
+    _cli_fileset,
     _finish,
     _run_diff_tool,
     _run_editor,
@@ -43,7 +43,7 @@ def commit(args: argparse.Namespace) -> int:
                 print("Error: --tool cannot be combined with FILESETS yet",
                       file=sys.stderr)
                 return 2
-            paths = _cli_paths(ws, args.paths_pos)
+            paths = _cli_fileset(settings, ws, args.paths_pos)
             wc = _wc_commit(repo, ws)
             description = _description(args, settings, wc)
             if tool:

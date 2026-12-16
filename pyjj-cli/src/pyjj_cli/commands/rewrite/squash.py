@@ -10,7 +10,7 @@ from ..common import (
     CommandError,
     _changed_files,
     _check_rewritable,
-    _cli_paths,
+    _cli_fileset,
     _finish,
     _prepare_insertion,
     _resolve_all,
@@ -97,7 +97,7 @@ def squash(args: argparse.Namespace) -> int:
                     source, dest, _selected(repo, settings, tool, source),
                     keep_emptied=keep_emptied)
             else:
-                paths = _cli_paths(ws, getattr(args, "filesets", None))
+                paths = _cli_fileset(settings, ws, getattr(args, "filesets", None))
                 # jj checks the selected half, which holds an explicit path
                 # exactly when the source does.
                 _warn_unmatched_paths(ws, paths, [source])

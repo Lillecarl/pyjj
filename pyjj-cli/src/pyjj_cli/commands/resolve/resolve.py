@@ -9,7 +9,7 @@ import pyjj
 
 from ..common import (
     _check_rewritable,
-    _cli_paths,
+    _cli_fileset,
     _conflict_spans,
     _finish,
     _formatter,
@@ -41,7 +41,7 @@ def resolve(args: argparse.Namespace) -> int:
     with write_tx(args) as (settings, ws, repo, tx):
         commit = _resolve_one(repo, settings, args.revision)
 
-        paths = _cli_paths(ws, args.paths_pos)
+        paths = _cli_fileset(settings, ws, args.paths_pos)
         _warn_unmatched_paths(ws, paths, [commit])
         candidates = commit.list_files(paths or None)
         conflicts = []

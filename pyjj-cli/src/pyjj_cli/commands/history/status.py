@@ -8,7 +8,7 @@ import pyjj
 
 from ..common import (
     _bookmarks_by_commit,
-    _cli_paths,
+    _cli_fileset,
     _commit_summary_spans,
     _conflict_spans,
     _formatter,
@@ -29,7 +29,7 @@ if TYPE_CHECKING:
 def status(args: argparse.Namespace) -> int:
     """`jj status` — the working copy, its parents, and what changed."""
     with read_repo(args) as (settings, ws, repo):
-        paths = _cli_paths(ws, getattr(args, "filesets", None))
+        paths = _cli_fileset(settings, ws, getattr(args, "filesets", None))
         if ws.workspace_name not in repo.view():
             # A forgotten workspace: jj reports it rather than failing.
             print("No working copy.")

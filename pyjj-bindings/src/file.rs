@@ -150,7 +150,7 @@ pub fn is_executable(commit: &PyCommit, path: &str) -> PyResult<Option<bool>> {
 /// with a conflict marker rather than omitting them) -- use
 /// `Commit.read_file()`/`is_executable()` on a specific path if you need to
 /// know its resolution status.
-pub fn list_files(commit: &PyCommit, paths: Option<Vec<String>>) -> PyResult<Vec<String>> {
+pub fn list_files(commit: &PyCommit, paths: Option<crate::rewrite::PathSpec>) -> PyResult<Vec<String>> {
     let matcher = crate::rewrite::paths_matcher(paths)?;
     let tree = commit.inner.tree();
     pollster::block_on(tree.entries_matching(matcher.as_ref()).collect::<Vec<_>>())
@@ -201,6 +201,45 @@ pub fn match_filesets(
         }
     }
     Ok((matched, unmatched))
+}
+
+/// Path arguments parsed as jj parses `<FILESETS>`: each pattern a fileset
+/// expression, a bare path relative to `cwd`, all of them unioned.
+///
+/// Every binding that takes `paths` takes one of these in place of a
+/// list. A list stays a list of repo-relative names, matched by prefix,
+/// so a file called `a|b` never parses as an expression.
+#[pyclass(name = "Fileset", module = "pyjj_bindings", frozen, from_py_object)]
+#[derive(Clone)]
+pub struct PyFileset(pub(crate) FilesetExpression);
+
+#[pymethods]
+impl PyFileset {
+    #[new]
+    #[pyo3(signature = (settings, workspace_root, patterns, cwd=None))]
+    fn new(
+        settings: &PyUserSettings,
+        workspace_root: &str,
+        patterns: Vec<String>,
+        cwd: Option<&str>,
+    ) -> PyResult<Self> {
+        Ok(Self(fileset_union(settings, workspace_root, &patterns, cwd)?))
+    }
+
+    /// The plain paths the expression names, repo-relative: what jj
+    /// warns about when a tree holds none of them. A glob is not one.
+    fn explicit_paths(&self) -> Vec<String> {
+        self.0
+            .explicit_paths()
+            .map(|path| path.as_internal_file_string().to_string())
+            .collect()
+    }
+
+    /// Whether the repo-relative `path` matches.
+    fn matches(&self, path: &str) -> PyResult<bool> {
+        let repo_path = crate::tree::repo_path(path)?;
+        Ok(self.0.to_matcher().matches(&repo_path))
+    }
 }
 
 /// `patterns` as jj's `parse_file_patterns` reads them: each a fileset,

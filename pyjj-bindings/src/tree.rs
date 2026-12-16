@@ -144,7 +144,7 @@ impl PyDiffEntry {
 pub fn diff_commits(
     from: &PyCommit,
     to: &PyCommit,
-    paths: Option<Vec<String>>,
+    paths: Option<crate::rewrite::PathSpec>,
 ) -> PyResult<Vec<PyDiffEntry>> {
     diff_trees(&from.inner.tree(), &to.inner.tree(), paths)
 }
@@ -153,7 +153,7 @@ pub fn diff_commits(
 fn diff_trees(
     from_tree: &MergedTree,
     to_tree: &MergedTree,
-    paths: Option<Vec<String>>,
+    paths: Option<crate::rewrite::PathSpec>,
 ) -> PyResult<Vec<PyDiffEntry>> {
     let matcher = crate::rewrite::paths_matcher(paths)?;
     let stream = from_tree.diff(to_tree, matcher.as_ref());
@@ -193,7 +193,7 @@ fn diff_trees(
 pub fn diff_from_parents(
     commit: &PyCommit,
     repo: &PyReadonlyRepo,
-    paths: Option<Vec<String>>,
+    paths: Option<crate::rewrite::PathSpec>,
 ) -> PyResult<Vec<PyDiffEntry>> {
     let parent_tree = pollster::block_on(commit.inner.parent_tree(repo.inner.index()))
         .map_err(map_backend_err)?;
@@ -212,7 +212,7 @@ pub fn interdiff_commits(
     repo: &PyReadonlyRepo,
     from: &PyCommit,
     to: &PyCommit,
-    paths: Option<Vec<String>>,
+    paths: Option<crate::rewrite::PathSpec>,
 ) -> PyResult<Vec<PyDiffEntry>> {
     let from_tree = pollster::block_on(jj_lib::rewrite::rebase_to_dest_parent(
         repo.inner.index(),
@@ -257,7 +257,7 @@ pub fn contains_changes(onto: &PyCommit, base: &PyCommit, tip: &PyCommit) -> PyR
 pub fn diff_commits_with_copies(
     from: &PyCommit,
     to: &PyCommit,
-    paths: Option<Vec<String>>,
+    paths: Option<crate::rewrite::PathSpec>,
 ) -> PyResult<Vec<PyDiffEntry>> {
     let store = from.inner.store();
     let record_stream = store
@@ -355,7 +355,7 @@ pub fn diff_stats(
     from: &PyCommit,
     to: &PyCommit,
     settings: &crate::settings::PyUserSettings,
-    paths: Option<Vec<String>>,
+    paths: Option<crate::rewrite::PathSpec>,
     compare: &str,
 ) -> PyResult<Vec<PyDiffStat>> {
     diff_stats_trees(&from.inner.tree(), &to.inner.tree(), settings, paths, compare)
@@ -367,7 +367,7 @@ pub fn diff_stats_from_parents(
     commit: &PyCommit,
     repo: &PyReadonlyRepo,
     settings: &crate::settings::PyUserSettings,
-    paths: Option<Vec<String>>,
+    paths: Option<crate::rewrite::PathSpec>,
     compare: &str,
 ) -> PyResult<Vec<PyDiffStat>> {
     let parent_tree = pollster::block_on(commit.inner.parent_tree(repo.inner.index()))
@@ -379,7 +379,7 @@ fn diff_stats_trees(
     from_tree: &MergedTree,
     to_tree: &MergedTree,
     settings: &crate::settings::PyUserSettings,
-    paths: Option<Vec<String>>,
+    paths: Option<crate::rewrite::PathSpec>,
     compare: &str,
 ) -> PyResult<Vec<PyDiffStat>> {
     use jj_lib::conflict_labels::ConflictLabels;
@@ -575,7 +575,7 @@ pub fn git_diff_files(
     from: &PyCommit,
     to: &PyCommit,
     settings: &crate::settings::PyUserSettings,
-    paths: Option<Vec<String>>,
+    paths: Option<crate::rewrite::PathSpec>,
     copies: bool,
 ) -> PyResult<Vec<PyGitDiffFile>> {
     git_diff_trees(
@@ -599,7 +599,7 @@ pub fn interdiff_files(
     from: &[jj_lib::commit::Commit],
     to: &PyCommit,
     settings: &crate::settings::PyUserSettings,
-    paths: Option<Vec<String>>,
+    paths: Option<crate::rewrite::PathSpec>,
 ) -> PyResult<Vec<PyGitDiffFile>> {
     let from_tree = pollster::block_on(jj_lib::rewrite::rebase_to_dest_parent(
         repo.inner.index(),
@@ -628,7 +628,7 @@ pub fn interdiff_sets_files(
     (from_roots, from_heads): (&[Commit], &[Commit]),
     (to_roots, to_heads): (&[Commit], &[Commit]),
     settings: &crate::settings::PyUserSettings,
-    paths: Option<Vec<String>>,
+    paths: Option<crate::rewrite::PathSpec>,
 ) -> PyResult<Vec<PyGitDiffFile>> {
     use jj_lib::commit::conflict_label_for_commits;
     use jj_lib::merge::{Diff, Merge};
@@ -699,7 +699,7 @@ fn git_diff_trees(
     to_tree: &MergedTree,
     store: &std::sync::Arc<jj_lib::store::Store>,
     settings: &crate::settings::PyUserSettings,
-    paths: Option<Vec<String>>,
+    paths: Option<crate::rewrite::PathSpec>,
     copy_ids: Option<(jj_lib::backend::CommitId, jj_lib::backend::CommitId)>,
 ) -> PyResult<Vec<PyGitDiffFile>> {
     use jj_lib::conflicts::{

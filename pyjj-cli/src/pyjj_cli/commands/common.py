@@ -2261,16 +2261,33 @@ def _cli_paths(ws: pyjj.raw.Workspace, paths: Iterable[str] | None) -> list[str]
     return pyjj.raw.parse_file_paths(ws.workspace_root, os.getcwd(), list(paths))
 
 
-def _warn_unmatched_paths(ws: pyjj.raw.Workspace, paths: Iterable[str],
+def _cli_fileset(settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace,
+                 patterns: Iterable[str] | None) -> pyjj.raw.Fileset | None:
+    """`<FILESETS>` arguments as jj reads them: each a fileset expression
+    (`glob:"*.md"`, `a | b`, `~x`), a bare path relative to the current
+    directory, all of them unioned. `None` when none were given.
+
+    Every path-filtering binding takes the result in place of a list.
+    A command whose argument is one `<PATH>` uses `_cli_paths` instead.
+    """
+    if not patterns:
+        return None
+    return pyjj.raw.Fileset(settings, ws.workspace_root, list(patterns), os.getcwd())
+
+
+def _warn_unmatched_paths(ws: pyjj.raw.Workspace, fileset: pyjj.raw.Fileset | None,
                           commits: Iterable[pyjj.raw.Commit]) -> None:
-    """jj's `print_unmatched_explicit_paths`: name each repo path absent
-    from every one of `commits`' trees. A directory counts as present.
+    """jj's `print_unmatched_explicit_paths`: name each explicit path of
+    `fileset` absent from every one of `commits`' trees. A directory
+    counts as present; a pattern such as a glob is never named.
 
     Callers pass the trees jj's own call site checks, which differ per
     command: `diff` both sides, `split` the target and its parents.
     """
+    if fileset is None:
+        return
     trees = list(commits)
-    missing = [path for path in paths
+    missing = [path for path in fileset.explicit_paths()
                if all(commit.file_kind(path) == "absent" for commit in trees)]
     if missing:
         ui_path = _ui_path_formatter(ws)
