@@ -21,6 +21,7 @@ import itertools
 import json
 import sys
 from dataclasses import asdict, dataclass, field
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pyjj
@@ -84,6 +85,110 @@ def _revset(repo: pyjj.Repo, revisions: str) -> list[Commit]:
 
 def _resolve(repo: pyjj.Repo, revision: str) -> Commit:
     return repo[revision].raw
+
+
+# -- stale workspaces --------------------------------------------------------
+
+_ERRORS = (pyjj.PyjjError, pyjj.JjError)
+
+
+@dataclass
+class StaleWorkspace:
+    name: str
+    root: str
+    # @ is empty and its files match what it last recorded: update-stale
+    # can lose nothing, so the tool runs it.
+    safe: bool
+    why: str = ""
+
+    @property
+    def fix(self) -> str:
+        return f"cd {self.root} && pyjj workspace update-stale"
+
+
+def _varint(data: bytes, at: int) -> tuple[int, int]:
+    value = shift = 0
+    while True:
+        byte = data[at]
+        at += 1
+        value |= (byte & 0x7F) << shift
+        if byte < 0x80:
+            return value, at
+        shift += 7
+
+
+def _checkout_operation(root: Path) -> str | None:
+    """The operation a workspace's files were last updated at.
+
+    pyjj has no API for it, so this reads jj's `.jj/working_copy/checkout`:
+    protobuf `Checkout`, field 2 the operation id, field 3 the name.
+    `None` when the file is missing or reads otherwise.
+    """
+    try:
+        data = (root / ".jj" / "working_copy" / "checkout").read_bytes()
+    except OSError:
+        return None
+    at = 0
+    try:
+        while at < len(data):
+            key, at = _varint(data, at)
+            if key & 7 == 2:
+                size, at = _varint(data, at)
+                if key >> 3 == 2:
+                    return data[at : at + size].hex()
+                at += size
+            elif key & 7 == 0:
+                _, at = _varint(data, at)
+            else:
+                return None
+    except IndexError:
+        return None
+    return None
+
+
+def stale_workspaces(repo: pyjj.Repo) -> list[StaleWorkspace]:
+    """Other workspaces whose files lag behind their working-copy commit."""
+    found: list[StaleWorkspace] = []
+    head = repo.operation.id
+    for name, ref in repo.workspaces.items():
+        if name == repo.workspace_name or ref.root is None:
+            continue
+        op = _checkout_operation(ref.root)
+        if op is None or op == head:
+            continue
+        now = ref.target
+        try:
+            was = repo.at(op).workspaces.get(name)
+        except _ERRORS:
+            was = None
+        if was is not None and (
+            was.target.id == now.id or not was.target.raw.diff(now.raw)
+        ):
+            continue
+        safe, why = now.is_empty, "" if now.is_empty else "its @ holds changes"
+        if safe:
+            try:
+                other = pyjj.open(ref.root, snapshot=False)
+                if other.workspace.has_unrecorded_changes(other.settings):
+                    safe, why = False, "it has edits on disk not yet snapshotted"
+            except _ERRORS as e:
+                safe, why = False, f"cannot read it: {e}"
+        found.append(StaleWorkspace(name, str(ref.root), safe, why))
+    return found
+
+
+def update_safe_stale(repo: pyjj.Repo) -> tuple[list[str], list[StaleWorkspace]]:
+    """Run update-stale for each stale workspace where nothing can be lost.
+    Returns the names updated and the stale workspaces left alone."""
+    updated: list[str] = []
+    left: list[StaleWorkspace] = []
+    for ws in stale_workspaces(repo):
+        if not ws.safe:
+            left.append(ws)
+            continue
+        pyjj.open(ws.root, snapshot=False).update_stale()
+        updated.append(ws.name)
+    return updated, left
 
 
 def check(repo: pyjj.Repo, octopus: str = "octopus") -> Report:
@@ -337,6 +442,20 @@ def check(repo: pyjj.Repo, octopus: str = "octopus") -> Report:
             )
     for c in _revset(repo, f"{octopus}+ & working_copies() ~ @"):
         report.note(f"another workspace works on the octopus: {_label(c)}")
+
+    # A rewrite here moved another workspace's @; its files lag behind.
+    for ws in stale_workspaces(repo):
+        if ws.safe:
+            report.problem(
+                f"workspace {ws.name} is stale; its @ is empty, so updating loses nothing",
+                ws.fix,
+            )
+        else:
+            report.note(
+                f"workspace {ws.name} is stale and {ws.why}: leave it to its owner, "
+                "who runs the check after updating",
+                ws.fix,
+            )
 
     # A fork's own remote often has a stale main too; trunk() must be
     # the project's, not the fork's.

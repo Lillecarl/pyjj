@@ -217,6 +217,11 @@ Measured in the lab:
 So: run `pyjj status` after editing files, before another agent may
 rewrite, and run the check after every `update-stale`.
 
+The check lists stale workspaces. One whose `@` is empty and whose files hold
+no unsnapshotted edits is a PROBLEM: update it (`cd ROOT && pyjj workspace
+update-stale`), allowed from any workspace since nothing can be lost. Any
+other stale workspace is a NOTE: leave it to its owner.
+
 ## After rewriting
 
 `pyjj bookmark list` shows rewritten topics as ahead and behind their

@@ -135,6 +135,10 @@ Revsets beat counting offsets: `pyjj log -r 'trunk()..@'` (local work),
   this session created or took over both and no other session works in either.
   When ownership is not certain, Agent is not the owner. User asking for that
   exact rewrite also permits it.
+
+  Allowed on any workspace: `workspace update-stale` when it is stale, its
+  `@` is empty and its files hold no unsnapshotted edits. Nothing can be
+  lost. The octopus check names such workspaces.
 - A workspace commits on its own `@` and moves only bookmarks it created for
   its own task, plus `main` through `pyjj wf land`.
 - Every workspace lands its own finished work: `pyjj commit`, then

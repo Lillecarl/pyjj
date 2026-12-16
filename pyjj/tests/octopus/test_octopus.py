@@ -276,6 +276,40 @@ def test_a_second_workspace_recovers_unsaved_work(tmp_path: Path) -> None:
     assert pj(other, "log", "-r", "divergent()", "--no-graph") == ""
 
 
+def _add_workspace(lab: Lab, name: str) -> Path:
+    path = lab.root / name
+    pj(lab.fork, "workspace", "add", "--name", name, "-r", "octopus", str(path))
+    return path
+
+
+def _stale_lines(result: subprocess.CompletedProcess[str]) -> list[str]:
+    return [line for line in result.stdout.splitlines() if "is stale" in line]
+
+
+def test_check_lists_stale_workspaces(tmp_path: Path) -> None:
+    """Adding a parent to the octopus changes the tree under every
+    workspace on it. An empty @ is a problem the tool can fix; one with
+    edits on disk is only a note, left to its owner."""
+    lab = build("absorb", tmp_path / "lab")
+    pj(lab.fork, "restore")
+    clean, busy = _add_workspace(lab, "clean"), _add_workspace(lab, "busy")
+    (busy / "wip.txt").write_text("busy work\n")
+    pj(lab.fork, "new", "main", "-m", "delta: add delta module")
+    (lab.fork / "delta.py").write_text("DELTA = 1\n")
+    pj(lab.fork, "bookmark", "create", "delta", "-r", "@")
+    pj(lab.fork, "rebase", "-s", "octopus", "-d", "octopus-", "-d", "delta")
+    pj(lab.fork, "new", "octopus")
+    result = _octopus_check(lab)
+    assert result.returncode == 1, result.stdout
+    note, problem = sorted(_stale_lines(result))
+    assert note.startswith("NOTE     workspace busy is stale and it has edits")
+    assert problem.startswith("PROBLEM  workspace clean is stale; its @ is empty")
+    pj(clean, "workspace", "update-stale")
+    result = _octopus_check(lab)
+    assert result.returncode == 0, result.stdout
+    assert [line.split()[2] for line in _stale_lines(result)] == ["busy"]
+
+
 def test_check_refuses_changes_in_the_octopus(tmp_path: Path) -> None:
     lab = build("squash", tmp_path / "lab")
     pj(lab.fork, "squash", "--from", "@", "--into", "octopus", "notes.txt")
