@@ -73,7 +73,7 @@ def solve_new_topic(lab: Lab) -> None:
 
 def _on_octopus(at: Path) -> bool:
     revset = "@ & octopus+"
-    return pj(at, "log", "-r", revset, "--no-graph", "-T", "x").strip() == "x"
+    return pj(at, "log", "-r", revset, "--no-graph", "-T", "{{ 'x' }}").strip() == "x"
 
 
 def test_adding_a_topic_keeps_every_workspace_on_the_octopus(tmp_path: Path) -> None:
@@ -118,7 +118,7 @@ def _resolve_k2(lab: Lab, value: str) -> None:
     (lab.fork / "config.txt").write_text("\n".join(out) + "\n")
     pj(lab.fork, "squash")
     # `pyjj new` abandoned W if it was empty; only work has to be returned to.
-    if pj(lab.fork, "log", "-r", f"present({work})", "--no-graph", "-T", "x"):
+    if pj(lab.fork, "log", "-r", f"present({work})", "--no-graph", "-T", "{{ commit_id }}"):
         pj(lab.fork, "edit", work)
     else:
         pj(lab.fork, "new", "octopus")

@@ -6,6 +6,7 @@ from __future__ import annotations
 import contextlib
 import functools
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -2241,9 +2242,31 @@ def _resolve_template(settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace, a
         from_config = _pyjj_template(settings, template_str, cwd=ws.workspace_root)
         if from_config:
             template_str = from_config
+        else:
+            _refuse_jj_template(template_str)
+    elif "{{" not in template_str and "{%" not in template_str:
+        _refuse_jj_template(template_str)
     if not template_str:
         return None
     return _compile_template(template_str)
+
+
+_JJ_TEMPLATE_SYNTAX: Final = re.compile(r"^\w+(\.\w+(\(\))?)*\Z|\+\+|\w\.\w+\(")
+
+
+def _refuse_jj_template(text: str) -> None:
+    """Fail on a `-T` written in jj's template language. Jinja prints
+    text with no `{{ }}` as it stands, once per row, which reads as
+    output: `-T description` once replaced a commit message with the
+    word "description" (#42)."""
+    if not _JJ_TEMPLATE_SYNTAX.search(text):
+        return
+    example = (f"{{{{ {text} }}}}" if re.fullmatch(r"\w+", text)
+               else "{{ change_id_short }} {{ description }}")
+    raise CommandError(
+        f"-T takes a Jinja template, and `{text}` is jj's template language; "
+        "it would print as literal text.\n"
+        f"Hint: Put fields in braces, as in `{example}`.")
 
 
 def _resolve_operation(repo: pyjj.raw.ReadonlyRepo, name: str | None) -> pyjj.raw.Operation:

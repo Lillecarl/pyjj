@@ -214,11 +214,30 @@ def test_log_named_template_via_dash_t(cli):
     assert all(c in "0123456789abcdef" for c in marker), marker
 
 
-def test_log_unknown_named_template_is_literal(cli):
-    """A bare name with no matching config stays a raw Jinja template."""
+def test_log_unknown_named_template_is_refused(cli):
+    """A bare name with no matching config is jj's template language,
+    which Jinja would print as literal text (#42)."""
     result = cli("log", "-n", "1", "-T", "nosuchtemplate")
+    assert result.returncode == 1
+    assert result.stdout == ""
+    assert result.stderr == (
+        "Error: -T takes a Jinja template, and `nosuchtemplate` is jj's template "
+        "language; it would print as literal text.\n"
+        "Hint: Put fields in braces, as in `{{ nosuchtemplate }}`.\n")
+
+
+def test_log_refuses_a_template_in_jjs_language(cli):
+    template = 'change_id.short() ++ " " ++ description'
+    result = cli("log", "-n", "1", "-T", template)
+    assert result.returncode == 1
+    assert "Hint: Put fields in braces, as in `{{ change_id_short }} {{ description }}`" in result.stderr
+
+
+def test_log_keeps_literal_text_as_text(cli):
+    """pyjj takes plain text where jj would not; it is no jj syntax."""
+    result = cli("log", "-n", "1", "--no-graph", "-T", "row\n")
     assert result.returncode == 0, result.stderr
-    assert "nosuchtemplate" in result.stdout
+    assert result.stdout == "row\n"
 
 
 def test_log_template_builtin_and_custom(cli):
@@ -238,7 +257,7 @@ def test_log_template_prints_only_what_it_asks_for(cli):
     The two spaces after the glyph are jj's: it puts one lane every two
     characters and leaves two before the text.
     """
-    result = cli("log", "-n", "1", "-T", "MARKER")
+    result = cli("log", "-n", "1", "-T", "{{ 'MARKER' }}")
     assert result.returncode == 0, result.stderr
     assert result.stdout.splitlines() == ["@  MARKER"]
 
