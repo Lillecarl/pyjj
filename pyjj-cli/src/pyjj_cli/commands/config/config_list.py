@@ -94,8 +94,8 @@ def config_list(args: argparse.Namespace) -> int:
                     source=layer.source,
                     path=layer.path or "",
                 ))
-            except Exception as e:
-                print(f"Error: template render failed: {e}", file=sys.stderr)
+            except CommandError as e:
+                print(f"Error: {e}", file=sys.stderr)
                 return 1
             shown += 1
     if not shown:

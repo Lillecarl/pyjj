@@ -1548,9 +1548,9 @@ def _render_or_error(template: Template, context: Mapping[str, object]) -> str |
     """
     try:
         return template.render(context)
-    except Exception as e:
+    except CommandError as e:
         sys.stdout.buffer.flush()
-        print(f"Error: template render failed: {e}", file=sys.stderr)
+        print(f"Error: {e}", file=sys.stderr)
         return None
 
 def _rev(args: argparse.Namespace, attr: str, default: str = "@") -> str:
@@ -1990,6 +1990,28 @@ def _commit_context(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings
     }
 
 
+@functools.cache
+def _row_template_class() -> type[Template]:
+    """A Jinja template whose render failure is a `CommandError`.
+
+    Every listing renders through this class, so an undefined name or
+    a failing filter ends as `Error: template render failed: ...` and
+    exit 1 in every command, not only where a call site remembered to
+    catch it. Built lazily: importing Jinja costs every `--help`.
+    """
+    from jinja2 import Template as JinjaTemplate
+
+    class RowTemplate(JinjaTemplate):
+        def render(self, *args: Any, **kwargs: Any) -> str:
+            try:
+                return super().render(*args, **kwargs)
+            except Exception as e:
+                sys.stdout.flush()
+                raise CommandError(f"template render failed: {e}") from None
+
+    return RowTemplate
+
+
 def _compile_template(template_str: str) -> Template:
     """Compiles one Jinja template the way pyjj-cli's listings expect.
 
@@ -2002,6 +2024,7 @@ def _compile_template(template_str: str) -> Template:
     from jinja2.sandbox import SandboxedEnvironment
 
     env = SandboxedEnvironment(undefined=StrictUndefined, autoescape=False)
+    env.template_class = _row_template_class()
     def short(value: Any, n: int = 8) -> Any:
         return value[:n] if isinstance(value, str) else value
 

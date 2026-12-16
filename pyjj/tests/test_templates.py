@@ -87,6 +87,27 @@ def test_log_template_names_empty_and_conflict(cli):
     assert ok, msg
 
 
+@pytest.mark.parametrize("argv", [
+    ["log", "-r", "@", "--no-graph"],
+    ["op", "log", "--no-graph", "--limit", "1"],
+    ["tag", "list"],
+    ["bookmark", "list"],
+    ["workspace", "list"],
+    ["file", "list"],
+    ["config", "list", "user.name"],
+])
+def test_an_undefined_template_name_is_one_error_line(cli, argv):
+    """Every templated listing reports an undefined name as jj reports a
+    template error: one line and exit 1, never a traceback."""
+    (Path(cli("root").stdout.strip()) / "f.txt").write_text("f\n")
+    assert cli("tag", "set", "v1", "-r", "@").returncode == 0
+    assert cli("bookmark", "create", "b1", "-r", "@").returncode == 0
+    shown = cli(*argv, "-T", "{{ nosuch }}")
+    assert shown.returncode == 1, shown.stderr
+    assert "Traceback" not in shown.stderr
+    assert "Error: template render failed: 'nosuch' is undefined" in shown.stderr
+
+
 def test_validate_template_rejects_unknown():
     ok, msg = _validate_template("{{ unknown_var }}")
     assert not ok
