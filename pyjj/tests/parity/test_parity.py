@@ -2471,6 +2471,16 @@ def test_prev_moves_to_the_parent(pair: RepoPair) -> None:
     pair.assert_parity()
 
 
+def test_prev_then_next_abandon_the_empty_working_copy_they_leave(
+        pair: RepoPair) -> None:
+    """Each move leaves an empty, undescribed `@` behind; jj abandons it."""
+    chain(pair)
+    pair.op(jj=["new"])
+    pair.op(jj=["prev"])
+    pair.op(jj=["next"])
+    pair.assert_parity()
+
+
 @pytest.mark.covers("prev", "--edit")
 def test_prev_with_edit_moves_onto_the_parent(pair: RepoPair) -> None:
     """`--edit` moves onto the parent itself, one step less far back than
