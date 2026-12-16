@@ -1,6 +1,6 @@
 """Octopus fork health check, and the recipes that rewrite it.
 
-    pyjj python <this file> check [--octopus NAME] [--json]
+    pyjj python <this file> check [--octopus NAME] [--json] [--fix]
     pyjj python <this file> lane NAME [-r REV] [--onto TOPIC] [--dry-run]
     pyjj python <this file> move TOPIC [-r REV] [--dry-run]
     pyjj wf octopus check ...        # with this file in `pyjj.extensions`
@@ -10,7 +10,7 @@ then updates the stale workspaces where nothing can be lost.
 
 `check` reads the fork and prints one line per finding, problems first, each
 with the command that fixes it. Exit 1 when there is a problem, 0 when
-there are only notes. Writes nothing to the operation log: the conflict
+there are only notes. Without `--fix` it writes nothing to the operation log: the conflict
 predictions rebase and merge inside a transaction that is never
 committed. That transaction may leave unreferenced objects in the store,
 as any trial rewrite does; `pyjj util gc` collects them.
@@ -434,6 +434,8 @@ def check(repo: pyjj.Repo, octopus: str = "octopus") -> Report:
             if len(stranded) == 1
             else f"pyjj new {octopus}"
         )
+        if wc.is_empty(raw) and not wc.description.strip():
+            fix = f"check --fix, or: {fix}"
         report.problem("@ is not a child of the octopus", fix)
     else:
         if not wc.is_empty(raw):
@@ -455,7 +457,7 @@ def check(repo: pyjj.Repo, octopus: str = "octopus") -> Report:
         if ws.safe:
             report.problem(
                 f"workspace {ws.name} is stale; its @ is empty, so updating loses nothing",
-                ws.fix,
+                f"check --fix, or: {ws.fix}",
             )
         else:
             report.note(
@@ -700,12 +702,39 @@ def render(report: Report) -> str:
     return "\n".join(lines)
 
 
+def fix(repo: pyjj.Repo, octopus: str = "octopus") -> list[str]:
+    """Apply the fixes that cannot lose work. Returns what was done."""
+    done: list[str] = []
+    octo = repo.get(_bm(octopus))
+    wc = repo.working_copy
+    if (
+        octo is not None
+        and [p.id for p in wc.parents] != [octo.id]
+        and wc.is_empty
+        and not wc.description.strip()
+    ):
+        stranded = list(repo.revs(f"{_bm(octopus)}+ ~ working_copies() ~ empty()"))
+        with repo.transaction("octopus check --fix: back to the octopus") as tx:
+            if len(stranded) == 1:
+                tx.edit(stranded[0])
+                done.append(f"pyjj edit {stranded[0].change_id[:8]}")
+            else:
+                tx.new(_bm(octopus))
+                done.append(f"pyjj new {octopus}")
+    updated, _ = update_safe_stale(repo)
+    done += [f"updated stale workspace {name}" for name in updated]
+    return done
+
+
 def run(repo: pyjj.Repo, args: argparse.Namespace) -> int:
     repo = repo.snapshot()
     if args.verb == "check":
+        fixed = fix(repo, args.octopus) if args.fix else []
+        for line in fixed:
+            _note(f"fixed: {line}")
         report = check(repo, args.octopus)
         if args.json:
-            print(json.dumps({**asdict(report), "ok": report.ok}, indent=2))
+            print(json.dumps({**asdict(report), "ok": report.ok, "fixed": fixed}, indent=2))
         else:
             print(render(report))
         return 0 if report.ok else 1
@@ -727,7 +756,13 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     c = sub.add_parser("check", help="Verify the fork and predict conflicts")
     c.add_argument("--octopus", default="octopus", metavar="BOOKMARK")
     c.add_argument("--json", action="store_true")
-    ln = sub.add_parser("lane", help="Make a finished commit a new topic in the octopus")
+    c.add_argument(
+        "--fix",
+        action="store_true",
+        help="first apply the fixes that cannot lose work: update stale workspaces "
+        "whose @ is empty, put an empty @ back on the octopus",
+    )
+    ln =sub.add_parser("lane", help="Make a finished commit a new topic in the octopus")
     ln.add_argument("name", metavar="NAME", help="the new topic's bookmark")
     ln.add_argument(
         "-r", dest="revision", metavar="REVSET", help="the commit (default: @, or @- if @ is empty)"

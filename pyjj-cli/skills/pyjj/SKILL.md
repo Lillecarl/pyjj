@@ -138,7 +138,7 @@ Revsets beat counting offsets: `pyjj log -r 'trunk()..@'` (local work),
 
   Allowed on any workspace: `workspace update-stale` when it is stale, its
   `@` is empty and its files hold no unsnapshotted edits. Nothing can be
-  lost. The octopus check names such workspaces.
+  lost. The octopus check names such workspaces; `check --fix` updates them.
 - A workspace commits on its own `@` and moves only bookmarks it created for
   its own task, plus `main` through `pyjj wf land`.
 - Every workspace lands its own finished work: `pyjj commit`, then

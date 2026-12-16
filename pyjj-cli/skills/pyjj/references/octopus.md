@@ -46,7 +46,11 @@ pyjj python "$(dirname "$(pyjj skill path)")/scripts/octopus.py" check
 Lists topics (and which are stacked), then PROBLEM and NOTE lines, each with
 the command that fixes it. Ends `OK` (exit 0) or `NOT OK` (exit 1). It also
 predicts: topics that conflict with each other, and the commits a sync would
-conflict at (fetch first). It writes nothing. `--json` for machine output.
+conflict at (fetch first). Without `--fix` it writes nothing. `--json` for
+machine output.
+`check --fix` first applies the fixes that cannot lose work: an empty,
+undescribed `@` off the octopus goes back on it, and stale workspaces with an
+empty `@` are updated. Fixes marked `check --fix` are those.
 
 A task is done when the check says `OK` and `@` holds only unfinished work.
 NOTE lines never block `OK`; read them, act on the ones your task covers.
@@ -247,8 +251,8 @@ So: run `pyjj status` after editing files, before another agent may
 rewrite, and run the check after every `update-stale`.
 
 The check lists stale workspaces. One whose `@` is empty and whose files hold
-no unsnapshotted edits is a PROBLEM: update it (`cd ROOT && pyjj workspace
-update-stale`), allowed from any workspace since nothing can be lost. Any
+no unsnapshotted edits is a PROBLEM: `check --fix` updates it, allowed from
+any workspace since nothing can be lost. `lane` and `move` do this themselves. Any
 other stale workspace is a NOTE: leave it to its owner.
 
 ## After rewriting

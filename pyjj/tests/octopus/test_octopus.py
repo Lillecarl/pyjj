@@ -332,6 +332,25 @@ def test_check_lists_stale_workspaces(tmp_path: Path) -> None:
     assert [line.split()[2] for line in _stale_lines(result)] == ["busy"]
 
 
+def test_check_fix_applies_only_safe_fixes(tmp_path: Path) -> None:
+    lab = build("absorb", tmp_path / "lab")
+    pj(lab.fork, "restore")
+    clean, busy = _add_workspace(lab, "clean"), _add_workspace(lab, "busy")
+    (busy / "wip.txt").write_text("busy work\n")
+    pj(lab.fork, "new", "main", "-m", "delta: add delta module")
+    (lab.fork / "delta.py").write_text("DELTA = 1\n")
+    pj(lab.fork, "bookmark", "create", "delta", "-r", "@")
+    pj(lab.fork, "rebase", "-s", "octopus", "-d", "octopus-", "-d", "delta")
+    pj(lab.fork, "new", "alpha")
+    code, out, err = _octopus(lab.fork, "check", "--fix", "--json")
+    assert code == 0, err
+    assert out["fixed"] == ["pyjj new octopus", "updated stale workspace clean"]
+    assert _on_octopus(lab.fork)
+    assert _on_octopus(clean)
+    assert "delta.py" in pj(clean, "file", "list")
+    assert (busy / "wip.txt").read_text() == "busy work\n"
+
+
 def _octopus(at: Path, *argv: str) -> tuple[int, dict[str, object], str]:
     done = subprocess.run(["pyjj", "python", str(_skill_script()), *argv],
                           cwd=at, capture_output=True, text=True, check=False)
