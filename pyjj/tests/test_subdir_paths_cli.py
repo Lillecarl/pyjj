@@ -51,3 +51,16 @@ def test_files_in_a_revset_reads_from_the_cwd(run, revset):
 
 def test_files_in_a_revset_reaches_the_parent_directory(run):
     assert _subjects(run, 'files("../top.txt")') == ["top"]
+
+
+def test_file_list_prints_paths_from_the_cwd(run):
+    shown = run("file", "list", "-r", "@-", cwd=run.src)
+    # Repo-path order, as jj sorts: src/main.rs before top.txt.
+    assert shown.stdout.splitlines() == ["main.rs", "../top.txt"]
+    shown = run("file", "list", "-r", "@-", ".", cwd=run.src)
+    assert shown.stdout.splitlines() == ["main.rs"]
+
+
+def test_file_search_prints_paths_from_the_cwd(run):
+    shown = run("file", "search", "-r", "@-", "--pattern", "fn", cwd=run.src)
+    assert shown.stdout.splitlines() == ["main.rs:fn main() {}"]

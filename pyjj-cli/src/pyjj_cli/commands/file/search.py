@@ -13,6 +13,7 @@ from ..common import (
     CommandError,
     _cli_fileset,
     _resolve_one,
+    _ui_path_formatter,
     _warn_unmatched_paths,
     command,
     read_repo,
@@ -52,12 +53,14 @@ def file_search(args: argparse.Namespace) -> int:
         line_number = getattr(args, "line_number", False)
         as_text = getattr(args, "binary_as_text", False)
         skip_binary = getattr(args, "skip_binary", False)
+        ui_path = _ui_path_formatter(ws)
         for path in sorted(commit.list_files(paths)):
             contents = _searchable_contents(repo, commit, path)
+            shown = ui_path(path)
             if not as_text and any(_is_binary(content) for content in contents):
                 if not skip_binary and any(
                         matches(line) for content in contents for line in _lines(content)):
-                    line = path if name_only else f"Binary file matches: {path}"
+                    line = shown if name_only else f"Binary file matches: {shown}"
                     # The buffer, as `_print_matches` writes: `print` would
                     # land after bytes already sitting in it.
                     sys.stdout.buffer.write(line.encode() + b"\n")
@@ -65,10 +68,10 @@ def file_search(args: argparse.Namespace) -> int:
             for content in contents:
                 if name_only:
                     if any(matches(line) for line in _lines(content)):
-                        sys.stdout.buffer.write(path.encode() + b"\n")
+                        sys.stdout.buffer.write(shown.encode() + b"\n")
                         break
                 else:
-                    _print_matches(path, content, matches, line_number)
+                    _print_matches(shown, content, matches, line_number)
         return 0
 
 

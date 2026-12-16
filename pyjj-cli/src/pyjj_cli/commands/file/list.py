@@ -8,6 +8,7 @@ from ..common import (
     _cli_fileset,
     _resolve_one,
     _resolve_template,
+    _ui_path_formatter,
     _warn_unmatched_paths,
     command,
     read_repo,
@@ -29,6 +30,9 @@ def file_list(args: argparse.Namespace) -> int:
         template = _resolve_template(settings, ws, args, "file_list")
         paths = _cli_fileset(settings, ws, getattr(args, "filesets", None))
         _warn_unmatched_paths(ws, paths, [commit])
+        # jj prints each path relative to the current directory.
+        ui_path = _ui_path_formatter(ws)
         for p in sorted(commit.list_files(paths or None)):
-            print(template.render({"path": p}) if template is not None else p)
+            shown = ui_path(p)
+            print(template.render({"path": shown}) if template is not None else shown)
         return 0
