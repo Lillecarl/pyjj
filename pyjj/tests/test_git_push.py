@@ -59,14 +59,20 @@ def _advance(run, repo, text):
     run.ok(repo, "bookmark", "set", "main", "-r", "@-")
 
 
+def _id(run, repo, revision):
+    return run.ok(repo, "log", "-r", revision, "--no-graph", "-T", "{{ commit_id }}").stdout
+
+
 def test_a_push_records_the_new_remote_position(clones):
     _advance(clones, clones.a, "one\n")
+    old = _id(clones, clones.a, "main@origin")
     result = clones.ok(clones.a, "git", "push", "--bookmark", "main")
     assert result.stdout == ""
-    assert result.stderr == "Changes to push to origin:\n  Move forward bookmark main\n"
-    main, origin = (clones.ok(clones.a, "log", "-r", rev, "--no-graph",
-                              "-T", "{{ commit_id }}").stdout for rev in ("main", "main@origin"))
-    assert main == origin
+    new = _id(clones, clones.a, "main")
+    assert result.stderr == (
+        "Changes to push to origin:\n"
+        f"  bookmark: main [move forward from {old[:12]} to {new[:12]}]\n")
+    assert new == _id(clones, clones.a, "main@origin")
     op = clones.ok(clones.a, "op", "log", "-n", "1", "--no-graph", "-T", "{{ subject }}\n")
     assert op.stdout == "push bookmark main to git remote origin\n"
 
@@ -78,16 +84,56 @@ def test_a_stale_push_is_refused_loudly(clones):
     _advance(clones, clones.b, "two\n")
     ops_before = clones.ok(clones.b, "op", "log", "--no-graph", "-T", "{{ id }}\n").stdout
 
+    old, new = _id(clones, clones.b, "main@origin"), _id(clones, clones.b, "main")
     result = clones(clones.b, "git", "push", "--bookmark", "main")
     assert result.returncode == 1
     assert result.stdout == ""
     assert result.stderr == (
         "Changes to push to origin:\n"
-        "  Move forward bookmark main\n"
+        f"  bookmark: main [move forward from {old[:12]} to {new[:12]}]\n"
         "Warning: The following references unexpectedly moved on the remote:\n"
-        "  main (reason: stale info)\n"
+        "  refs/heads/main (reason: stale info)\n"
         "Hint: Try fetching from the remote, then make the bookmark point to "
         "where you want it to be, and push again.\n"
         "Error: Failed to push some bookmarks\n"
     )
     assert clones.ok(clones.b, "op", "log", "--no-graph", "-T", "{{ id }}\n").stdout == ops_before
+
+
+def _summary(result):
+    return result.stderr.splitlines()[1]
+
+
+def test_a_push_names_the_direction_of_each_move(clones):
+    """A sideways or backward move drops commits from the remote, so the
+    summary says which it is, in jj's words (#56)."""
+    a, ok = clones.a, clones.ok
+    _advance(clones, a, "one\n")
+    ok(a, "git", "push", "--bookmark", "main")
+
+    one = _id(clones, a, "main")
+    ok(a, "--allow-nonff", "bookmark", "set", "main", "--allow-backwards", "-r", "main-")
+    zero = _id(clones, a, "main")
+    result = ok(a, "git", "push", "--bookmark", "main")
+    assert _summary(result) == f"  bookmark: main [move backward from {one[:12]} to {zero[:12]}]"
+
+    ok(a, "new", "main")
+    (a / "f.txt").write_text("side\n")
+    ok(a, "commit", "-m", "side")
+    _advance(clones, a, "side two\n")
+    ok(a, "git", "push", "--bookmark", "main")
+    ok(a, "new", "main-")
+    (a / "f.txt").write_text("other\n")
+    ok(a, "commit", "-m", "other")
+    ok(a, "--allow-nonff", "bookmark", "set", "main", "--allow-backwards", "-r", "@-")
+    before, after = _id(clones, a, "main@origin"), _id(clones, a, "main")
+    result = ok(a, "git", "push", "--bookmark", "main")
+    assert _summary(result) == f"  bookmark: main [move sideways from {before[:12]} to {after[:12]}]"
+
+    ok(a, "bookmark", "create", "feat", "-r", "main")
+    result = ok(a, "git", "push", "--bookmark", "feat")
+    assert _summary(result) == f"  bookmark: feat [add to {after[:12]}]"
+
+    ok(a, "bookmark", "delete", "feat")
+    result = ok(a, "git", "push", "--deleted")
+    assert _summary(result) == f"  bookmark: feat [delete from {after[:12]}]"

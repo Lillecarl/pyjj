@@ -69,10 +69,11 @@ def git_push(args: argparse.Namespace) -> int:
             return 0
         # jj writes the whole report to stderr, as status. On stdout it
         # came out after any error, and `| tail` showed a refused push
-        # ending in `Move forward bookmark main`.
+        # ending in a line about moving main.
         print(f"Changes to push to {remote}:", file=sys.stderr)
         for name, before, after in updates:
-            print(f"  {_push.update_term(before, after)} bookmark {name}", file=sys.stderr)
+            change = _push.describe_update(repo, settings, before, after)
+            print(f"  bookmark: {name} [{change}]", file=sys.stderr)
         hook_updates = [pyjj.PushUpdate(name, before.hex() if before else None,
                                         after.hex() if after else None)
                         for name, before, after in updates]
@@ -155,13 +156,5 @@ def _print_push_stats(stats: pyjj.raw.GitPushStats) -> None:
         print(f"Warning: {heading}", file=sys.stderr)
         for name, reason in refs:
             suffix = f" (reason: {reason})" if reason else ""
-            print(f"  {_ref_symbol(name)}{suffix}", file=sys.stderr)
+            print(f"  {name}{suffix}", file=sys.stderr)
         print(f"Hint: {hint}", file=sys.stderr)
-
-
-def _ref_symbol(name: str) -> str:
-    """A git ref as jj names it: `refs/heads/main` is `main`."""
-    for prefix in ("refs/heads/", "refs/tags/"):
-        if name.startswith(prefix):
-            return name[len(prefix):]
-    return name

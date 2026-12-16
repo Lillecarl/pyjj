@@ -196,12 +196,28 @@ def plan(repo: ReadonlyRepo, settings: UserSettings, remote: str, request: Reque
     return result
 
 
-def update_term(before: CommitId | None, after: CommitId | None) -> str:
+def describe_update(repo: ReadonlyRepo, settings: UserSettings,
+                    before: CommitId | None, after: CommitId | None) -> str:
+    """jj's bracketed summary of one ref update: `move sideways from A
+    to B`, `add to B`, `delete from A`. Ids are jj's 12-hex short form.
+
+    The direction is read from the graph, since a sideways or backward
+    move drops commits from the remote.
+    """
     if before is None:
-        return "Add"
+        if after is None:
+            raise ValueError("an update moves nothing")
+        return f"add to {after.hex()[:12]}"
     if after is None:
-        return "Delete"
-    return "Move forward"
+        return f"delete from {before.hex()[:12]}"
+    old, new = before.hex(), after.hex()
+    if repo.revset(settings, f"{old} & ::{new}"):
+        direction = "forward"
+    elif repo.revset(settings, f"{new} & ::{old}"):
+        direction = "backward"
+    else:
+        direction = "sideways"
+    return f"move {direction} from {old[:12]} to {new[:12]}"
 
 
 def run_git_pre_push(workspace: Workspace, repo: ReadonlyRepo, remote: str,

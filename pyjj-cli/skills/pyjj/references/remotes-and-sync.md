@@ -17,7 +17,7 @@
 ## Push
 
 `pyjj git push --bookmark <name>` | `--all` | `--dry-run`
-- Output lists `Add bookmark X`, `Move forward bookmark X`, `Delete bookmark X`. Sideways and backward moves also print `Move forward bookmark X` (pyjj differs from jj here; jj prints `[move sideways from A to B]`, `[move backward ...]`; bug reported). Do not read the move kind from the label.
+- Output (stderr) lists `bookmark: X [add to B]`, `[move forward from A to B]`, `[move backward ...]`, `[move sideways ...]`, `[delete from A]`, as jj. Backward or sideways drops commits from the remote: stop and check.
 - A bookmark absent from the remote is added and becomes tracked.
 - Stale check always on (force-with-lease): remote moved since last fetch -> refused, nothing pushed:
   ```
@@ -87,7 +87,7 @@ pyjj new 'msnpxoov/0' 'msnpxoov/1' -m 'merge: reconcile divergent feature'
 pyjj bookmark set feature -r @
 pyjj git push --bookmark feature
 ```
-- Both push as `Move forward bookmark feature`; the other clone then fetches with no conflict.
+- Both push as `bookmark: feature [move forward from A to B]`; the other clone then fetches with no conflict.
 - Resolving the bookmark does not end the divergence. `divergent()` still lists both commits (after the merge, as its ancestors; after picking a side, the unpicked one stays visible). Harmless. To clear it: `pyjj abandon <commit_id>` of the unwanted side (verified: `divergent()` then empty).
 - Undo a wrong resolution: `pyjj op restore <op id>` (note the id first with `pyjj op log --no-graph --limit 1`).
 
