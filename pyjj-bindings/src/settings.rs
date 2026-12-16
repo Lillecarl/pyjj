@@ -7,24 +7,37 @@ use crate::ids::PySignature;
 
 /// One layer of the stacked config, as `UserSettings.config_layers()`
 /// returns it. `entries` maps dotted keys (`"user.name"`) to values in
-/// TOML syntax (`"\"Jane\""`), the way `jj config list -T` renders them.
-#[pyclass(name = "ConfigLayer", frozen, get_all)]
+/// TOML syntax (`"\"Jane\""`), the way `jj config list -T` renders them,
+/// in the order the layer's document holds them -- the order jj lists.
+#[pyclass(name = "ConfigLayer", frozen)]
 pub struct PyConfigLayer {
+    #[pyo3(get)]
     source: String,
+    #[pyo3(get)]
     path: Option<String>,
-    entries: std::collections::HashMap<String, String>,
+    entries: Vec<(String, String)>,
 }
 
-/// Flatten one layer's TOML document to dotted keys. Tables recurse;
+#[pymethods]
+impl PyConfigLayer {
+    #[getter]
+    fn entries<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, pyo3::types::PyDict>> {
+        let dict = pyo3::types::PyDict::new(py);
+        for (name, value) in &self.entries {
+            dict.set_item(name, value)?;
+        }
+        Ok(dict)
+    }
+}
+
+/// Flatten one layer's TOML document to dotted keys, in document order.
+/// Tables recurse, inline tables too (jj's `resolved_config_values`
+/// splits them, since each inner value may be overridden on its own);
 /// anything else (values, arrays, arrays of tables) renders whole at
 /// its own key, since dotted syntax cannot name inside them. Values
 /// render decor-free: `to_string()` would otherwise leak the whitespace
 /// (or comments) sitting between the key and the value in the source.
-fn flatten_layer(
-    table: &toml_edit::Table,
-    prefix: String,
-    out: &mut std::collections::HashMap<String, String>,
-) {
+fn flatten_layer(table: &dyn toml_edit::TableLike, prefix: String, out: &mut Vec<(String, String)>) {
     for (key, item) in table.iter() {
         // TOML's own key quoting, as jj prints a config name.
         let part = toml_edit::Key::new(key).display_repr().into_owned();
@@ -35,13 +48,16 @@ fn flatten_layer(
         };
         match item {
             toml_edit::Item::Table(table) => flatten_layer(table, dotted, out),
+            toml_edit::Item::Value(toml_edit::Value::InlineTable(table)) => {
+                flatten_layer(table, dotted, out)
+            }
             toml_edit::Item::Value(value) => {
                 let mut bare = value.clone();
                 *bare.decor_mut() = Default::default();
-                out.insert(dotted, bare.to_string());
+                out.push((dotted, bare.to_string()));
             }
             _ => {
-                out.insert(dotted, item.to_string().trim_start().to_string());
+                out.push((dotted, item.to_string().trim_start().to_string()));
             }
         }
     }
@@ -340,7 +356,7 @@ impl PyUserSettings {
             .layers()
             .iter()
             .map(|layer| {
-                let mut entries = std::collections::HashMap::new();
+                let mut entries = Vec::new();
                 flatten_layer(layer.data.as_table(), String::new(), &mut entries);
                 Ok(PyConfigLayer {
                     source: layer.source.to_string(),

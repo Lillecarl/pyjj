@@ -4620,6 +4620,19 @@ def test_config_quoted_key_parts(pair: RepoPair) -> None:
     pair.assert_output(["config", "list", "--repo"])
 
 
+def test_config_list_keeps_file_order(pair: RepoPair) -> None:
+    """jj lists a layer's keys in the order the file holds them, layer
+    by layer, with an inline table split into its values (#43)."""
+    pair.init()
+    pair.op(jj=["config", "set", "--repo", 'revset-aliases."trunk()"', "root()"])
+    pair.op(jj=["config", "set", "--repo", 'aliases."a.b"', '["log"]'])
+    pair.op(jj=["config", "set", "--repo", "zzz.inline", "{ b = 1, a = 2 }"])
+    pair.op(jj=["config", "set", "--repo", "aaa", "1"])
+    pair.assert_output(["config", "list", "--repo"])
+    pair.assert_output(["config", "list", "--include-overridden", "--repo"])
+    pair.assert_output(["config", "list", "aliases"])
+
+
 @pytest.mark.covers("config unset", "--repo")
 def test_config_unset_a_missing_key_fails_on_both(pair: RepoPair) -> None:
     chain(pair)

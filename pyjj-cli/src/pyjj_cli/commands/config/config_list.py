@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import sys
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import pyjj
@@ -18,6 +19,7 @@ from .config_set import _scope
 
 if TYPE_CHECKING:
     import argparse
+    from collections.abc import Sequence
 
 
 _BUILTINS = {
@@ -52,20 +54,14 @@ def config_list(args: argparse.Namespace) -> int:
         print(f"Error: {getattr(e, 'message', str(e))}", file=sys.stderr)
         return 1
 
+    # jj marks what is overridden across every layer first, then keeps
+    # the rows the flags ask for: a scoped value an env var hides stays
+    # hidden.
     scope = _scope(args)
-    if scope is not None:
-        layers = [layer for layer in layers if layer.source == scope]
-    if not include_defaults:
-        layers = [layer for layer in layers if layer.source != "default"]
-
-    # Per key, every layer's value in precedence order; the winner is
-    # the last one standing.
-    by_name: dict[str, list[pyjj.raw.ConfigLayer]] = {}
-    for layer in layers:
-        for name in sorted(layer.entries):
-            if prefix and not (name == prefix or name.startswith(prefix + ".")):
-                continue
-            by_name.setdefault(name, []).append(layer)
+    rows = [row for row in _resolved_rows(layers, prefix)
+            if (scope is None or row.source == scope)
+            and (include_defaults or row.source != "default")
+            and (include_overridden or not row.overridden)]
 
     template_str = getattr(args, "template", None)
     if template_str in _BUILTINS:
@@ -81,23 +77,49 @@ def config_list(args: argparse.Namespace) -> int:
         print(f"Error: template compile failed: {e}", file=sys.stderr)
         return 1
 
-    shown = 0
-    for name in sorted(by_name):
-        hits = by_name[name]
-        rows = hits if include_overridden else hits[-1:]
-        for index, layer in enumerate(rows):
-            try:
-                print(template.render(
-                    name=name,
-                    value=layer.entries[name],
-                    overridden=index < len(rows) - 1,
-                    source=layer.source,
-                    path=layer.path or "",
-                ))
-            except CommandError as e:
-                print(f"Error: {e}", file=sys.stderr)
-                return 1
-            shown += 1
-    if not shown:
+    for row in rows:
+        try:
+            print(template.render(
+                name=row.name,
+                value=row.value,
+                overridden=row.overridden,
+                source=row.source,
+                path=row.path,
+            ))
+        except CommandError as e:
+            print(f"Error: {e}", file=sys.stderr)
+            return 1
+    if not rows:
         print("Warning: No matching config variables found", file=sys.stderr)
     return 0
+
+
+@dataclass(frozen=True, slots=True)
+class _Row:
+    name: str
+    value: str
+    source: str
+    path: str
+    overridden: bool
+
+
+def _related(a: str, b: str) -> bool:
+    """Whether one dotted name is the other or holds it: a value at
+    either one shadows the other."""
+    return a == b or a.startswith(b + ".") or b.startswith(a + ".")
+
+
+def _resolved_rows(layers: Sequence[pyjj.raw.ConfigLayer], prefix: str | None) -> list[_Row]:
+    """jj's `resolved_config_values`: every value of every layer, lowest
+    precedence first and in file order within a layer, each marked
+    overridden when a later layer sets the same name, a table under it,
+    or a value at a table above it."""
+    rows = []
+    for index, layer in enumerate(layers):
+        upper = [name for later in layers[index + 1:] for name in later.entries]
+        for name, value in layer.entries.items():
+            if prefix and not (name == prefix or name.startswith(prefix + ".")):
+                continue
+            rows.append(_Row(name, value, layer.source, layer.path or "",
+                             any(_related(name, other) for other in upper)))
+    return rows
