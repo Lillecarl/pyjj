@@ -93,7 +93,41 @@ def build_parser(argv: list[str] | None = None) -> argparse.ArgumentParser:
     stubs.add_parsers(sub)
     workflow.add_parsers(sub, argv)
 
+    if argv is not None and ("-h" in argv or "--help" in argv):
+        _add_global_help(parser)
     return parser
+
+
+# What a subcommand's `--help` lists under "global options", as jj's
+# "Global Options:" does. Help only: `main()` lifts these out of argv
+# before argparse sees them.
+_GLOBAL_HELP = (
+    ("--ignore-working-copy", "Don't snapshot the working copy, and don't update it"),
+    ("--ignore-immutable", "Allow rewriting immutable commits"),
+    ("--at-operation", "Operation to load the repo at (alias: --at-op)"),
+    ("--color", "When to colorize output: always, never, debug, auto"),
+    ("--config", "Additional configuration options (NAME=VALUE, repeatable)"),
+    ("--config-file", "Additional configuration files (repeatable)"),
+    ("--allow-nonff", "Allow moving a fast-forward-only bookmark backwards or sideways"),
+    ("--no-pager", "Accepted for jj compatibility; pyjj has no pager"),
+    ("--quiet", "Accepted for jj compatibility; ignored"),
+    ("--debug", "Accepted for jj compatibility; ignored"),
+)
+
+
+def _add_global_help(parser: argparse.ArgumentParser) -> None:
+    """Give every subcommand's help a "global options" group (#85)."""
+    for action in parser._actions:
+        if not isinstance(action, argparse._SubParsersAction):
+            continue
+        for sub in dict.fromkeys(action.choices.values()):
+            taken = set(sub._option_string_actions)
+            group = sub.add_argument_group("global options")
+            for flag, text in _GLOBAL_HELP:
+                if flag not in taken:
+                    group.add_argument(flag, help=text, action="store_const",
+                                       const=None, dest=argparse.SUPPRESS)
+            _add_global_help(sub)
 
 
 # jj takes its global options anywhere on the command line, before or

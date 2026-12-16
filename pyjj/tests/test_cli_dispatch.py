@@ -91,6 +91,19 @@ def test_arrange_parses_r_flag():
     assert args.revision_flags == ["@"]
 
 
+@pytest.mark.parametrize("argv", [["describe", "--help"], ["bookmark", "set", "-h"]])
+def test_subcommand_help_lists_the_global_options(capsys, argv):
+    """jj's subcommand help ends in "Global Options:"; without them an
+    agent read `describe --help` and concluded `--ignore-immutable` did
+    not exist (#85)."""
+    with pytest.raises(SystemExit):
+        build_parser(argv).parse_args(argv)
+    out = capsys.readouterr().out
+    assert "global options:" in out
+    assert "--ignore-immutable" in out
+    assert "--at-operation" in out
+
+
 def test_git_push_help_spells_named_as_the_parser_wants(capsys):
     """jj and the parser both take `--named NAME=REVISION`."""
     with pytest.raises(SystemExit):
