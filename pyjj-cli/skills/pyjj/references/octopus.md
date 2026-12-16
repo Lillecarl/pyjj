@@ -99,10 +99,12 @@ by accident.
 ```
 pyjj rebase -r X -d 'trunk()'                       # 1. onto trunk, beside the others
 pyjj bookmark create NAME -r X                      # 2. name the topic
-pyjj rebase -r octopus -d 'octopus-' -d NAME        # 3. add it to the merge, keeping the others
+pyjj rebase -s octopus -d 'octopus-' -d NAME        # 3. add it to the merge, keeping the others
 pyjj new octopus                                    # 4. only if X was @
 ```
 Not `rebase -r X -A 'trunk()' -B octopus`: that slides X under every topic.
+Step 3 is `-s`, not `-r`: `-r` leaves the octopus's children, `@` of every
+workspace on it, behind on the old parents.
 
 ### E. Sync with upstream
 
@@ -191,7 +193,7 @@ force-pushed; ask the user).
 pyjj new A B -m "integrate: A + B"                    # 1. a merge of the two tips (note W first)
 # 2. resolve the conflict in it (F, steps 2-4), no squash needed
 pyjj bookmark create integ/A-B -r @
-pyjj rebase -r octopus -d 'octopus- ~ A ~ B' -d integ/A-B   # 3. octopus merges the integration instead
+pyjj rebase -s octopus -d 'octopus- ~ A ~ B' -d integ/A-B   # 3. octopus merges the integration instead
 # 4. back to W
 ```
 A and B stay independent for upstream. The resolution lives in a named

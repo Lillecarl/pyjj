@@ -66,8 +66,29 @@ def solve_new_topic(lab: Lab) -> None:
     x = _wc(lab)
     pj(lab.fork, "rebase", "-r", x, "-d", "trunk()")
     pj(lab.fork, "bookmark", "create", "delta", "-r", x)
-    pj(lab.fork, "rebase", "-r", "octopus", "-d", "octopus-", "-d", "delta")
+    pj(lab.fork, "rebase", "-s", "octopus", "-d", "octopus-", "-d", "delta")
     pj(lab.fork, "new", "octopus")
+
+
+def _on_octopus(at: Path) -> bool:
+    revset = "@ & octopus+"
+    return pj(at, "log", "-r", revset, "--no-graph", "-T", "x").strip() == "x"
+
+
+def test_adding_a_topic_keeps_every_workspace_on_the_octopus(tmp_path: Path) -> None:
+    """Recipe D step 3 with `-r` would leave the octopus's children, here
+    both workspaces' @, on the old parents."""
+    lab = build("new-topic", tmp_path / "lab")
+    other = _add_workspace(lab, "b")
+    pj(lab.fork, "new")
+    x = pj(lab.fork, "log", "-r", "@-", "--no-graph", "-T", "{{ change_id_short }}")
+    pj(lab.fork, "rebase", "-r", x, "-d", "trunk()")
+    pj(lab.fork, "bookmark", "create", "delta", "-r", x)
+    pj(lab.fork, "rebase", "-s", "octopus", "-d", "octopus-", "-d", "delta")
+    pj(other, "workspace", "update-stale")
+    assert _on_octopus(lab.fork)
+    assert _on_octopus(other)
+    assert check("new-topic", lab.root) == []
 
 
 def _resolve_k2(lab: Lab, value: str) -> None:

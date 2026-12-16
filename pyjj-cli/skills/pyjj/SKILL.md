@@ -194,4 +194,5 @@ merge currently compare against its first parent only (a pyjj bug); `pyjj log
 - `restore -c REV` rewrites REV in place; `revert -r REV` appends a commit
   undoing it.
 - `-r X -A trunk() -B MERGE` slides X under every parent of MERGE, not beside
-  them. Adding a parent to a merge: `pyjj rebase -r MERGE -d 'MERGE-' -d X`.
+  them. Adding a parent to a merge: `pyjj rebase -s MERGE -d 'MERGE-' -d X`
+  (`-s` so its children come along; `-r` leaves them on the old parents).

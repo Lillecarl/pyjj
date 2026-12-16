@@ -310,7 +310,7 @@ def check(repo: pyjj.Repo, octopus: str = "octopus") -> Report:
         for n in names.get(c.id.hex(), []):
             report.note(
                 f"bookmark {n} is not in the octopus",
-                f"if {n} is a topic: pyjj rebase -r {octopus} -d '{octopus}-' -d {n}",
+                f"if {n} is a topic: pyjj rebase -s {octopus} -d '{octopus}-' -d {n}",
             )
 
     conflicted = _revset(repo, f"conflicts() & ::{octopus}+")
