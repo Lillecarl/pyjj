@@ -2,9 +2,10 @@
 
     pyjj python <this file> check [--octopus NAME] [--json]
     pyjj python <this file> lane NAME [-r REV] [--onto TOPIC] [--dry-run]
+    pyjj python <this file> move TOPIC [-r REV] [--dry-run]
     pyjj wf octopus check ...        # with this file in `pyjj.extensions`
 
-`lane` is one operation; it prints JSON on stdout and notes on stderr,
+`lane` and `move` are each one operation; it prints JSON on stdout and notes on stderr,
 then updates the stale workspaces where nothing can be lost.
 
 `check` reads the fork and prints one line per finding, problems first, each
@@ -634,14 +635,49 @@ def lane(
         hint = (
             f"it applies cleanly stacked on: {', '.join(clean)}; rerun with --onto TOPIC"
             if clean
-            else "it depends on more than one topic; if it belongs in one, move it "
-            "there (recipe C), else stack the topics first (recipe H)"
+            else "it depends on more than one topic; if it belongs in one: move "
+            "TOPIC, else stack the topics first (recipe H)"
         )
         raise Refused(
             f"{x.change_id[:8]} would conflict on {onto or 'trunk()'} at "
             f"{'; '.join(conflicts)}: {hint}"
         )
     outcome = Outcome("lane", name, x.change_id, onto or "trunk()", dry_run, restore)
+    return _finish(repo, outcome)
+
+
+def move(
+    repo: pyjj.Repo,
+    topic: str,
+    revision: str | None = None,
+    octopus: str = "octopus",
+    dry_run: bool = False,
+) -> Outcome:
+    """Recipe C: a finished commit becomes the new tip of TOPIC. What
+    followed the old tip, the octopus and lanes stacked on TOPIC, now
+    follows it. `@` ends on the octopus."""
+    if topic not in repo.bookmarks:
+        raise Refused(f"no bookmark {topic}; to start a topic: lane {topic}")
+    if not repo.revs(f"{_bm(topic)} & ::{_bm(octopus)}").count():
+        raise Refused(f"{topic} is not in the {octopus}; add it first")
+    x = _pick(repo, octopus, revision)
+    was_wc = x.id == repo.working_copy.id
+
+    def steps(tx: pyjj.Transaction) -> None:
+        tx.rebase(revisions=x, after=_bm(topic))
+        tx.bookmarks[topic] = x
+        if was_wc:
+            tx.new(_bm(octopus))
+
+    restore = repo.operation.id[:12]
+    conflicts = _rewrite(repo, f"octopus move to {topic}", steps, dry_run=dry_run)
+    if conflicts:
+        raise Refused(
+            f"{x.change_id[:8]} would conflict on {topic} at {'; '.join(conflicts)}: "
+            f"it depends on another topic; stack {topic} on that one, then move "
+            "(recipe H)"
+        )
+    outcome = Outcome("move", topic, x.change_id, topic, dry_run, restore)
     return _finish(repo, outcome)
 
 
@@ -674,7 +710,10 @@ def run(repo: pyjj.Repo, args: argparse.Namespace) -> int:
             print(render(report))
         return 0 if report.ok else 1
     try:
-        outcome = lane(repo, args.name, args.revision, args.onto, args.octopus, args.dry_run)
+        if args.verb == "lane":
+            outcome = lane(repo, args.name, args.revision, args.onto, args.octopus, args.dry_run)
+        else:
+            outcome = move(repo, args.topic, args.revision, args.octopus, args.dry_run)
     except Refused as e:
         _note(f"refused: {e}")
         print(json.dumps({"ok": False, "refused": str(e)}, indent=2))
@@ -696,6 +735,13 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     ln.add_argument("--onto", metavar="BOOKMARK", help="stack on this topic instead of trunk()")
     ln.add_argument("--octopus", default="octopus", metavar="BOOKMARK")
     ln.add_argument("--dry-run", action="store_true", help="report, write nothing")
+    mv = sub.add_parser("move", help="Put a finished commit on top of a topic")
+    mv.add_argument("topic", metavar="TOPIC", help="the topic's bookmark; it moves to the commit")
+    mv.add_argument(
+        "-r", dest="revision", metavar="REVSET", help="the commit (default: @, or @- if @ is empty)"
+    )
+    mv.add_argument("--octopus", default="octopus", metavar="BOOKMARK")
+    mv.add_argument("--dry-run", action="store_true", help="report, write nothing")
 
 
 class Octopus(pyjj.Workflow):

@@ -385,6 +385,26 @@ def test_lane_refuses_a_conflict_and_names_the_topic_to_stack_on(tmp_path: Path)
     assert "stacked on alpha" in result.stdout
 
 
+def test_move_solves_move_and_updates_an_idle_workspace(tmp_path: Path) -> None:
+    lab = build("move", tmp_path / "lab")
+    idle = _add_workspace(lab, "idle")
+    code, out, err = _octopus(lab.fork, "move", "gamma")
+    assert code == 0, err
+    assert out["stale_updated"] == ["idle"]
+    assert check("move", lab.root) == []
+    assert "gamma.md" in pj(idle, "file", "list")
+    assert _octopus_check(lab).returncode == 0
+
+
+def test_move_refuses_a_commit_that_needs_another_topic(tmp_path: Path) -> None:
+    lab = build("cross-lane", tmp_path / "lab")
+    before = _last_op(lab)
+    code, out, _ = _octopus(lab.fork, "move", "beta")
+    assert code == 1
+    assert "stack beta on that one" in str(out["refused"])
+    assert _last_op(lab) == before
+
+
 def test_check_refuses_changes_in_the_octopus(tmp_path: Path) -> None:
     lab = build("squash", tmp_path / "lab")
     pj(lab.fork, "squash", "--from", "@", "--into", "octopus", "notes.txt")

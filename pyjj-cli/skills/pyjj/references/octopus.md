@@ -58,13 +58,16 @@ NOTE lines never block `OK`; read them, act on the ones your task covers.
 | Task | Command | Recipe it replaces |
 |---|---|---|
 | Finished commit becomes a new topic | `octopus.py lane NAME [-r X] [--onto TOPIC]` | D (H with `--onto`) |
+| Finished commit goes on top of a topic | `octopus.py move TOPIC [-r X]` | C |
 
+Both:
 - X defaults to `@` when it holds changes, else `@-` when `@` is empty
   (after `pyjj commit`). X must sit in `octopus..@`, be described, non-empty,
   not a merge.
 - One operation. A rewrite that would newly conflict is refused, nothing
-  written; the refusal names the topics X applies cleanly onto: rerun with
-  `--onto TOPIC`.
+  written. `lane` names the topics X applies cleanly onto: rerun with
+  `--onto TOPIC`. `move` refused: X depends on another topic; stack TOPIC
+  on it (H), then `move` again.
 - Ends with `@` on the octopus. Stale workspaces with an empty `@` and no
   unsnapshotted edits are updated; others are listed with their fix.
 - stdout: JSON (`ok`, `commit`, `operation`, `restore`, `stale_updated`,
@@ -106,7 +109,8 @@ The octopus and `@` follow. `@` keeps what was not named.
 
 ### C. Move a finished commit onto a topic as its own commit
 
-Describe it first if needed (`pyjj describe -r X -m "topic: what"`). Then:
+Describe it first if needed (`pyjj describe -r X -m "topic: what"`). One
+command: `octopus.py move TOPIC`. By hand:
 ```
 pyjj rebase -r X -A TOPIC --dry-run   # 0. "New conflicts would appear" here = X depends on another topic: do H first
 pyjj rebase -r X -A TOPIC        # 1. insert after the topic's tip; the octopus re-points to X
