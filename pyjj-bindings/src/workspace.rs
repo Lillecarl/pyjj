@@ -725,6 +725,13 @@ impl PyWorkspace {
         })
     }
 
+    /// Every configured Git remote as `(name, fetch_url, push_url)`,
+    /// read from the store without loading a repo, so concurrent
+    /// operation heads stay unmerged.
+    fn git_remote_urls(&self, py: Python<'_>) -> PyResult<Vec<(String, String, String)>> {
+        self.with_ws(py, |inner| crate::git::remote_urls(inner.repo_loader().store()))
+    }
+
     /// `jj --at-op OP`: load the repo at the operation `op` names
     /// (`resolve_op_for_load`). Unlike `load_at_head()` it never merges
     /// concurrent heads, so it writes nothing; `@` with several heads

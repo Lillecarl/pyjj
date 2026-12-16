@@ -73,6 +73,23 @@ def test_identity_hook_picks_the_author_by_remote(repo):
     assert repo.author() == "Worker <me@work.example>"
 
 
+def test_a_hook_reading_remotes_leaves_concurrent_operations_unmerged(repo):
+    """`ctx.remotes` reads the store, not a repo loaded at head: that load
+    merged concurrent operations before the command could, so neither
+    `--at-op` nor jj's merge notice saw two heads."""
+    repo.extension(WORK_IDENTITY)
+    assert repo.run("describe", "-m", "renamed").returncode == 0
+    result = repo.run("new", "-m", "child", "--at-op", "@-")
+    assert result.returncode == 0, result.stderr
+    heads = repo.path / ".jj" / "repo" / "op_heads" / "heads"
+    assert len(list(heads.iterdir())) == 2
+    result = repo.run("log", "--at-op", "@")
+    assert "resolved to more than one operation" in result.stderr, result.stderr
+    assert len(list(heads.iterdir())) == 2
+    result = repo.run("status")
+    assert "Concurrent modification detected" in result.stderr, result.stderr
+
+
 def test_identity_hook_returning_none_keeps_the_config(repo):
     repo.extension("import pyjj\npyjj.identity(lambda ctx: None)\n")
     result = repo.run("commit", "-m", "one")

@@ -110,7 +110,7 @@ class _RepoContext:
     def remotes(self) -> dict[str, str]:
         """Git remote name to fetch URL. Empty for a non-git backend."""
         try:
-            urls = self.workspace.load_at_head().git_remote_urls()
+            urls = self.workspace.git_remote_urls()
         except Exception:  # noqa: BLE001 -- no git backend
             return {}
         return {name: fetch for name, fetch, _push in urls}
