@@ -177,7 +177,7 @@ def _rekey(
             for hex_id, parents in items]
 
 
-def _dot_attributes(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, args: argparse.Namespace, ws: pyjj.raw.Workspace, commit: pyjj.raw.Commit, context: Mapping[str, object], fields: Iterable[str], paths: Sequence[str] | None,
+def _dot_attributes(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, args: argparse.Namespace, ws: pyjj.raw.Workspace, commit: pyjj.raw.Commit, context: Mapping[str, object], fields: Iterable[str], paths: pyjj.raw.Fileset | Sequence[str] | None,
                     names: Sequence[str], remotes: RemoteState):
     """One row's selected fields, as DOT node attributes.
 

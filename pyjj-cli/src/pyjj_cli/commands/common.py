@@ -16,6 +16,7 @@ from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any, Final, Literal, Protocol, cast, overload
 
 import pyjj
+from typing_extensions import override
 
 from ..formatter import Formatter, Line, _labels, render_block, separate
 
@@ -38,6 +39,8 @@ SpanLine = list[Span]
 LooseSpans = list[tuple[str, str | Iterable[str]]]
 #: A row of a diff body: plain spans, or spans with a base label of their own.
 Row = SpanLine | Line
+#: One side of a diff: a commit's tree, or several commits' trees merged.
+DiffSide = pyjj.raw.Commit | pyjj.raw.MergedTree
 #: How a repo-relative path reads to the user.
 UiPath = Callable[[str], str]
 #: A path's content before and after, `None` where the path is absent.
@@ -2164,6 +2167,7 @@ def _row_template_class() -> type[Template]:
     from jinja2 import Template as JinjaTemplate
 
     class RowTemplate(JinjaTemplate):
+        @override
         def render(self, *args: Any, **kwargs: Any) -> str:
             try:
                 return super().render(*args, **kwargs)
@@ -2419,7 +2423,7 @@ def _cli_fileset(settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace,
 
 
 def _warn_unmatched_paths(ws: pyjj.raw.Workspace, fileset: pyjj.raw.Fileset | None,
-                          commits: Iterable[pyjj.raw.Commit]) -> None:
+                          commits: Iterable[DiffSide]) -> None:
     """jj's `print_unmatched_explicit_paths`: name each explicit path of
     `fileset` absent from every one of `commits`' trees. A directory
     counts as present; a pattern such as a glob is never named.
@@ -3807,8 +3811,8 @@ def _print_diff_files(args: argparse.Namespace, ws: pyjj.raw.Workspace, files: S
     sys.stdout.buffer.flush()
 
 
-def _diff_bytes(args: argparse.Namespace, ws: pyjj.raw.Workspace, settings: pyjj.raw.UserSettings, base: pyjj.raw.Commit, target: pyjj.raw.Commit,
-                paths: Sequence[str] | None, formats: tuple[str | None, str | None] | None = None) -> bytes:
+def _diff_bytes(args: argparse.Namespace, ws: pyjj.raw.Workspace, settings: pyjj.raw.UserSettings, base: DiffSide, target: DiffSide,
+                paths: pyjj.raw.Fileset | Sequence[str] | None, formats: tuple[str | None, str | None] | None = None) -> bytes:
     """One place that decides which format a diff prints.
 
     jj's default is the color-words diff, not a file listing. Every
@@ -3864,7 +3868,7 @@ def _diff_bytes(args: argparse.Namespace, ws: pyjj.raw.Workspace, settings: pyjj
                                     compare)
 
 
-def _print_diff(args: argparse.Namespace, ws: pyjj.raw.Workspace, settings: pyjj.raw.UserSettings, base: pyjj.raw.Commit, target: pyjj.raw.Commit, paths: Sequence[str] | None) -> None:
+def _print_diff(args: argparse.Namespace, ws: pyjj.raw.Workspace, settings: pyjj.raw.UserSettings, base: DiffSide, target: DiffSide, paths: pyjj.raw.Fileset | Sequence[str] | None) -> None:
     """`_diff_bytes`, written to stdout."""
     sys.stdout.flush()
     sys.stdout.buffer.write(_diff_bytes(args, ws, settings, base, target,
