@@ -71,7 +71,17 @@ def test_a_root_relative_path_is_not_read_from_the_root(repo):
 def test_a_path_outside_the_workspace_is_an_error(repo):
     result = repo("diff", "--stat", "../../outside.txt")
     assert result.returncode == 1
-    assert "is not in the repo" in result.stderr
+    assert result.stderr == (
+        "Error: Failed to parse fileset: Invalid file pattern\n"
+        "Caused by:\n"
+        "1:  --> 1:1\n"
+        "  |\n"
+        "1 | ../../outside.txt\n"
+        "  | ^---------------^\n"
+        "  |\n"
+        "  = Invalid file pattern\n"
+        '2: Path "../../outside.txt" is not in the repo ".."\n'
+        '3: Invalid component ".." in repo-relative path "../outside.txt"\n')
 
 
 def test_status_names_an_unmatched_path(repo):
