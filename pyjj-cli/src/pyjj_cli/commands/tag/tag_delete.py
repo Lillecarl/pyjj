@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 from ..common import (
     _finish,
+    _match_names,
     command,
     write_tx,
 )
@@ -16,11 +17,18 @@ if TYPE_CHECKING:
 
 @command
 def tag_delete(args: argparse.Namespace) -> int:
+    """`jj tag delete NAMES...`: names are string patterns, glob by default."""
     with write_tx(args) as (settings, ws, repo, tx):
-        for name in getattr(args, "names", []):
-            if repo.get_tag(name) is None:
-                print(f"Warning: No such tag: {name}", file=sys.stderr)
-                continue
+        matched, unmatched = _match_names(
+            getattr(args, "names", []), (t.name for t in repo.tags()))
+        if unmatched:
+            print("Warning: No matching tags for names: " + ", ".join(unmatched),
+                  file=sys.stderr)
+        if not matched:
+            print("No tags to delete.", file=sys.stderr)
+            return 0
+        for name in matched:
             tx.delete_tag(name)
-        _finish(tx, f"delete tag {','.join(getattr(args, 'names', []))}", settings, ws, repo)
+        print(f"Deleted {len(matched)} tags.", file=sys.stderr)
+        _finish(tx, f"delete tag {', '.join(matched)}", settings, ws, repo)
         return 0

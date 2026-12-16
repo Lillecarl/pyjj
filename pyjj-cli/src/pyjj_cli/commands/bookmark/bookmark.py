@@ -11,6 +11,7 @@ from ..common import (
     CommandError,
     _finish,
     _formatter,
+    _match_names,
     _name_matches,
     _print_ref,
     _ref_list_items,
@@ -94,14 +95,17 @@ def bookmark(args: argparse.Namespace) -> int:
                             remote_bm.remote)
                     forgotten_local = 0
                     forgotten_remote = 0
-                    matched = []
-                    for name in args.names:
-                        if repo.get_bookmark(name) is None:
-                            print(f"Warning: No such bookmark: {name}", file=sys.stderr)
-                            continue
-                        tx.delete_bookmark(name)
-                        matched.append(name)
-                        forgotten_local += 1
+                    # jj forgets a name with only remote refs too.
+                    local = {b.name for b in repo.bookmarks()}
+                    matched, unmatched = _match_names(
+                        args.names, local | set(remotes_by_name))
+                    if unmatched:
+                        print("Warning: No matching bookmarks for names: "
+                              + ", ".join(unmatched), file=sys.stderr)
+                    for name in matched:
+                        if name in local:
+                            tx.delete_bookmark(name)
+                            forgotten_local += 1
                         for remote in remotes_by_name.get(name, []):
                             if include_remotes:
                                 tx.remove_remote_bookmark(remote, name)
@@ -111,22 +115,28 @@ def bookmark(args: argparse.Namespace) -> int:
                                 # the git-tracking remote cannot be untracked.
                                 tx.git_untrack_remote_bookmark(remote, name)
                     if not matched:
-                        print("No bookmarks to forget.")
+                        print("No bookmarks to forget.", file=sys.stderr)
                         return 0
                     _finish(tx, f"forget bookmark {', '.join(matched)}",
                             settings, ws, repo)
                     if forgotten_local:
-                        print(f"Forgot {forgotten_local} local bookmarks.")
+                        print(f"Forgot {forgotten_local} local bookmarks.",
+                              file=sys.stderr)
                     if forgotten_remote:
-                        print(f"Forgot {forgotten_remote} remote bookmarks.")
+                        print(f"Forgot {forgotten_remote} remote bookmarks.",
+                              file=sys.stderr)
                     return 0
-                matched = []
-                for name in args.names:
-                    if repo.get_bookmark(name) is None:
-                        print(f"Warning: No such bookmark: {name}", file=sys.stderr)
-                        continue
+                matched, unmatched = _match_names(
+                    args.names, (b.name for b in repo.bookmarks()))
+                if unmatched:
+                    print("Warning: No matching bookmarks for names: "
+                          + ", ".join(unmatched), file=sys.stderr)
+                if not matched:
+                    print("No bookmarks to delete.", file=sys.stderr)
+                    return 0
+                for name in matched:
                     tx.delete_bookmark(name)
-                    matched.append(name)
+                print(f"Deleted {len(matched)} bookmarks.", file=sys.stderr)
                 # jj names every bookmark it matched, and says which of the
                 # two commands ran -- `delete` and `forget` differ.
                 _finish(tx, f"{cmd} bookmark {', '.join(matched)}",

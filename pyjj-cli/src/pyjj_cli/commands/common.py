@@ -1049,6 +1049,43 @@ def _name_matches(name: str, pattern: str) -> bool:
     return fnmatch.fnmatchcase(name, pattern)
 
 
+_GLOB_CHARS = frozenset("?*[]{}\\")
+
+
+def _exact_literal(pattern: str) -> str | None:
+    """The literal a pattern names exactly, or None for a real pattern.
+
+    jj reads a bare or `glob:` pattern with no glob character as an
+    exact name (`StringPattern::glob`), and only exact names earn the
+    "No matching ... for names" warning.
+    """
+    if pattern.startswith("exact:"):
+        return pattern.removeprefix("exact:").strip("\"'")
+    if pattern.startswith("substring:"):
+        return None
+    body = pattern.removeprefix("glob:").strip("\"'")
+    return None if _GLOB_CHARS.intersection(body) else body
+
+
+def _match_names(
+        patterns: Sequence[str], names: Iterable[str],
+) -> tuple[list[str], list[str]]:
+    """`(matched, unmatched)` for jj's union of name patterns.
+
+    `matched` is every name any pattern matches, sorted as jj's view
+    iterates them. `unmatched` holds the exact names that match
+    nothing, in argument order, for the caller's warning.
+    """
+    pool = set(names)
+    matched = sorted(n for n in pool if any(_name_matches(n, p) for p in patterns))
+    unmatched = []
+    for pattern in patterns:
+        literal = _exact_literal(pattern)
+        if literal is not None and literal not in pool and literal not in unmatched:
+            unmatched.append(literal)
+    return matched, unmatched
+
+
 def _resolve_remote_refs(
         names: Iterable[str], default_remote: str | None, *, kind: str,
         fan_out: Callable[[], Sequence[RemoteRef]] | None = None,

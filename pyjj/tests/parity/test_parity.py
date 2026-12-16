@@ -1786,6 +1786,35 @@ def test_bookmark_forget_include_remotes(pair: RepoPair) -> None:
         shutil.rmtree(str(base), ignore_errors=True)
 
 
+def test_bookmark_forget_include_remotes_takes_a_glob_and_remote_only_names(
+        pair: RepoPair) -> None:
+    """A name whose only refs are remote is still forgettable, and the
+    names are glob patterns, as in jj."""
+    base = Path(tempfile.mkdtemp())
+    try:
+        remote = _make_bare_remote(base)
+        pair.init()
+        pair.op(files={"a.txt": b"a\n"}, jj=["describe", "-m", "base"])
+        pair.op(jj=["bookmark", "create", "ci/a", "ci/b", "keep"])
+        pair.op(jj=["git", "remote", "add", "origin", str(remote)])
+        pair.op(jj=["git", "push", "--remote", "origin", "--all"])
+        pair.op(jj=["bookmark", "forget", "ci/a", "ci/b"])
+        pair.op(jj=["bookmark", "forget", "--include-remotes", "glob:ci/*"])
+        pair.assert_parity()
+        _, py = pair.outputs(["bookmark", "list", "--all-remotes"])
+        assert "ci/" not in py
+    finally:
+        import shutil
+        shutil.rmtree(str(base), ignore_errors=True)
+
+
+def test_bookmark_delete_takes_a_glob(pair: RepoPair) -> None:
+    chain(pair)
+    pair.op(jj=["bookmark", "create", "feat/a", "feat/b", "-r", rev("one")])
+    pair.op(jj=["bookmark", "delete", "glob:feat/*", "nosuch"])
+    pair.assert_parity()
+
+
 @pytest.mark.covers("bookmark forget")
 def test_bookmark_forget_untracks_remotes_by_default(pair: RepoPair) -> None:
     """Without the flag the remote bookmarks stay but stop being
@@ -3034,6 +3063,15 @@ def test_tag_delete(pair: RepoPair) -> None:
     chain(pair)
     pair.op(jj=["tag", "set", "v1", "-r", rev("one")])
     pair.op(jj=["tag", "delete", "v1"])
+    pair.assert_parity()
+
+
+def test_tag_delete_takes_a_glob(pair: RepoPair) -> None:
+    chain(pair)
+    pair.op(jj=["tag", "set", "v1", "-r", rev("one")])
+    pair.op(jj=["tag", "set", "v2", "-r", rev("two")])
+    pair.op(jj=["tag", "set", "keep", "-r", rev("two")])
+    pair.op(jj=["tag", "delete", "glob:v*"])
     pair.assert_parity()
 
 
