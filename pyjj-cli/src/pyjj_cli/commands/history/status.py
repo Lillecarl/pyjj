@@ -19,6 +19,7 @@ from ..common import (
     _wc_commit,
     _write_lines,
     command,
+    last_snapshot,
     read_repo,
 )
 
@@ -55,12 +56,22 @@ def status(args: argparse.Namespace) -> int:
                     in _commit_summary_spans(repo, settings, commit,
                                              bookmarks.get(commit.id.hex(), []))]
 
+        snapshot = last_snapshot()
+        untracked = [path for path in (snapshot.untracked if snapshot else [])
+                     if not paths or paths.matches(path)]
+
         with _formatter(settings) as fmt:
             changes = _summary_spans(entries, to_ui_path)
             if changes:
                 fmt.write("Working copy changes:\n")
                 _write_lines(fmt, changes, "diff summary")
-            else:
+            if untracked:
+                fmt.write("Untracked paths:\n")
+                for shown in _collapsed_untracked(wc, untracked):
+                    fmt.write(f"? {to_ui_path(shown.rstrip('/'))}"
+                              f"{'/' if shown.endswith('/') else ''}", "diff", "untracked")
+                    fmt.write("\n")
+            if not changes and not untracked:
                 fmt.write("The working copy has no changes.\n")
 
             fmt.write("Working copy  (@) : ")
@@ -82,6 +93,20 @@ def status(args: argparse.Namespace) -> int:
                 _write_lines(fmt, conflicts)
             _write_conflicted_bookmarks(fmt, repo)
         return 0
+
+
+def _collapsed_untracked(wc: pyjj.raw.Commit, untracked: list[str]) -> list[str]:
+    """jj's `visit_collapsed_untracked_files`: a path, or its highest
+    directory that `@` does not have, ending in `/`, once."""
+    shown: list[str] = []
+    for path in untracked:
+        if shown and shown[-1].endswith("/") and path.startswith(shown[-1]):
+            continue
+        parts = path.split("/")[:-1]
+        missing = next((prefix for prefix in ("/".join(parts[:n]) for n in range(1, len(parts) + 1))
+                        if wc.file_kind(prefix) != "dir"), None)
+        shown.append(f"{missing}/" if missing is not None else path)
+    return shown
 
 
 def _write_conflicted_bookmarks(fmt: Formatter, repo: pyjj.raw.ReadonlyRepo) -> None:

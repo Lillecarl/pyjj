@@ -594,7 +594,10 @@ def _open(settings: pyjj.raw.UserSettings, args: argparse.Namespace):
     if _IGNORE_WORKING_COPY:
         return ws, ws.load_at_head()
     repo, stats = ws.snapshot(settings, _operation_args())
+    global _SNAPSHOT
+    _SNAPSHOT = stats
     report_git_head(stats)
+    report_refused(stats, ws)
     if (Path(ws.workspace_root) / ".git").exists():
         repo = _import_export_git_refs(settings, ws, repo)
     return ws, repo
@@ -781,19 +784,40 @@ def read_repo(args: argparse.Namespace):
     yield settings, ws, repo
 
 
-def report_refused(stats: pyjj.raw.SnapshotStats | None) -> None:
-    """jj's warning for the files a snapshot would not take.
+#: This run's snapshot, for `status` to list what it left untracked.
+#: `None` when the command took none (`--ignore-working-copy`,
+#: `--at-operation`). One command per process, so one snapshot.
+_SNAPSHOT: pyjj.raw.SnapshotStats | None = None
 
-    A refusal is silent otherwise: the file simply does not appear, and
-    `snapshot.max-new-file-size` is exactly the setting whose effect a
-    user needs told. jj words it per path; so does the binding.
+
+def last_snapshot() -> pyjj.raw.SnapshotStats | None:
+    return _SNAPSHOT
+
+
+def report_refused(stats: pyjj.raw.SnapshotStats, ws: pyjj.raw.Workspace) -> None:
+    """jj's `print_snapshot_stats`: the files a snapshot would not take,
+    and how to make it take them.
+
+    jj prints this for every command that snapshots, since the refused
+    file simply does not appear otherwise. jj words each reason; so
+    does the binding.
     """
-    refused: dict[str, str] = stats.refused if stats is not None else {}
-    if not refused:
+    if not stats.refused:
         return
+    to_ui_path = _ui_path_formatter(ws)
     print("Warning: Refused to snapshot some files:", file=sys.stderr)
-    for path, reason in sorted(refused.items()):
-        print(f"  {path}: {reason}", file=sys.stderr)
+    for path, reason in sorted(stats.refused.items()):
+        print(f"  {to_ui_path(path)}: {reason}", file=sys.stderr)
+    size = stats.largest_refused
+    if size is None:
+        return
+    print(f"""Hint: This is to prevent large files from being added by accident. To fix this:
+  * Add the file(s) to `.gitignore`
+  * Run `{PROG} config set --repo snapshot.max-new-file-size {size}`
+    This will increase the maximum file size allowed for new files, in this repository only.
+  * Run `{PROG} --config snapshot.max-new-file-size={size} status`
+    This will increase the maximum file size allowed for new files, for this command only.""",
+          file=sys.stderr)
 
 
 def settings_for(args: argparse.Namespace):

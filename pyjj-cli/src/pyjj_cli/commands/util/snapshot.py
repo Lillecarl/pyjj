@@ -39,6 +39,6 @@ def util_snapshot(args: argparse.Namespace) -> int:
         print_error(e)
         return 1
     report_git_head(stats)
-    report_refused(stats)
+    report_refused(stats, ws)
     print("Snapshot complete." if stats.changed else "No snapshot needed.")
     return 0

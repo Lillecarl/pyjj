@@ -223,6 +223,12 @@ fn untracked_reason(reason: &UntrackedReason) -> Option<String> {
 pub struct SnapshotOutcome {
     /// Paths the snapshot left untracked, for any reason.
     untracked_paths: usize,
+    /// Those paths, sorted, as repo paths: what `jj status` lists under
+    /// `Untracked paths:`.
+    untracked: Vec<String>,
+    /// The size of the largest file refused for its size, which jj's
+    /// hint offers as the new `snapshot.max-new-file-size`.
+    largest_refused: Option<u64>,
     /// `{path: reason}` for files jj refused to track, such as one over
     /// `snapshot.max-new-file-size`.
     refused: std::collections::BTreeMap<String, String>,
@@ -242,6 +248,19 @@ impl SnapshotOutcome {
     fn new(stats: &jj_lib::working_copy::SnapshotStats) -> Self {
         Self {
             untracked_paths: stats.untracked_paths.len(),
+            untracked: stats
+                .untracked_paths
+                .keys()
+                .map(|path| path.as_internal_file_string().to_owned())
+                .collect(),
+            largest_refused: stats
+                .untracked_paths
+                .values()
+                .filter_map(|reason| match reason {
+                    UntrackedReason::FileTooLarge { size, .. } => Some(*size),
+                    UntrackedReason::FileNotAutoTracked => None,
+                })
+                .max(),
             refused: stats
                 .untracked_paths
                 .iter()

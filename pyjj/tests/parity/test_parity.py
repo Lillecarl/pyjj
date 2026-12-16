@@ -6802,6 +6802,27 @@ def test_log_marks_a_divergent_change(pair: RepoPair) -> None:
     assert default.count("(divergent)") == 2 and "/0" in default and "/1" in default, default
 
 
+def test_a_refused_file_is_warned_about_and_listed(pair: RepoPair) -> None:
+    """A new file over `snapshot.max-new-file-size` stays untracked, as
+    in jj, and pyjj says so: the warning and hint on every command, and
+    `status` lists it, a new directory collapsed to its name (#76)."""
+    chain(pair)
+    big = b"x" * 2_000_000
+    pair.op(files={"big.bin": big, "assets/a.bin": big, "assets/b.bin": big},
+            jj=["status"])
+    jj_err, py_err = pair.stderr
+    assert "Refused to snapshot some files:" in jj_err
+    assert jj_err.replace("`jj ", "`pyjj ") == py_err
+    jj_out, py_out = pair.stdout
+    assert "Untracked paths:\n? assets/\n? big.bin\n" in jj_out, jj_out
+    assert jj_out == py_out
+    pair.op(jj=["log", "-r", "@"])
+    jj_err, py_err = pair.stderr
+    assert "Refused to snapshot some files:" in jj_err
+    assert jj_err.replace("`jj ", "`pyjj ") == py_err
+    pair.assert_parity()
+
+
 _IMMUTABLE_MAIN = ["--config", 'revset-aliases."immutable_heads()"="main"']
 
 
