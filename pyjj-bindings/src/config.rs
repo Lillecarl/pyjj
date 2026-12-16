@@ -49,12 +49,26 @@ const OP_USERNAME: &str = "operation.username";
 /// reached via a path into a jj monorepo checkout, since this crate has no
 /// such checkout as a sibling. Re-sync it whenever the `jj-lib` version
 /// pin in `Cargo.toml` is bumped to a release with revset-alias changes.
-fn revsets_default_layer() -> ConfigLayer {
-    ConfigLayer::parse(
-        ConfigSource::Default,
-        include_str!("../vendor/revsets.toml"),
-    )
-    .expect("bundled vendor/revsets.toml should parse")
+///
+/// The other files are the rest of jj's `default_config_layers`, in its
+/// order, so `config get` reports jj's built-in values and the CLI reads
+/// the same defaults jj does (`ui.editor`, `merge-tools.*`, ...).
+fn default_config_layers() -> Vec<ConfigLayer> {
+    let parse = |text: &'static str| {
+        ConfigLayer::parse(ConfigSource::Default, text).expect("bundled vendor config should parse")
+    };
+    let mut layers = vec![
+        parse(include_str!("../vendor/colors.toml")),
+        parse(include_str!("../vendor/hints.toml")),
+        parse(include_str!("../vendor/merge_tools.toml")),
+        parse(include_str!("../vendor/misc.toml")),
+        parse(include_str!("../vendor/revsets.toml")),
+        parse(include_str!("../vendor/templates.toml")),
+    ];
+    if cfg!(unix) {
+        layers.push(parse(include_str!("../vendor/unix.toml")));
+    }
+    layers
 }
 
 /// Values jj derives from the environment that config files should be free
@@ -71,13 +85,22 @@ fn env_base_layer() -> ConfigLayer {
     } else if let Ok(value) = env::var("USER") {
         let _ = layer.set_value(OP_USERNAME, value);
     }
+    // Above the defaults, so `$EDITOR` beats the default `nano` and user
+    // config beats `$EDITOR`, as in jj. jj ignores `$PAGER` on purpose.
+    if !env::var("NO_COLOR").unwrap_or_default().is_empty() {
+        let _ = layer.set_value("ui.color", "never");
+    }
+    if let Ok(value) = env::var("VISUAL") {
+        let _ = layer.set_value("ui.editor", value);
+    } else if let Ok(value) = env::var("EDITOR") {
+        let _ = layer.set_value("ui.editor", value);
+    }
     layer
 }
 
 /// Environment variables that override config values (highest-precedence
 /// layer short of actual command-line arguments, which don't apply to a
-/// library). Mirrors `cli`'s `env_overrides_layer`, minus `JJ_EDITOR`/
-/// `JJ_PAGER` (no interactive UI here to configure).
+/// library). Mirrors `cli`'s `env_overrides_layer`.
 fn env_overrides_layer() -> ConfigLayer {
     let mut layer = ConfigLayer::empty(ConfigSource::EnvOverrides);
     if let Ok(value) = env::var("JJ_USER") {
@@ -100,6 +123,12 @@ fn env_overrides_layer() -> ConfigLayer {
     }
     if let Ok(value) = env::var("JJ_OP_USERNAME") {
         let _ = layer.set_value(OP_USERNAME, value);
+    }
+    if let Ok(value) = env::var("JJ_EDITOR") {
+        let _ = layer.set_value("ui.editor", value);
+    }
+    if let Ok(value) = env::var("JJ_PAGER") {
+        let _ = layer.set_value("ui.pager", value);
     }
     layer
 }
@@ -214,7 +243,9 @@ pub fn load_default_config() -> Result<StackedConfig, ConfigLoadError> {
 /// system and user config.
 fn load_user_layers() -> Result<StackedConfig, ConfigLoadError> {
     let mut config = StackedConfig::with_defaults();
-    config.add_layer(revsets_default_layer());
+    for layer in default_config_layers() {
+        config.add_layer(layer);
+    }
     config.add_layer(env_base_layer());
     load_layers_at(&mut config, ConfigSource::System, &system_config_paths())?;
     load_layers_at(&mut config, ConfigSource::User, &user_config_paths())?;

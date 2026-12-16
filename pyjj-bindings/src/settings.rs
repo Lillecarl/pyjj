@@ -307,6 +307,21 @@ impl PyUserSettings {
         self.get_opt(key)
     }
 
+    /// The value at dotted `key` as `jj config get` prints it: a string
+    /// as itself, anything else (a table, an array, a number) in TOML
+    /// syntax with its decoration trimmed. `None` where no layer sets it.
+    fn get_value_text(&self, key: &str) -> PyResult<Option<String>> {
+        let path: jj_lib::config::ConfigNamePathBuf = key.parse().map_err(|err| {
+            crate::errors::ConfigError::new_err(format!("invalid config key `{key}`: {err}"))
+        })?;
+        match self.0.get_value(path) {
+            Ok(jj_lib::config::ConfigValue::String(v)) => Ok(Some(v.into_value())),
+            Ok(value) => Ok(Some(value.decorated("", "").to_string())),
+            Err(jj_lib::config::ConfigGetError::NotFound { .. }) => Ok(None),
+            Err(err) => Err(crate::errors::map_config_err(err)),
+        }
+    }
+
     /// Reads an arbitrary dotted config key as a list of strings (e.g.
     /// `merge-tools.<name>.edit-args`). Returns `None` if unset anywhere;
     /// raises `JjError` if present but not a string list.

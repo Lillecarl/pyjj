@@ -1973,9 +1973,11 @@ trio alike. The lists there name which methods get one.
   backend `gc` is a `Backend` trait method; `RevsetParseContext` takes
   `current_time: jiff::Zoned`; `remove_repo_config_dir` is
   `remove_config_dir`; and `revsets.git-sign-on-push` joined the defaults.
-  Four files are copies of jj's CLI and need re-copying on every bump,
-  diffed first: `pyjj-bindings/vendor/revsets.toml`
-  (`cli/src/config/revsets.toml`), `pyjj-bindings/src/source_symbol.rs`
+  These files are copies of jj's CLI and need re-copying on every bump,
+  diffed first: `pyjj-bindings/vendor/*.toml` (`cli/src/config/*.toml`:
+  every layer of jj's `default_config_layers`, loaded in its order, so
+  `config get` and the CLI see jj's built-in values),
+  `pyjj-bindings/src/source_symbol.rs`
   (`cli/src/source_symbol.rs`, the `@@ ... @@ fn name` hunk-header
   context and color-words `    ...    symbol` rows),
   `pyjj-cli/src/pyjj_cli/data/config-schema.json`, and the palette in

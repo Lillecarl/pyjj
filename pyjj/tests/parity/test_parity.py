@@ -4618,6 +4618,17 @@ def test_config_set_parses_a_toml_value(pair: RepoPair, value: str) -> None:
     pair.assert_output(["config", "list", "--repo", "test"])
 
 
+@pytest.mark.parametrize("key", [
+    "split.legacy-bookmark-behavior", "ui.diff-formatter", "git.private-commits",
+    "merge-tools.meld.merge-args", "templates.log", "colors.error", "aliases",
+])
+def test_config_get_reports_jjs_built_in_defaults(pair: RepoPair, key: str) -> None:
+    """A key no file sets prints jj's built-in value, as `jj config get`
+    does, from each of jj's default layers (#52)."""
+    pair.init()
+    assert pair.assert_output(["config", "get", key]).strip()
+
+
 @pytest.mark.covers("config set", "--repo")
 @pytest.mark.covers("config unset", "--repo")
 def test_config_quoted_key_parts(pair: RepoPair) -> None:
