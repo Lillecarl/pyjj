@@ -12,6 +12,7 @@ from ..common import (
     _finish,
     _ignore_immutable,
     command,
+    immutable_summary,
     write_tx,
 )
 
@@ -50,9 +51,10 @@ def fix(args: argparse.Namespace) -> int:
         # jj also warns about unmatched paths here, against the trees of
         # the commits it fixes; those are chosen inside the binding.
         paths = _cli_fileset(settings, ws, getattr(args, "filesets", None)) or None
-        files = tx.fix_enumerate(settings, revset=revset, paths=paths,
-                                 include_unchanged_files=include_unchanged,
-                                 check_immutable=not _ignore_immutable())
+        with immutable_summary(repo, settings):
+            files = tx.fix_enumerate(settings, revset=revset, paths=paths,
+                                     include_unchanged_files=include_unchanged,
+                                     check_immutable=not _ignore_immutable())
 
         root = ws.workspace_root
         commits = repo.revset(settings, f"({revset})::")

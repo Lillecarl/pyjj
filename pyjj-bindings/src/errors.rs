@@ -65,6 +65,33 @@ impl JjError {
     }
 }
 
+/// A rewrite refused because `immutable()` holds one of its commits.
+/// `commit_id` is the first such commit, as full hex.
+#[pyclass(extends = JjError, module = "pyjj_bindings")]
+pub struct ImmutableCommitError {
+    #[pyo3(get)]
+    pub commit_id: String,
+}
+
+#[pymethods]
+impl ImmutableCommitError {
+    #[new]
+    #[pyo3(signature = (message, commit_id, hints=None))]
+    fn new(
+        message: String,
+        commit_id: String,
+        hints: Option<Vec<String>>,
+    ) -> PyClassInitializer<Self> {
+        PyClassInitializer::from(JjError::new(message, hints)).add_subclass(Self { commit_id })
+    }
+}
+
+impl ImmutableCommitError {
+    pub fn new_err(message: String, commit_id: String, hints: Vec<String>) -> PyErr {
+        PyErr::new::<ImmutableCommitError, _>((message, commit_id, Some(hints)))
+    }
+}
+
 impl JjError {
     pub fn new_err(msg: impl Into<String>) -> PyErr {
         PyErr::new::<JjError, _>((msg.into(),))

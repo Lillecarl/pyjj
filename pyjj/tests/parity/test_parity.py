@@ -6728,6 +6728,23 @@ def _sorted_targets(stderr: str) -> str:
                   lambda m: m.group(1) + ", ".join(sorted(m.group(2).split(", "))), stderr)
 
 
+_IMMUTABLE_MAIN = ["--config", 'revset-aliases."immutable_heads()"="main"']
+
+
+@pytest.mark.parametrize("argv", [
+    [*_IMMUTABLE_MAIN, "describe", "-r", "main", "-m", "x"],
+    [*_IMMUTABLE_MAIN, "abandon", rev("base")],
+    [*_IMMUTABLE_MAIN, "absorb", "--into", "main"],
+    ["describe", "-r", "root()", "-m", "x"],
+])
+def test_an_immutable_refusal_hints_as_jj_does(pair: RepoPair, argv: list[str]) -> None:
+    """The commit's summary, why immutability exists, where to read
+    more and how many immutable commits the rewrite reaches (#57)."""
+    chain(pair)
+    pair.op(files={"one.txt": b"one\nmore\n"}, jj=["status"])
+    _assert_same_refusal(pair, argv)
+
+
 def test_an_unresolved_revision_hints_as_jj_does(pair: RepoPair) -> None:
     """A misspelt name, a remote-only bookmark, a divergent change and
     a conflicted bookmark each get jj's hints, wherever the revset is

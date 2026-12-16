@@ -1487,7 +1487,24 @@ def _check_rewritable(tx: pyjj.raw.Transaction, settings: pyjj.raw.UserSettings,
         return
     ids = [cast("pyjj.raw.CommitId", getattr(commit, "id", commit))
            for commit in commits]
-    tx.check_rewritable(settings, ids)
+    with immutable_summary(tx.base_repo(), settings):
+        tx.check_rewritable(settings, ids)
+
+
+@contextlib.contextmanager
+def immutable_summary(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings) -> Iterator[None]:
+    """Put jj's `Could not modify commit: <summary>` hint first on an
+    immutability refusal raised inside. The binding cannot render a
+    template, so it leaves that hint to the CLI. The root commit has no
+    hints in jj, and gets none here."""
+    try:
+        yield
+    except pyjj.ImmutableCommitError as e:
+        if e.hints:
+            commit = repo.get_commit(pyjj.raw.CommitId(e.commit_id))
+            e.hints = [f"Could not modify commit: {_commit_summary(repo, settings, commit)}",
+                       *e.hints]
+        raise
 
 
 def maybe_add_gitignore(ws: pyjj.raw.Workspace) -> int:

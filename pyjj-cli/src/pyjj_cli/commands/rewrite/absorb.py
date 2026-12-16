@@ -15,6 +15,7 @@ from ..common import (
     _split_changed,
     _warn_unmatched_paths,
     command,
+    immutable_summary,
     write_tx,
 )
 
@@ -43,9 +44,10 @@ def absorb(args: argparse.Namespace) -> int:
             return 2
         # The destinations are computed inside the binding, so the
         # immutability check has to happen there too.
-        stats = tx.absorb(settings, source, destinations=dest_expr, paths=paths,
-                          check_immutable=not _ignore_immutable(),
-                          selections=selections)
+        with immutable_summary(repo, settings):
+            stats = tx.absorb(settings, source, destinations=dest_expr, paths=paths,
+                              check_immutable=not _ignore_immutable(),
+                              selections=selections)
         _finish(tx, f"absorb changes into {len(stats.destinations)} commits",
                 settings, ws, repo, trial=args)
         return 0

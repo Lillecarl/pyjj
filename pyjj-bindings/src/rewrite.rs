@@ -18,7 +18,7 @@ use jj_lib::rewrite::{
 };
 
 use crate::commit::PyCommit;
-use crate::errors::{JjError, map_backend_err};
+use crate::errors::{ImmutableCommitError, JjError, map_backend_err};
 use crate::hunks::apply_hunk_selection;
 use crate::ids::PyCommitId;
 use jj_lib::commit_builder::DetachedCommitBuilder;
@@ -674,16 +674,39 @@ pub fn check_rewritable(
                  load_config=False ({err})"
             ))
         })?;
-    let Some(id) = first_in(mut_repo, &immutable, ids)? else {
+    let Some(id) = first_in(mut_repo, &immutable, ids.clone())? else {
         return Ok(());
     };
     let short = &id.hex()[..12];
-    Err(JjError::new_err(
-        if &id == mut_repo.store().root_commit_id() {
-            format!("The root commit {short} is immutable")
-        } else {
-            format!("Commit {short} is immutable")
-        },
+    if &id == mut_repo.store().root_commit_id() {
+        return Err(ImmutableCommitError::new_err(
+            format!("The root commit {short} is immutable"),
+            id.hex(),
+            Vec::new(),
+        ));
+    }
+    // jj's `check_rewritable_expr`; its first hint is the commit's
+    // summary, which needs a template, so a CLI prepends it.
+    let (lower, upper) = pollster::block_on(
+        immutable
+            .intersection(&jj_lib::revset::RevsetExpression::commits(ids).descendants())
+            .evaluate(mut_repo)
+            .map_err(crate::errors::map_py_err)?
+            .count_estimate(),
+    )
+    .map_err(crate::errors::map_py_err)?;
+    let or_more = if upper == Some(lower) { "" } else { " or more" };
+    Err(ImmutableCommitError::new_err(
+        format!("Commit {short} is immutable"),
+        id.hex(),
+        vec![
+            "Immutable commits are used to protect shared history.".to_owned(),
+            "For more information, see:\n      \
+             - https://docs.jj-vcs.dev/latest/config/#set-of-immutable-commits\n      \
+             - `jj help -k config`, \"Set of immutable commits\""
+                .to_owned(),
+            format!("This operation would rewrite {lower}{or_more} immutable commits."),
+        ],
     ))
 }
 

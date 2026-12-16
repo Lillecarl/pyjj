@@ -17,6 +17,7 @@ from pyjj_bindings import GitFetchError as GitFetchError
 from pyjj_bindings import GitImportError as GitImportError
 from pyjj_bindings import GitObjectFormatMismatchError as GitObjectFormatMismatchError
 from pyjj_bindings import GitPushError as GitPushError
+from pyjj_bindings import ImmutableCommitError as ImmutableCommitError
 from pyjj_bindings import JjError as JjError
 from pyjj_bindings import RepoIndexError as RepoIndexError
 from pyjj_bindings import RepoInitError as RepoInitError
@@ -155,7 +156,8 @@ __all__ = [
     "ConvergeRefused", "CreateRefused", "CrossWorkspaceError", "Edge", "EdgeKind", "Exported",
     "Fetched", "FileChange", "FileKind", "FileStat", "Fixed", "GitExportError", "GitFetchError",
     "GitImportError", "GitObjectFormatMismatchError", "GitPushError", "GraphRow", "HookPoint",
-    "HookRefusal", "Hunk", "HunkKind", "Identity", "IdentityContext", "Imported", "JjError",
+    "HookRefusal", "Hunk", "HunkKind", "Identity", "IdentityContext", "ImmutableCommitError",
+    "Imported", "JjError",
     "MutableBookmarks", "MutableTags", "NonFastForwardError", "Operation", "OperationDiff",
     "PendingRepo", "PushContext", "PushRefused", "PushUpdate", "Pushed", "PyjjError", "Ran",
     "RefMove", "RefState", "Remote", "RemoteBookmark", "RemoteBookmarks", "RemoteTag",

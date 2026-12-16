@@ -1805,6 +1805,17 @@ impl PyTransaction {
         })
     }
 
+    /// The repository the transaction started from, without its writes.
+    fn base_repo(&self) -> PyResult<PyReadonlyRepo> {
+        with_tx(self, |tx| {
+            Ok(PyReadonlyRepo {
+                inner: tx.base_repo().clone(),
+                workspace_root: self.workspace_root.clone(),
+                workspace_name: self.workspace_name.clone(),
+            })
+        })
+    }
+
     fn __repr__(&self) -> String {
         if self.inner.borrow().is_some() {
             "Transaction(open)".into()

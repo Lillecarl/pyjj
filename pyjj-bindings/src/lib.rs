@@ -134,6 +134,8 @@ mod _native {
     #[pymodule_export]
     use crate::errors::GitPushError;
     #[pymodule_export]
+    use crate::errors::ImmutableCommitError;
+    #[pymodule_export]
     use crate::errors::JjError;
     #[pymodule_export]
     use crate::errors::RepoIndexError;
