@@ -686,6 +686,24 @@ def two_file_change(pair: RepoPair) -> None:
     pair.op(files={"one.txt": b"one\n", "two.txt": b"two\n"}, jj=["status"])
 
 
+def test_split_of_an_empty_commit_needs_no_diff_editor(pair: RepoPair) -> None:
+    """An empty diff runs no editor; the commit splits into two empty
+    commits, as jj does."""
+    chain(pair)
+    pair.op(jj=["new", "-m", "empty"])
+    pair.op(jj=["split", "-m", "x"])
+    pair.assert_parity()
+
+
+def test_split_where_the_tool_selects_nothing_still_splits(pair: RepoPair) -> None:
+    two_file_change(pair)
+    pair.op(
+        jj=["split", "--tool", "parity-diff", "-m", "first"],
+        diff_spec={"op": "keep", "paths": []},
+    )
+    pair.assert_parity()
+
+
 @pytest.mark.covers("split", "--tool", "-m")
 def test_split_via_diff_tool_selects_whole_files(pair: RepoPair) -> None:
     two_file_change(pair)

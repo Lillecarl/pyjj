@@ -90,17 +90,29 @@ def split(args: argparse.Namespace) -> int:
                 # The diff-editor path: select changes by editing the right
                 # directory. Upstream order applies the diff selection first,
                 # then the description.
-                if not args.tool:
-                    print("Error: no diff editor specified; pass --tool",
-                          file=sys.stderr)
-                    return 2
                 parent = repo.get_commit(target.parent_ids[0])
                 before, after = _split_changed(
                     _changed_files(repo, settings, parent, target))
-                selections = _run_diff_tool(settings, args.tool, before, after)
-                if _selection_is_empty(selections, before):
-                    print("No changes selected.")
-                    return 1
+                if not before and not after:
+                    # jj runs no editor on an empty diff, and splits an
+                    # empty commit into two empty commits.
+                    print("Warning: Empty diff - won't run diff editor.",
+                          file=sys.stderr)
+                    selections: dict[str, bytes | None] = {}
+                elif not args.tool:
+                    print("Error: no diff editor specified; pass --tool",
+                          file=sys.stderr)
+                    return 2
+                else:
+                    selections = _run_diff_tool(settings, args.tool, before, after)
+                if not before and not after:
+                    # An empty diff is a full selection too; jj checks
+                    # that first.
+                    print("Warning: All changes have been selected, so the "
+                          "original revision will become empty.", file=sys.stderr)
+                elif _selection_is_empty(selections, before):
+                    print("Warning: No changes have been selected, so the new "
+                          "revision will be empty.", file=sys.stderr)
                 first_builder = tx.split_selected_edited(target, selections)
 
             forced_editor = getattr(args, "editor", False)
