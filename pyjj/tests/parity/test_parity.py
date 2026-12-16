@@ -6686,3 +6686,13 @@ def test_a_conflicting_rebase_reports_like_jj(pair: RepoPair) -> None:
     jj_err, py_err = pair.stderr
     assert "New conflicts appeared in 1 commits:" in jj_err
     assert jj_err.replace("  jj ", "  pyjj ").replace("`jj ", "`pyjj ") == py_err
+
+
+def test_a_commit_summary_lists_remote_bookmarks_as_jj_does(pair: RepoPair) -> None:
+    """An untracked `main@origin` shows beside the commit, as jj's
+    `bookmarks` keyword lists it; a tracked, synced one does not."""
+    with push_pair(pair):
+        pair.assert_output(["status"])
+        pair.op(jj=["bookmark", "track", "main@origin"])
+        pair.assert_output(["status"])
+        pair.assert_output(["workspace", "list"])

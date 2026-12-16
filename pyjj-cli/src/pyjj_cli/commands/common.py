@@ -899,7 +899,7 @@ def _report_working_copy(settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace
                          repo: pyjj.raw.ReadonlyRepo, commit: pyjj.raw.Commit,
                          stats: pyjj.raw.CheckoutStats) -> None:
     """jj's `print_updated_working_copy_stats`: where `@` moved to."""
-    bookmarks = _bookmarks_by_commit(repo)
+    bookmarks = _summary_bookmarks(repo)
     with Formatter(sys.stderr, use_color(settings)) as fmt:
         fmt.write("Working copy  (@) now at: ")
         _write_lines(fmt, [[(text, f"commit {labels}".strip()) for text, labels
@@ -2466,6 +2466,35 @@ def _bookmarks_by_commit(repo: pyjj.raw.ReadonlyRepo, remotes: bool = False) -> 
     return by_commit
 
 
+def _summary_bookmarks(repo: pyjj.raw.ReadonlyRepo,
+                       local: Sequence[pyjj.raw.Bookmark] | None = None,
+                       ) -> dict[str, list[str]]:
+    """jj's `bookmarks` keyword per commit, keyed by hex commit id: the
+    local bookmarks, and each remote one unless it is tracked and at the
+    local one's target. An untracked `main@origin` shows even where
+    `main` points too.
+
+    `local` overrides the repository's local bookmarks, for a summary
+    printed mid-transaction.
+    """
+    if local is None:
+        local = repo.bookmarks()
+    local_targets = {b.name: list(b.target_ids) for b in local}
+    remotes: dict[str, list[pyjj.raw.RemoteBookmark]] = {}
+    for remote in repo.remote_bookmarks():
+        remotes.setdefault(remote.name, []).append(remote)
+    by_commit: dict[str, list[str]] = {}
+    for name in sorted(set(local_targets) | set(remotes)):
+        for target in local_targets.get(name, []):
+            by_commit.setdefault(target.hex(), []).append(name)
+        for remote in sorted(remotes.get(name, []), key=lambda r: r.remote):
+            if remote.tracked and list(remote.target_ids) == local_targets.get(name):
+                continue
+            for target in remote.target_ids:
+                by_commit.setdefault(target.hex(), []).append(f"{name}@{remote.remote}")
+    return by_commit
+
+
 def _short_id(hex_str: str, shortest_len: int) -> str:
     """jj's `shortest(8)`: the unique prefix, but never under 8."""
     return hex_str[: max(8, shortest_len)]
@@ -2833,7 +2862,7 @@ def _commit_summary_spans(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSe
     what jj's stacks do.
     """
     if bookmarks is None:
-        bookmarks = _bookmarks_by_commit(repo).get(commit.id.hex(), [])
+        bookmarks = _summary_bookmarks(repo).get(commit.id.hex(), [])
     hidden = commit.is_hidden(repo)
     divergent = not hidden and commit.is_divergent(repo)
     marker = "hidden" if hidden else "divergent" if divergent else ""

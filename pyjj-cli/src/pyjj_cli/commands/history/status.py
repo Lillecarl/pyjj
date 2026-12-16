@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 import pyjj
 
 from ..common import (
-    _bookmarks_by_commit,
+    _summary_bookmarks,
     _cli_fileset,
     _commit_summary_spans,
     _conflict_spans,
@@ -43,7 +43,7 @@ def status(args: argparse.Namespace) -> int:
         # would report everything the others contributed.
         to_ui_path = _ui_path_formatter(ws)
         entries = wc.diff_from_parents(repo, paths or None)
-        bookmarks = _bookmarks_by_commit(repo)
+        bookmarks = _summary_bookmarks(repo)
 
         def summary(commit: pyjj.raw.Commit, working_copy: bool):
             """One commit, under the labels jj gives a bare summary."""

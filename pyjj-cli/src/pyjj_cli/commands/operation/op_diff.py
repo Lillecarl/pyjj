@@ -20,7 +20,6 @@ import pyjj
 from ...formatter import Formatter, render_block, separate
 from ..common import (
     CommandError,
-    _bookmarks_by_commit,
     _commit_summary_spans,
     _description_diff_bytes,
     _diff_base,
@@ -30,6 +29,7 @@ from ..common import (
     _format_timestamp,
     _resolve_operation,
     _restore_view_command,
+    _summary_bookmarks,
     _write_lines,
     read_repo,
     use_color,
@@ -118,7 +118,7 @@ def _summary_spans(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings,
     base = f"{prefix} commit"
     if wc_id is not None and commit.id.hex() == wc_id:
         base += " working_copy"
-    bookmarks = _bookmarks_by_commit(repo).get(commit.id.hex(), [])
+    bookmarks = _summary_bookmarks(repo).get(commit.id.hex(), [])
     return [(text, f"{base} {labels}".strip()) for text, labels
             in _commit_summary_spans(repo, settings, commit, bookmarks)]
 
