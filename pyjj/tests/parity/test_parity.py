@@ -1960,6 +1960,21 @@ def test_rebase_source_onto_grandparent(pair: RepoPair) -> None:
 
 
 @pytest.mark.covers("rebase", "-b")
+@pytest.mark.parametrize("argv", [
+    ["-s", "base", "-o", "two"],
+    ["-s", "one", "-o", "one"],
+    ["-r", "two", "-o", "two"],
+])
+def test_rebase_onto_itself_or_a_descendant_fails(pair: RepoPair, argv: list[str]) -> None:
+    """jj refuses these; a pyjj that accepted them recorded an operation
+    that changed nothing."""
+    chain(pair)
+    resolved = [rev(a) if a in ("base", "one", "two") else a for a in argv]
+    rc = pair.op(jj=["rebase", *resolved], may_fail=True)
+    assert rc != 0
+    pair.assert_parity()
+
+
 def test_rebase_branch_onto_grandparent(pair: RepoPair) -> None:
     chain(pair)
     pair.op(jj=["rebase", "-b", rev("two"), "-d", rev("base")])

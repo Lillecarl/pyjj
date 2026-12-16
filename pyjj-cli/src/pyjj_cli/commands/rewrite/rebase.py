@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 import pyjj
 
 from ..common import (
+    CommandError,
     _check_rewritable,
     _finish,
     _resolve_all,
@@ -109,6 +110,10 @@ def rebase(args: argparse.Namespace) -> int:
                 print("Nothing changed.", file=sys.stderr)
                 return 0
 
+        if plain_dests:
+            _check_destinations(repo, settings, target_commit_ids,
+                                target_root_ids, new_parent_ids)
+
         # `-r` moves the targets themselves; `-s` and `-b` move roots and
         # everything under them. Only one of the two lists is ever set,
         # and jj checks whichever one it is.
@@ -125,6 +130,24 @@ def rebase(args: argparse.Namespace) -> int:
             simplify_parents=getattr(args, "simplify_parents", False))
         _finish(tx, "rebase commit", settings, ws, repo, trial=args)
         return 0
+
+
+def _check_destinations(
+        repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings,
+        target_ids: list[pyjj.raw.CommitId], root_ids: list[pyjj.raw.CommitId],
+        new_parent_ids: list[pyjj.raw.CommitId]) -> None:
+    """jj's refusals for `-o`/`-d`: a commit onto itself, or a root of
+    `-s`/`-b` onto its own descendant. Without them the move records an
+    operation that changes nothing visible."""
+    parents = {p.hex() for p in new_parent_ids}
+    for commit_id in target_ids + root_ids:
+        if commit_id.hex() in parents:
+            raise CommandError(f"Cannot rebase {commit_id.hex()[:12]} onto itself")
+    for root in root_ids:
+        for parent in new_parent_ids:
+            if repo.revset(settings, f"{root.hex()}:: & {parent.hex()}"):
+                raise CommandError(f"Cannot rebase {root.hex()[:12]} onto "
+                                   f"descendant {parent.hex()[:12]}")
 
 
 def _branch_roots(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings,
