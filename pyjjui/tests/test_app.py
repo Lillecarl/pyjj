@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+import anyio
 from textual.coordinate import Coordinate
 from textual.widgets import Checkbox, DataTable, Input, SelectionList
 
@@ -16,6 +17,18 @@ from . import testutils
 
 def _row_of(log_view: LogView, change_id) -> int:
     return next(i for i, commit in enumerate(log_view._commits) if commit.change_id == change_id)
+
+
+async def _confirm(pilot) -> None:
+    """Click the confirm button, then wait for the action's worker.
+
+    The mutation runs in a worker, so one `pause()` can return before
+    it lands, and the test then reads the repository unchanged (#70).
+    """
+    await pilot.click("#confirm")
+    with anyio.fail_after(30):
+        await pilot.app.workers.wait_for_complete()
+    await pilot.pause()
 
 
 def _pane_text(pane) -> str:
@@ -265,8 +278,7 @@ async def test_marking_two_commits_and_abandoning_removes_both(app, render):
         await pilot.press("a")
         await pilot.pause()
         render(app, "confirm-multi-abandon")
-        await pilot.click("#confirm")
-        await pilot.pause()
+        await _confirm(pilot)
         render(app, "after-multi-abandon")
 
         assert log_view.row_count == before - 2
@@ -314,8 +326,7 @@ async def test_rebase_onto_reparents_the_marked_commit(app, render):
         await pilot.click("#onto")
         await pilot.pause()
         render(app, "rebase-confirm")
-        await pilot.click("#confirm")
-        await pilot.pause()
+        await _confirm(pilot)
         render(app, "after-rebase-onto")
 
         rebased_c = app.state.repo.revset(app.state.settings, "description(exact:'C')")[0]
@@ -371,8 +382,7 @@ async def test_arrange_swap_reorders_the_stack(app, render):
         await pilot.press("c")
         await pilot.pause()
         render(app, "arrange-confirm")
-        await pilot.click("#confirm")
-        await pilot.pause()
+        await _confirm(pilot)
         render(app, "after-arrange")
 
         repo = app.state.repo
@@ -409,8 +419,7 @@ async def test_arrange_abandon_drops_the_cursor_commit(app, render):
 
         await pilot.press("c")
         await pilot.pause()
-        await pilot.click("#confirm")
-        await pilot.pause()
+        await _confirm(pilot)
         render(app, "after-arrange-abandon")
 
         repo = app.state.repo
@@ -469,8 +478,7 @@ async def test_s_squashes_the_cursor_commit_into_its_parent(app, render):
         await pilot.pause()
         render(app, "squash-confirm")
         assert app.screen.query_one("#detail") is not None  # diff preview, not just the bare prompt
-        await pilot.click("#confirm")
-        await pilot.pause()
+        await _confirm(pilot)
         render(app, "after-squash")
 
         assert log_view.row_count == before - 1
@@ -494,8 +502,7 @@ async def test_y_duplicates_the_cursor_commit(app, render):
         await pilot.press("y")
         await pilot.pause()
         render(app, "duplicate-confirm")
-        await pilot.click("#confirm")
-        await pilot.pause()
+        await _confirm(pilot)
         render(app, "after-duplicate")
 
         assert log_view.row_count == before + 1
@@ -520,8 +527,7 @@ async def test_y_duplicates_all_marked_commits(app, render):
         await pilot.press("y")
         await pilot.pause()
         render(app, "duplicate-multi-confirm")
-        await pilot.click("#confirm")
-        await pilot.pause()
+        await _confirm(pilot)
         render(app, "after-duplicate-multi")
 
         assert log_view.row_count == before + 2
@@ -539,8 +545,7 @@ async def test_o_restores_to_a_past_operation(app, render):
         await pilot.press("space")
         await pilot.press("a")
         await pilot.pause()
-        await pilot.click("#confirm")
-        await pilot.pause()
+        await _confirm(pilot)
         assert log_view.row_count == before - 1
 
         await pilot.press("o")
@@ -552,8 +557,7 @@ async def test_o_restores_to_a_past_operation(app, render):
         await pilot.pause()
         render(app, "restore-confirm")
         assert app.screen.query_one("#detail") is not None  # diff preview, not just the bare prompt
-        await pilot.click("#confirm")
-        await pilot.pause()
+        await _confirm(pilot)
         render(app, "after-restore")
 
         assert log_view.row_count == before
@@ -656,8 +660,7 @@ async def test_x_splits_the_cursor_commit_by_selected_paths(app, render):
         await pilot.click("#split")
         await pilot.pause()
         render(app, "split-confirm")
-        await pilot.click("#confirm")
-        await pilot.pause()
+        await _confirm(pilot)
         render(app, "after-split")
 
         assert log_view.row_count == before + 1
@@ -767,8 +770,7 @@ async def test_d_describes_the_cursor_commit_after_confirmation(app, render):
         await pilot.press("enter")
         await pilot.pause()
         render(app, "describe-confirm")
-        await pilot.click("#confirm")
-        await pilot.pause()
+        await _confirm(pilot)
         render(app, "after-describe")
 
         renamed = app.state.repo.resolve_single(app.state.settings, "description(exact:'A renamed')")
@@ -915,8 +917,7 @@ async def test_squash_dont_ask_again_this_session_skips_future_squash_confirms(a
         await pilot.press("s")
         await pilot.pause()
         app.screen.query_one("#remember-session", Checkbox).value = True
-        await pilot.click("#confirm")
-        await pilot.pause()
+        await _confirm(pilot)
         render(app, "after-first-squash-with-remember-session")
 
         # A fresh, non-working-copy target for the second squash -- squashing
@@ -963,8 +964,7 @@ async def test_squash_dont_ask_again_ever_persists_the_skip(app, render):
         await pilot.press("s")
         await pilot.pause()
         app.screen.query_one("#remember-ever", Checkbox).value = True
-        await pilot.click("#confirm")
-        await pilot.pause()
+        await _confirm(pilot)
         render(app, "after-squash-with-remember-ever")
 
         assert config.load_skipped_confirmations() == {"squash"}
@@ -1058,8 +1058,7 @@ async def test_d_toggles_diff_view_and_r_restores_a_file(app, render):
         await pilot.pause()
         render(app, "restore-file-confirm")
         assert app.screen.query_one("#detail") is not None
-        await pilot.click("#confirm")
-        await pilot.pause()
+        await _confirm(pilot)
         render(app, "after-restore-file")
 
         assert len(app.screen_stack) == 2  # FilesScreen stays open
@@ -1145,8 +1144,7 @@ async def test_space_marks_multiple_files_and_r_restores_them_in_one_transaction
         await pilot.press("r")
         await pilot.pause()
         render(app, "restore-two-files-confirm")
-        await pilot.click("#confirm")
-        await pilot.pause()
+        await _confirm(pilot)
         render(app, "after-restore-two-files")
 
         new_wc = app.state.repo.resolve_single(app.state.settings, "@")
