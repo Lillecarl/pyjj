@@ -245,6 +245,19 @@ check prints `stacked on EARLIER`. Cost: LATER can go upstream only after
 EARLIER, and every LATER commit gets a new commit id (a pushed LATER must be
 force-pushed; ask the user).
 
+### I. Change a commit inside a lane, in place
+
+With `pyedit` on PATH (its skill has the script API), edit X without
+checking it out:
+```
+pyjj status                          # pyedit -r refuses a working copy with unrecorded edits
+pyedit -r X -s edit.py               # dry run: prints the diff
+pyedit -r X -s edit.py --apply       # amends X; descendants, the octopus and @ rebase
+```
+`@` stays where it is; the octopus keeps its resolutions. pyedit names each
+commit left conflicted: resolve the oldest of those the edit caused (F).
+It prints `restore with: pyjj op restore ID`.
+
 ## Several agents at once
 
 Each agent gets its own workspace with `@` on the octopus:
