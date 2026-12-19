@@ -566,3 +566,77 @@ def test_init_refuses_an_octopus_that_is_only_on_a_remote(tmp_path: Path) -> Non
     code, out, _ = _octopus(lab.fork, "init", "alpha", "beta")
     assert code == 1
     assert "exists only on a remote" in str(out["refused"])
+
+
+def _apply_series(lab: Lab, where: Path, *series: Path) -> Path:
+    """Upstream's main, with each series `git am`-ed on in turn."""
+    subprocess.run(["git", "clone", "-q", str(lab.upstream), str(where)], check=True)
+    for s in series:
+        patches = [str(s / name) for name in (s / "series").read_text().split()]
+        subprocess.run(
+            ["git", "-c", "user.name=t", "-c", "user.email=t@t", "am", "-q", *patches],
+            cwd=where, check=True,
+        )
+    return where
+
+
+def _tree(lab: Lab, rev: str) -> dict[str, str]:
+    files = pj(lab.fork, "file", "list", "-r", rev).split()
+    return {f: pj(lab.fork, "file", "show", "-r", rev, f) for f in files}
+
+
+def _disk(root: Path) -> dict[str, str]:
+    return {
+        str(p.relative_to(root)): p.read_text()
+        for p in root.rglob("*") if p.is_file() and ".git" not in p.parts
+    }
+
+
+def test_export_writes_lanes_that_apply_on_todays_trunk(tmp_path: Path) -> None:
+    """The lanes sit on an older trunk; each series still applies to the
+    new one, alone, and lands the lane's own tree. The collision the
+    octopus resolves is listed, not combined."""
+    lab = build("collide", tmp_path / "lab")
+    solve_collide(lab)
+    lab.upstream_commit("project: news", lambda d: (d / "NEWS.md").write_text("news\n"))
+    pj(lab.fork, "git", "fetch", "--remote", "upstream")
+    before = _last_op(lab)
+    code, out, err = _octopus(lab.fork, "export", str(tmp_path / "out"))
+    assert code == 0, err
+    assert _last_op(lab) == before
+    assert out["collide"] == [{"topics": ["alpha", "beta"], "files": ["config.txt"]}]
+    assert out["lanes"]["alpha"]["patches"] == [
+        "0001-alpha-add-alpha-module.patch", "0002-alpha-tune-k2.patch"
+    ]
+    for topic in ("alpha", "beta", "gamma"):
+        got = _disk(_apply_series(lab, tmp_path / f"apply-{topic}", tmp_path / "out" / topic))
+        want = _tree(lab, topic)
+        want["NEWS.md"] = "news\n"
+        assert got == want, topic
+    assert json.loads((tmp_path / "out" / "export.json").read_text())["ok"] is True
+
+
+def test_export_refuses_a_lane_that_no_longer_applies(tmp_path: Path) -> None:
+    lab = build("sync", tmp_path / "lab")
+    pj(lab.fork, "git", "fetch", "--remote", "upstream")
+    code, out, err = _octopus(lab.fork, "export", str(tmp_path / "out"))
+    assert code == 1
+    assert set(out["stale"]) == {"alpha"}
+    assert "sync and resolve" in out["stale"]["alpha"]
+    assert "stale: alpha" in err
+    assert not (tmp_path / "out" / "alpha").exists()
+    assert set(out["lanes"]) == {"beta", "gamma"}
+
+
+def test_export_writes_a_stacked_lane_against_the_lane_below(tmp_path: Path) -> None:
+    lab = build("cross-lane", tmp_path / "lab")
+    solve_cross_lane(lab)
+    code, out, err = _octopus(lab.fork, "export", str(tmp_path / "out"))
+    assert code == 0, err
+    assert out["lanes"]["beta"]["on"] == "alpha"
+    assert out["lanes"]["beta"]["patches"] == [
+        "0001-beta-add-beta-module.patch", "0002-beta-read-k2-as-alpha-sets-it.patch"
+    ]
+    got = _disk(_apply_series(lab, tmp_path / "apply", tmp_path / "out" / "alpha",
+                              tmp_path / "out" / "beta"))
+    assert got == _tree(lab, "beta")

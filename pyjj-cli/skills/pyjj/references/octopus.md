@@ -3,7 +3,8 @@
 A fork kept as topic lanes joined by one octopus merge, with day-to-day work
 on top of the merge. Read this when a repository has an `octopus` bookmark, or
 when asked to move, squash or absorb work into a topic, start a topic, sync
-topics with upstream, or resolve conflicts between them.
+topics with upstream, resolve conflicts between them, or export them as
+patch series or PR branches.
 
 ## Shape
 
@@ -64,6 +65,7 @@ NOTE lines never block `OK`; read them, act on the ones your task covers.
 | Join existing topics in a new octopus | `octopus.py init A B ...` | `pyjj new A B ...; pyjj bookmark create octopus` |
 | Finished commit becomes a new topic | `octopus.py lane NAME [-r X] [--onto TOPIC]` | D (H with `--onto`) |
 | Finished commit goes on top of a topic | `octopus.py move TOPIC [-r X]` | C |
+| Lanes as patch series for upstream or a build | `octopus.py export DIR [TOPIC...]` | J |
 
 Both:
 - X defaults to `@` when it holds changes, else `@-` when `@` is empty
@@ -266,6 +268,26 @@ pyedit -r X -s edit.py --apply       # amends X; descendants, the octopus and @ 
 `@` stays where it is; the octopus keeps its resolutions. pyedit names each
 commit left conflicted: resolve the oldest of those the edit caused (F).
 It prints `restore with: pyjj op restore ID`.
+
+### J. Export lanes: patch series and PR branches
+
+```
+octopus.py export DIR [TOPIC...]     # default: every octopus topic
+```
+Writes `DIR/<topic>/0001-*.patch ...` (`git format-patch`) and
+`DIR/<topic>/series` (apply order), plus `DIR/export.json` (same as stdout).
+Each lane is rebased onto today's `trunk()` first, in a trial that writes
+nothing, so every series applies with `git am` on trunk alone. A stacked lane's
+series applies after the series of the lane it stacks on (`on` in the JSON).
+
+- Exit 1 when a lane would conflict on trunk: it is listed in `stale` and gets
+  no series. Fix: sync and resolve (E, F), export again.
+- `collide` lists lanes that conflict with each other. Each series still
+  applies alone; their resolution lives only in the octopus, so a consumer
+  applying both needs it too. Upstream, the second to land resolves it.
+- A lane is a branch: its PR branch is the topic bookmark itself. Sync first,
+  then `pyjj git push --remote origin -b TOPIC` (ask the user before
+  pushing). A stacked lane's PR targets the lane below it.
 
 ## Several agents at once
 

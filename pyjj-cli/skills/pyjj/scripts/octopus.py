@@ -2,6 +2,7 @@
 
     pyjj python <this file> check [--octopus NAME] [--json] [--fix]
     pyjj python <this file> init TOPIC TOPIC... [--dry-run]
+    pyjj python <this file> export DIR [TOPIC...]
     pyjj python <this file> lane NAME [-r REV] [--onto TOPIC] [--dry-run]
     pyjj python <this file> move TOPIC [-r REV] [--dry-run]
     pyjj wf octopus check ...        # with this file in `pyjj.extensions`
@@ -25,6 +26,7 @@ from __future__ import annotations
 import argparse
 import itertools
 import json
+import subprocess
 import sys
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -93,6 +95,31 @@ def _revset(repo: pyjj.Repo, revisions: str) -> list[Commit]:
 
 def _resolve(repo: pyjj.Repo, revision: str) -> Commit:
     return repo[revision].raw
+
+
+def _collisions(
+    repo: pyjj.Repo, tips: dict[str, Commit]
+) -> list[tuple[str, str, list[str]]]:
+    """Pairs of topics whose plain merge conflicts, with the files. Trial
+    merges in a transaction that is dropped uncommitted."""
+    raw, settings = repo.raw, repo.settings
+    found = []
+    pairs = raw.start_transaction(settings)
+    for (a, ca), (b, cb) in itertools.combinations(tips.items(), 2):
+        if ca.has_conflict or cb.has_conflict:
+            continue  # inherited, not a collision between the two
+        if _revset(repo,
+            f"({ca.id.hex()} & ::{cb.id.hex()}) | ({cb.id.hex()} & ::{ca.id.hex()})"
+        ):
+            continue
+        merged = pairs.new_commit(settings, [ca.id, cb.id]).write(raw)
+        if merged.has_conflict:
+            files = [
+                f for f in merged.list_files() if merged.file_kind(f).endswith("conflict")
+            ]
+            found.append((a, b, files))
+    del pairs
+    return found
 
 
 @dataclass
@@ -424,32 +451,17 @@ def check(repo: pyjj.Repo, octopus: str = "octopus") -> Report:
 
     # Trial merges and a trial sync, each in a transaction that is
     # dropped uncommitted.
-    pairs = raw.start_transaction(settings)
-    for (a, ca), (b, cb) in itertools.combinations(tips.items(), 2):
-        if ca.has_conflict or cb.has_conflict:
-            continue  # inherited, not a collision between the two
-        if _revset(repo,
-            f"({ca.id.hex()} & ::{cb.id.hex()}) | ({cb.id.hex()} & ::{ca.id.hex()})"
-        ):
-            continue
-        merged = pairs.new_commit(settings, [ca.id, cb.id]).write(raw)
-        if merged.has_conflict:
-            files = [
-                f
-                for f in merged.list_files()
-                if merged.file_kind(f).endswith("conflict")
-            ]
-            if any(octo.file_kind(f).endswith("conflict") for f in files):
-                report.note(
-                    f"topics {a} and {b} conflict with each other in {', '.join(files)}",
-                    "resolve it in the octopus, or stack one on the other (skill H)",
-                )
-            else:
-                report.note(
-                    f"topics {a} and {b} conflict with each other in "
-                    f"{', '.join(files)}; the octopus resolves it"
-                )
-    del pairs
+    for a, b, files in _collisions(repo, tips):
+        if any(octo.file_kind(f).endswith("conflict") for f in files):
+            report.note(
+                f"topics {a} and {b} conflict with each other in {', '.join(files)}",
+                "resolve it in the octopus, or stack one on the other (skill H)",
+            )
+        else:
+            report.note(
+                f"topics {a} and {b} conflict with each other in "
+                f"{', '.join(files)}; the octopus resolves it"
+            )
 
     roots = _revset(repo, f"roots(::{octopus} ~ ::trunk())")
     movable = [r.id for r in roots if [p.hex() for p in r.parent_ids] != [trunk_hex]]
@@ -816,6 +828,121 @@ def init(
     return _finish(repo, outcome, octopus)
 
 
+def _git_dir(repo: pyjj.Repo) -> Path:
+    store = Path(repo.workspace.repo_path) / "store"
+    return (store / (store / "git_target").read_text().strip()).resolve()
+
+
+@dataclass
+class Lane:
+    base: str  # commit the series applies to: trunk(), or the lane it stacks on
+    on: str  # "trunk()" or that lane's topic
+    patches: list[str] = field(default_factory=list)
+
+
+@dataclass
+class Export:
+    ok: bool
+    dir: str
+    lanes: dict[str, Lane] = field(default_factory=dict)
+    stale: dict[str, str] = field(default_factory=dict)  # topic -> why it cannot export
+    collide: list[dict[str, object]] = field(default_factory=list)
+
+
+def export(
+    repo: pyjj.Repo,
+    dest: Path,
+    topics: list[str] | None = None,
+    octopus: str = "octopus",
+) -> Export:
+    """Recipe J: each lane as a `git format-patch` series against today's
+    trunk(), in DEST/<topic>/. Lanes are rebased onto trunk() in a dropped
+    transaction first, so every series applies there; a lane that would
+    conflict is stale and gets no series. Writes nothing to the op log."""
+    raw, settings = repo.raw, repo.settings
+    names = topics or _topics(repo, octopus)
+    for t in names:
+        if t not in repo.bookmarks:
+            raise Refused(f"no bookmark {t}")
+    trunk = _resolve(repo, "trunk()")
+    tx = raw.start_transaction(settings)
+    roots = _revset(repo, f"roots(::({' | '.join(_bm(t) for t in names)}) ~ ::trunk())")
+    movable = [r.id for r in roots if [p.hex() for p in r.parent_ids] != [trunk.id.hex()]]
+    if movable:
+        tx.move_commits(
+            target_commit_ids=[],
+            target_root_ids=movable,
+            new_parent_ids=[trunk.id],
+            new_child_ids=[],
+            skip_emptied=True,
+        )
+        tx.rebase_descendants()
+
+    def revs(revset: str) -> list[Commit]:
+        # The trial's commits are in the store already; the repo reads them.
+        return [raw.get_commit(i) for i in tx.revset(settings, revset)]
+
+    def one(revset: str) -> Commit | None:
+        found = revs(revset)
+        return found[0] if len(found) == 1 else None
+
+    tips = {t: c for t in names if (c := one(_bm(t))) is not None}
+    result = Export(ok=True, dir=str(dest))
+    git_dir = _git_dir(repo)
+    all_tips = {
+        t: c for t in _topics(repo, octopus) + names if (c := one(_bm(t))) is not None
+    }
+    for t, tip in tips.items():
+        lane = revs(f"::{tip.id.hex()} ~ ::trunk()")
+        if not lane:
+            result.stale[t] = "no commits above trunk() (landed?)"
+            continue
+        # Stacked: the nearest other topic tip inside this lane is the base.
+        below = [
+            (n, c) for n, c in all_tips.items()
+            if n != t and c.id != tip.id and any(x.id == c.id for x in lane)
+        ]
+        on, base = "trunk()", trunk
+        for n, c in below:
+            if all(revs(f"{o.id.hex()} & ::{c.id.hex()}") for _, o in below):
+                on, base = n, c
+        own = revs(f"{base.id.hex()}..{tip.id.hex()}")
+        if bad := [c for c in own if c.has_conflict]:
+            result.stale[t] = (
+                f"conflicts on today's {on} at {bad[-1].change_id.reverse_hex()[:8]}: "
+                "sync and resolve (E, F) first"
+            )
+            continue
+        if any(len(c.parent_ids) > 1 for c in own):
+            result.stale[t] = "holds a merge commit, which a patch series cannot carry"
+            continue
+        out = dest / t
+        out.mkdir(parents=True, exist_ok=True)
+        for old in [*out.glob("*.patch"), out / "series"]:
+            old.unlink(missing_ok=True)
+        done = subprocess.run(
+            ["git", "--git-dir", str(git_dir), "format-patch", "--zero-commit",
+             "--no-signature", "-o", str(out), f"{base.id.hex()}..{tip.id.hex()}"],
+            capture_output=True, text=True, check=False,
+        )
+        if done.returncode != 0:
+            result.stale[t] = f"git format-patch failed: {done.stderr.strip()}"
+            continue
+        patches = [Path(p).name for p in done.stdout.split()]
+        (out / "series").write_text("".join(f"{p}\n" for p in patches))
+        result.lanes[t] = Lane(base.id.hex(), on, patches)
+    del tx
+    result.collide = [
+        {"topics": [a, b], "files": files} for a, b, files in _collisions(repo, {
+            t: repo[_bm(t)].raw for t in names
+        })
+    ]
+    result.ok = not result.stale
+    dest.mkdir(parents=True, exist_ok=True)
+    (dest / "export.json").write_text(json.dumps(asdict(result), indent=2) + "\n")
+    return result
+
+
 def render(report: Report) -> str:
     lines = [f"trunk    {report.trunk}", f"octopus  {report.octopus}"]
     for name, info in report.topics.items():
@@ -871,6 +998,17 @@ def run(repo: pyjj.Repo, args: argparse.Namespace) -> int:
         else:
             print(render(report))
         return 0 if report.ok else 1
+    if args.verb == "export":
+        try:
+            result = export(repo, Path(args.dir), args.topics or None, args.octopus)
+        except Refused as e:
+            _note(f"refused: {e}")
+            print(json.dumps({"ok": False, "refused": str(e)}, indent=2))
+            return 1
+        for topic, why in result.stale.items():
+            _note(f"stale: {topic}: {why}")
+        print(json.dumps(asdict(result), indent=2))
+        return 0 if result.ok else 1
     try:
         if args.verb == "lane":
             outcome = lane(repo, args.name, args.revision, args.onto, args.octopus, args.dry_run)
@@ -901,6 +1039,10 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     it.add_argument("topics", nargs="+", metavar="TOPIC", help="topic bookmarks, in order")
     it.add_argument("--octopus", default="octopus", metavar="BOOKMARK")
     it.add_argument("--dry-run", action="store_true", help="report, write nothing")
+    ex = sub.add_parser("export", help="Write each lane as a patch series against trunk()")
+    ex.add_argument("dir", metavar="DIR", help="series go to DIR/<topic>/")
+    ex.add_argument("topics", nargs="*", metavar="TOPIC", help="default: every octopus topic")
+    ex.add_argument("--octopus", default="octopus", metavar="BOOKMARK")
     ln = sub.add_parser("lane", help="Make a finished commit a new topic in the octopus")
     ln.add_argument("name", metavar="NAME", help="the new topic's bookmark")
     ln.add_argument(
