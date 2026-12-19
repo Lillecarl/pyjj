@@ -184,8 +184,8 @@ Full detail: [safety-and-undo.md](references/safety-and-undo.md).
 
 Pass `--no-pager`. For `diff`, `show`, `log -p` and `interdiff` pass `--git`:
 the default colour-words format is not reliably parseable. `diff`/`show` of a
-merge currently compare against its first parent only (a pyjj bug); `pyjj log
--r REV` says `(empty)` correctly.
+merge compare against the merge of its parents, as jj does: empty when the
+merge adds nothing, including when it is conflicted.
 
 ## Gotchas
 
