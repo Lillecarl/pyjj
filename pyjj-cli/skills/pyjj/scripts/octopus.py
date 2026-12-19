@@ -378,10 +378,13 @@ def check(repo: pyjj.Repo, octopus: str = "octopus") -> Report:
                 ]
                 if not files:
                     continue  # all stale: reported above, with its own fix
+                wc = _resolve(repo, "@")
+                ready = [p.hex() for p in wc.parent_ids] == [octo.id.hex()] and wc.is_empty(raw)
+                start = "" if ready else f"pyjj new {octopus}; "
                 report.problem(
                     "the octopus is conflicted, its topics are not: two topics "
                     f"touch the same lines in {', '.join(files)}",
-                    f"resolve it in the octopus: pyjj new {octopus}; edit the files; "
+                    f"resolve it in the octopus: {start}edit the files in @; "
                     "pyjj squash (skill H). Stack instead only if one topic needs the other",
                 )
             else:

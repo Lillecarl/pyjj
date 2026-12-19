@@ -483,7 +483,7 @@ def test_a_topic_rewriting_the_resolved_line_conflicts_again(tmp_path: Path) -> 
     result = _octopus_check(lab)
     assert result.returncode == 1
     assert "the octopus is conflicted, its topics are not" in result.stdout
-    assert "resolve it in the octopus: pyjj new octopus" in result.stdout
+    assert "resolve it in the octopus: edit the files in @; pyjj squash" in result.stdout
     _resolve_k2(lab, "alpha2+beta")
     assert _octopus_check(lab).returncode == 0
 

@@ -165,7 +165,7 @@ of a lane; its descendants heal. Repeat until the check says OK:
 pyjj log -r 'roots(conflicts())' --no-graph   # the commits to fix (the check names them too)
 pyjj new <change id of one root>              # 1. a scratch commit on top of it (note W just before: a sync replaces an empty @)
 # 2. edit each conflicted file in the working directory (below)
-pyjj resolve --list                           # 3. "No conflicts found at this revision" (exit 1) = done
+pyjj resolve --list                           # 3. "No conflicts found at this revision" (exit 2) = done
 pyjj diff --git                               # 4. read it: only your resolution, no marker lines left
 pyjj squash                                   # 5. fold the resolution into the conflicted commit
                                               # 6. back to W (see "Coming back"); squash left @ inside the lane
@@ -186,7 +186,8 @@ corrected file with the file-editing tool; do not delete line ranges with
 +<line the other side added>
 >>>>>>> conflict 1 of 1 ends
 ```
-Apply the `%%%%%%%` diff to the `+++++++` text and keep the result. Every one
+Apply the `%%%%%%%` diff to the `+++++++` text and keep the result. An
+octopus conflict has one `%%%%%%%` block per further topic; apply each. Every one
 of those lines, the `\\\\\\\` one too, goes. `pyjj file show` refuses a
 conflicted file; read it from the working directory after step 1. The check
 flags marker lines that a resolution left behind.
