@@ -487,3 +487,35 @@ def test_a_topic_rewriting_the_resolved_line_conflicts_again(tmp_path: Path) -> 
     _resolve_k2(lab, "alpha2+beta")
     assert _octopus_check(lab).returncode == 0
 
+
+def test_init_joins_topics_and_keeps_their_conflict_in_the_merge(tmp_path: Path) -> None:
+    lab = build("absorb", tmp_path / "lab")
+    pj(lab.fork, "restore")
+    for name in ("delta", "epsilon"):
+        pj(lab.fork, "new", "main", "-m", f"{name}: tune k5")
+        set_line(lab.fork / "config.txt", "k5", name)
+        pj(lab.fork, "bookmark", "create", name, "-r", "@")
+    code, out, _ = _octopus(lab.fork, "init", "alpha", "beta")
+    assert code == 1
+    assert "bookmark octopus exists" in str(out["refused"])
+
+    before = _last_op(lab)
+    code, out, err = _octopus(lab.fork, "init", "delta", "epsilon", "--octopus", "side", "--dry-run")
+    assert (code, out["octopus_conflicts"]) == (0, ["config.txt"]), err
+    assert _last_op(lab) == before
+
+    code, out, err = _octopus(lab.fork, "init", "delta", "epsilon", "--octopus", "side")
+    assert (code, out["octopus_conflicts"]) == (0, ["config.txt"]), err
+    assert "Resolve it in the side: edit them in @, then pyjj squash" in err
+    subject = pj(lab.fork, "log", "-r", "side", "--no-graph", "-T", "{{ subject }}").strip()
+    assert subject == "side: delta + epsilon"
+    assert pj(lab.fork, "log", "-r", "@ & side+", "--no-graph", "-T", "{{ 'x' }}").strip() == "x"
+
+
+def test_init_refuses_an_octopus_that_is_only_on_a_remote(tmp_path: Path) -> None:
+    lab = build("absorb", tmp_path / "lab")
+    pj(lab.fork, "git", "push", "--remote", "origin", "-b", "octopus")
+    pj(lab.fork, "bookmark", "delete", "octopus")
+    code, out, _ = _octopus(lab.fork, "init", "alpha", "beta")
+    assert code == 1
+    assert "exists only on a remote" in str(out["refused"])

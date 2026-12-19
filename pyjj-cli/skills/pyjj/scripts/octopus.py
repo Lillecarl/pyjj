@@ -1,11 +1,12 @@
 """Octopus fork health check, and the recipes that rewrite it.
 
     pyjj python <this file> check [--octopus NAME] [--json] [--fix]
+    pyjj python <this file> init TOPIC TOPIC... [--dry-run]
     pyjj python <this file> lane NAME [-r REV] [--onto TOPIC] [--dry-run]
     pyjj python <this file> move TOPIC [-r REV] [--dry-run]
     pyjj wf octopus check ...        # with this file in `pyjj.extensions`
 
-`lane` and `move` are each one operation; each prints JSON on stdout and notes on stderr,
+`init`, `lane` and `move` are each one operation; each prints JSON on stdout and notes on stderr,
 then updates the stale workspaces where nothing can be lost.
 
 `check` reads the fork and prints one line per finding, problems first, each
@@ -746,6 +747,46 @@ def move(
     return _finish(repo, outcome, octopus)
 
 
+def init(
+    repo: pyjj.Repo,
+    topics: list[str],
+    octopus: str = "octopus",
+    dry_run: bool = False,
+) -> Outcome:
+    """Join TOPICS in a described merge bookmarked OCTOPUS, with `@` on
+    it. Conflicts between topics stay in the merge, to be resolved there."""
+    if octopus in repo.bookmarks:
+        raise Refused(f"bookmark {octopus} exists; add a topic with: lane NAME")
+    if repo.revs(f"remote_bookmarks(exact:{json.dumps(octopus)})").count():
+        raise Refused(
+            f"{octopus} exists only on a remote; track it instead: "
+            f"pyjj bookmark track {octopus} --remote <remote>"
+        )
+    if len(topics) < 2:
+        raise Refused("an octopus joins at least two topics")
+    for t in topics:
+        if t not in repo.bookmarks:
+            raise Refused(f"no bookmark {t}")
+        if repo.revs(f"{_bm(t)} & ::trunk()").count():
+            raise Refused(f"{t} is already in trunk(): nothing to join")
+    made: list[str] = []
+
+    def steps(tx: pyjj.Transaction) -> None:
+        merge = tx.new(
+            [tx[_bm(t)] for t in topics], f"{octopus}: {' + '.join(topics)}"
+        )
+        tx.bookmarks[octopus] = merge
+        tx.new(_bm(octopus))
+        made.append(merge.change_id)
+
+    restore = repo.operation.id[:12]
+    trial = _rewrite(repo, f"octopus init {octopus}", steps, octopus=octopus, dry_run=dry_run)
+    outcome = Outcome(
+        "init", ", ".join(topics), made[0], "trunk()", dry_run, restore, trial.octopus
+    )
+    return _finish(repo, outcome, octopus)
+
+
 def render(report: Report) -> str:
     lines = [f"trunk    {report.trunk}", f"octopus  {report.octopus}"]
     for name, info in report.topics.items():
@@ -804,6 +845,8 @@ def run(repo: pyjj.Repo, args: argparse.Namespace) -> int:
     try:
         if args.verb == "lane":
             outcome = lane(repo, args.name, args.revision, args.onto, args.octopus, args.dry_run)
+        elif args.verb == "init":
+            outcome = init(repo, args.topics, args.octopus, args.dry_run)
         else:
             outcome = move(repo, args.topic, args.revision, args.octopus, args.dry_run)
     except Refused as e:
@@ -825,6 +868,10 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         help="first apply the fixes that cannot lose work: update stale workspaces "
         "whose @ is empty, put an empty @ back on the octopus",
     )
+    it = sub.add_parser("init", help="Join topics in a new octopus, with @ on it")
+    it.add_argument("topics", nargs="+", metavar="TOPIC", help="topic bookmarks, in order")
+    it.add_argument("--octopus", default="octopus", metavar="BOOKMARK")
+    it.add_argument("--dry-run", action="store_true", help="report, write nothing")
     ln = sub.add_parser("lane", help="Make a finished commit a new topic in the octopus")
     ln.add_argument("name", metavar="NAME", help="the new topic's bookmark")
     ln.add_argument(

@@ -61,6 +61,7 @@ NOTE lines never block `OK`; read them, act on the ones your task covers.
 
 | Task | Command | Recipe it replaces |
 |---|---|---|
+| Join existing topics in a new octopus | `octopus.py init A B ...` | `pyjj new A B ...; pyjj bookmark create octopus` |
 | Finished commit becomes a new topic | `octopus.py lane NAME [-r X] [--onto TOPIC]` | D (H with `--onto`) |
 | Finished commit goes on top of a topic | `octopus.py move TOPIC [-r X]` | C |
 
@@ -74,6 +75,7 @@ Both:
   stack TOPIC on it (H), then `move` again.
 - A new conflict only in the octopus is written: two topics meet there.
   `octopus_conflicts` lists the files; resolve them in the octopus (H).
+  `init` reports the same.
 - Ends with `@` on the octopus. Stale workspaces with an empty `@` and no
   unsnapshotted edits are updated; others are listed with their fix.
 - stdout: JSON (`ok`, `commit`, `octopus_conflicts`, `operation`, `restore`,
@@ -89,6 +91,10 @@ prints nothing: run the check or `pyjj log -r 'trunk()::'` to see the result.
 
 `pyjj diff -r octopus` shows what the octopus itself changes against the
 merge of its topics: its resolutions, nothing else.
+
+`init` describes the merge `octopus: A + B` (a push refuses an undescribed
+commit) and leaves `@` on it. A bookmark only on a remote
+(`octopus@origin`): `pyjj bookmark track octopus --remote origin`, not `init`.
 
 ## Recipes
 
@@ -206,7 +212,7 @@ run the two commands above.
 ### H. Two topics touch the same lines
 
 Signs: the octopus is the only conflicted commit (the check prints `the
-octopus is conflicted, its topics are not`), or `lane` or `move`
+octopus is conflicted, its topics are not`), or `init`, `lane` or `move`
 report `octopus_conflicts`, or moving a commit onto a topic would conflict
 on that topic alone (then only stacking helps).
 
