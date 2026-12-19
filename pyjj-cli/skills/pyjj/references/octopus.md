@@ -209,6 +209,14 @@ If upstream changed it before landing, leftovers may remain: inspect
 `pyjj log -r 'trunk()..TOPIC'`, `pyjj abandon` what upstream already has, then
 run the two commands above.
 
+A landed topic that collided with another (its resolution lived in the
+octopus, H): the collision now sits in the other topic's lane, against trunk.
+Read the old resolution first (`pyjj diff -r octopus` before the sync), resolve
+the lane with it (F). The octopus's copy is then stale; the check says so:
+```
+pyjj restore --changes-in octopus PATH...   # drop the stale resolution
+```
+
 ### H. Two topics touch the same lines
 
 Signs: the octopus is the only conflicted commit (the check prints `the

@@ -512,6 +512,53 @@ def test_init_joins_topics_and_keeps_their_conflict_in_the_merge(tmp_path: Path)
     assert pj(lab.fork, "log", "-r", "@ & side+", "--no-graph", "-T", "{{ 'x' }}").strip() == "x"
 
 
+def test_lane_keeps_the_octopus_resolution(tmp_path: Path) -> None:
+    lab = build("collide", tmp_path / "lab")
+    solve_collide(lab)
+    (lab.fork / "delta.py").write_text("DELTA = 1\n")
+    pj(lab.fork, "describe", "-m", "delta: add delta module")
+    code, out, err = _octopus(lab.fork, "lane", "delta")
+    assert (code, out["octopus_conflicts"]) == (0, []), err
+    assert _octopus_k2(lab) == "k2 = alpha+beta"
+    assert _octopus_check(lab).returncode == 0
+
+
+def test_a_colliding_topic_lands_and_the_collision_moves_into_the_other_lane(
+    tmp_path: Path,
+) -> None:
+    """Upstream takes alpha: beta's lane now meets alpha's k2 on trunk
+    itself. That one conflict is resolved in beta's lane (recipe F), and
+    after recipe G the octopus holds nothing of its own."""
+    lab = build("collide", tmp_path / "lab")
+    solve_collide(lab)
+
+    def land_alpha(at: Path) -> None:
+        (at / "alpha.py").write_text((lab.fork / "alpha.py").read_text())
+        set_line(at / "config.txt", "k2", "alpha")
+
+    lab.upstream_commit("alpha: add alpha module (#12)", land_alpha)
+    solve_sync_clean(lab)
+    roots = pj(lab.fork, "log", "-r", "roots(conflicts())", "--no-graph", "-T", "{{ subject }}")
+    assert roots.strip() == "beta: tune k2"
+    _resolve_k2(lab, "alpha+beta")
+    # beta now carries the merged value, so the octopus's resolution of
+    # the old collision re-applies onto a clean merge and conflicts.
+    result = _octopus_check(lab)
+    assert "resolution in config.txt is stale" in result.stdout
+    assert "the octopus is conflicted" not in result.stdout
+    pj(lab.fork, "restore", "--changes-in", "octopus", "config.txt")
+    solve_landed_after_sync(lab)
+    result = _octopus_check(lab)
+    assert result.returncode == 0, result.stdout
+    assert "the octopus resolves" not in result.stdout
+    assert _octopus_k2(lab) == "k2 = alpha+beta"
+
+
+def solve_landed_after_sync(lab: Lab) -> None:
+    pj(lab.fork, "simplify-parents", "-r", "octopus")
+    pj(lab.fork, "bookmark", "delete", "alpha")
+
+
 def test_init_refuses_an_octopus_that_is_only_on_a_remote(tmp_path: Path) -> None:
     lab = build("absorb", tmp_path / "lab")
     pj(lab.fork, "git", "push", "--remote", "origin", "-b", "octopus")

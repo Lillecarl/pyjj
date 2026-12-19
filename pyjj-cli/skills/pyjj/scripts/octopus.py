@@ -95,17 +95,31 @@ def _resolve(repo: pyjj.Repo, revision: str) -> Commit:
     return repo[revision].raw
 
 
-def _octopus_changes(repo: pyjj.Repo, octo: Commit) -> tuple[list[str], list[str]]:
-    """The octopus's own paths, split: those the plain merge of its parents
-    leaves conflicted (a resolution, which jj re-applies on every rebase of
-    the merge) and the rest (work that belongs in a topic)."""
+@dataclass
+class OctopusChanges:
+    """The octopus's own paths, against the plain merge of its parents."""
+
+    collide: list[str]  # the plain merge conflicts: resolved, or to resolve
+    stale: list[str]  # the octopus conflicts, the plain merge does not
+    own: list[str]  # neither: work that belongs in a topic
+
+
+def _octopus_changes(repo: pyjj.Repo, octo: Commit) -> OctopusChanges:
+    """jj re-applies a merge's own diff on every rebase of it, so a
+    resolution in the octopus survives rewrites. When its topics stop
+    colliding (one landed, or was resolved against the other), the
+    re-applied resolution conflicts with a clean merge: stale."""
     raw = repo.raw
     paths = [e.path for e in octo.diff_from_parents(raw)]
     trial = raw.start_transaction(repo.settings)
     merged = trial.new_commit(repo.settings, list(octo.parent_ids)).write(raw)
-    resolved = [p for p in paths if merged.file_kind(p).endswith("conflict")]
+    collide = [p for p in paths if merged.file_kind(p).endswith("conflict")]
     del trial
-    return resolved, [p for p in paths if p not in resolved]
+    stale = [
+        p for p in paths if p not in collide and octo.file_kind(p).endswith("conflict")
+    ]
+    own = [p for p in paths if p not in collide and p not in stale]
+    return OctopusChanges(collide, stale, own)
 
 
 # -- stale workspaces --------------------------------------------------------
@@ -235,20 +249,28 @@ def check(repo: pyjj.Repo, octopus: str = "octopus") -> Report:
             names.setdefault(b.target_ids[0].hex(), []).append(b.name)
 
     parents = [raw.get_commit(p) for p in octo.parent_ids]
+    changes = OctopusChanges([], [], [])
     if not octo.is_empty(raw):
-        resolved, own = _octopus_changes(repo, octo)
+        changes = _octopus_changes(repo, octo)
+        resolved = [p for p in changes.collide if not octo.file_kind(p).endswith("conflict")]
         if resolved:
             report.note(
                 f"the octopus resolves conflicts between its topics in "
                 f"{', '.join(resolved)}; rewrites keep the resolution "
                 f"(pyjj diff -r {octopus} shows it)"
             )
-        if own:
+        if changes.stale:
             report.problem(
-                f"the octopus {_short(octo)} changes {', '.join(own)}, "
+                f"the octopus's resolution in {', '.join(changes.stale)} is stale: "
+                "its topics no longer collide there (one landed, or took the change)",
+                f"drop it: pyjj restore --changes-in {octopus} " + " ".join(changes.stale),
+            )
+        if changes.own:
+            report.problem(
+                f"the octopus {_short(octo)} changes {', '.join(changes.own)}, "
                 "which no conflict between its topics explains",
                 f"move them into a topic: pyjj squash --from {octopus} --into TOPIC "
-                + " ".join(own),
+                + " ".join(changes.own),
             )
 
     trunk_hex = trunk.id.hex()
@@ -350,8 +372,12 @@ def check(repo: pyjj.Repo, octopus: str = "octopus") -> Report:
         for r in roots:
             if r.id.hex() == octo.id.hex():
                 files = [
-                    f for f in octo.list_files() if octo.file_kind(f).endswith("conflict")
+                    f
+                    for f in octo.list_files()
+                    if octo.file_kind(f).endswith("conflict") and f not in changes.stale
                 ]
+                if not files:
+                    continue  # all stale: reported above, with its own fix
                 report.problem(
                     "the octopus is conflicted, its topics are not: two topics "
                     f"touch the same lines in {', '.join(files)}",
