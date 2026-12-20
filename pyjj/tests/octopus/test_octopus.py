@@ -65,7 +65,7 @@ def solve_squash(lab: Lab) -> None:
 
 def solve_new_topic(lab: Lab) -> None:
     x = _wc(lab)
-    pj(lab.fork, "rebase", "-r", x, "-d", "trunk()")
+    pj(lab.fork, "rebase", "-r", x, "-d", "heads(::octopus & ::trunk())")
     pj(lab.fork, "bookmark", "create", "delta", "-r", x)
     pj(lab.fork, "rebase", "-s", "octopus", "-d", "octopus-", "-d", "delta")
     pj(lab.fork, "new", "octopus")
@@ -83,7 +83,7 @@ def test_adding_a_topic_keeps_every_workspace_on_the_octopus(tmp_path: Path) -> 
     other = _add_workspace(lab, "b")
     pj(lab.fork, "new")
     x = pj(lab.fork, "log", "-r", "@-", "--no-graph", "-T", "{{ change_id_short }}")
-    pj(lab.fork, "rebase", "-r", x, "-d", "trunk()")
+    pj(lab.fork, "rebase", "-r", x, "-d", "heads(::octopus & ::trunk())")
     pj(lab.fork, "bookmark", "create", "delta", "-r", x)
     pj(lab.fork, "rebase", "-s", "octopus", "-d", "octopus-", "-d", "delta")
     pj(other, "workspace", "update-stale")
@@ -380,6 +380,21 @@ def test_lane_solves_new_topic_and_updates_an_idle_workspace(tmp_path: Path) -> 
     assert _on_octopus(idle)
     assert "delta.py" in pj(idle, "file", "list")
     assert _octopus_check(lab).returncode == 0
+
+
+def test_lane_stays_on_the_trunk_the_octopus_has(tmp_path: Path) -> None:
+    """After a fetch trunk() is ahead; a lane on it would pull upstream's
+    new commit into the octopus."""
+    lab = build("new-topic", tmp_path / "lab")
+    old_main = pj(lab.fork, "log", "-r", "trunk()", "--no-graph", "-T", "{{ commit_id }}")
+    lab.upstream_commit("project: add news", lambda at: (at / "NEWS.md").write_text("news\n"))
+    pj(lab.fork, "git", "fetch", "--remote", "upstream")
+    code, out, err = _octopus(lab.fork, "lane", "delta")
+    assert code == 0, err
+    assert out["onto"] == "trunk() under the octopus"
+    parent = pj(lab.fork, "log", "-r", "delta-", "--no-graph", "-T", "{{ commit_id }}")
+    assert parent == old_main
+    assert "NEWS.md" not in pj(lab.fork, "file", "list", "-r", "octopus")
 
 
 def test_check_folds_bookmarks_on_a_tip_and_outside_ones(tmp_path: Path) -> None:

@@ -739,16 +739,25 @@ def lane(
     octopus: str = "octopus",
     dry_run: bool = False,
 ) -> Outcome:
-    """Recipe D: a finished commit becomes topic NAME, on trunk() or
-    stacked on topic ONTO, and a parent of the octopus. `@` ends on the
-    octopus."""
+    """Recipe D: a finished commit becomes topic NAME, on the trunk
+    commit the octopus is built on or stacked on topic ONTO, and a parent
+    of the octopus. `@` ends on the octopus."""
     if name in repo.bookmarks:
         raise Refused(f"bookmark {name} exists; to add a commit to it: move {name}")
     if onto is not None and onto not in repo.bookmarks:
         raise Refused(f"no bookmark {onto} to stack on")
     x = _pick(repo, octopus, revision)
     was_wc = x.id == repo.working_copy.id
-    base = "trunk()" if onto is None else _bm(onto)
+    # Not trunk() itself: when the octopus lags upstream, a lane on the
+    # newer trunk drags upstream's changes into the octopus, and what
+    # consumers build changes far beyond the lane.
+    if onto is not None:
+        base, where = _bm(onto), onto
+    else:
+        found = list(repo.revs(f"heads(::{_bm(octopus)} & ::trunk())"))
+        base, where = "trunk()", "trunk()"
+        if len(found) == 1 and found[0].id != repo["trunk()"].id:
+            base, where = str(found[0].id), f"trunk() under the {octopus}"
 
     def steps_onto(where: str) -> Callable[[pyjj.Transaction], None]:
         def steps(tx: pyjj.Transaction) -> None:
@@ -781,12 +790,10 @@ def lane(
             "TOPIC, else stack the topics first (recipe H)"
         )
         raise Refused(
-            f"{x.change_id[:8]} would conflict on {onto or 'trunk()'} at "
+            f"{x.change_id[:8]} would conflict on {where} at "
             f"{'; '.join(conflicts)}: {hint}"
         )
-    outcome = Outcome(
-        "lane", name, x.change_id, onto or "trunk()", dry_run, restore, trial.octopus
-    )
+    outcome = Outcome("lane", name, x.change_id, where, dry_run, restore, trial.octopus)
     return _finish(repo, outcome, octopus)
 
 

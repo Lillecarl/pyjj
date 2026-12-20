@@ -140,11 +140,14 @@ by accident.
 
 One command: `octopus.py lane NAME`. By hand:
 ```
-pyjj rebase -r X -d 'trunk()'                       # 1. onto trunk, beside the others
+pyjj rebase -r X -d 'heads(::octopus & ::trunk())' # 1. onto the trunk the octopus has, beside the others
 pyjj bookmark create NAME -r X                      # 2. name the topic
 pyjj rebase -s octopus -d 'octopus-' -d NAME        # 3. add it to the merge, keeping the others
 pyjj new octopus                                    # 4. only if X was @
 ```
+Step 1 is not `-d 'trunk()'`: after a fetch, trunk is ahead of the octopus,
+and a lane on it pulls upstream's new commits into the octopus. Upstream
+comes in with a sync (E), not with a new lane.
 Not `rebase -r X -A 'trunk()' -B octopus`: that slides X under every topic.
 Step 3 is `-s`, not `-r`: `-r` leaves the octopus's children, `@` of every
 workspace on it, behind on the old parents.
