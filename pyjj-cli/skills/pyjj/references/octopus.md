@@ -62,6 +62,15 @@ machine output.
 undescribed `@` off the octopus goes back on it, and stale workspaces with an
 empty `@` are updated. Fixes marked `check --fix` are those.
 
+**What builds from the fork pins `octopus-good`, not `octopus`.** A sync
+leaves the octopus conflicted for hours, and jj writes a conflict to git as
+`.jjconflict-side-N/` trees. Opt in once: `pyjj bookmark create octopus-good
+-r octopus`. Then each `check --fix` that ends `OK` with nothing conflicted
+points it at a snapshot: a commit on the octopus's trunk base with the
+octopus's tree, which no rewrite touches. Not a bookmark on the octopus
+itself: jj moves every bookmark and tag on a rewritten commit. Push it with
+the octopus.
+
 A task is done when the check says `OK` and `@` holds only unfinished work.
 NOTE lines never block `OK`; read them, act on the ones your task covers. Do
 not filter them out (`grep -v NOTE`): a sync prediction or a landed lane is a

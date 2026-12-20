@@ -496,6 +496,62 @@ def test_fold_keeps_a_merge_another_workspace_builds_on(tmp_path: Path) -> None:
     assert "builds on it" in str(out["refused"])
 
 
+def _good_at(lab: Lab) -> str:
+    return pj(lab.fork, "log", "-r", "octopus-good", "--no-graph", "-T", "{{ commit_id }}")
+
+
+def _check_fix(lab: Lab) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["pyjj", "python", str(_skill_script()), "check", "--fix"],
+        cwd=lab.fork, capture_output=True, text=True, check=False,
+    )
+
+
+def _same_tree(lab: Lab, a: str, b: str) -> bool:
+    return pj(lab.fork, "diff", "--from", a, "--to", b, "--summary").strip() == ""
+
+
+def test_check_fix_snapshots_the_octopus_as_octopus_good(tmp_path: Path) -> None:
+    lab = build("new-topic", tmp_path / "lab")
+    pj(lab.fork, "bookmark", "create", "octopus-good", "-r", "octopus")
+    assert "follows every rewrite" in _octopus_check(lab).stdout
+    fixed = _check_fix(lab)
+    assert fixed.returncode == 0, fixed.stdout + fixed.stderr
+    assert "fixed: octopus-good = snapshot of the octopus" in fixed.stderr
+    first = _good_at(lab)
+    assert _same_tree(lab, "octopus", "octopus-good")
+    assert pj(lab.fork, "log", "-r", "octopus-good & ::octopus", "--no-graph") == ""
+    code, _, err = _octopus(lab.fork, "lane", "delta")
+    assert code == 0, err
+    result = _octopus_check(lab)
+    assert "octopus-good holds an older octopus tree" in result.stdout
+    assert "not in the octopus" not in result.stdout
+    assert _good_at(lab) == first  # the rewrite left the snapshot alone
+    _check_fix(lab)
+    assert _good_at(lab) != first
+    assert _same_tree(lab, "octopus", "octopus-good")
+    # The old snapshot is abandoned, not left visible beside the new one.
+    snapshots = pj(lab.fork, "log", "-r", "description(substring:snapshot)", "--no-graph",
+                   "-T", "{{ commit_id }}")
+    assert len([s for s in snapshots.splitlines() if s]) == 1
+    assert "octopus-good" not in _octopus_check(lab).stdout
+
+
+def test_check_fix_leaves_octopus_good_on_a_conflicted_octopus(tmp_path: Path) -> None:
+    lab = build("absorb", tmp_path / "lab")
+    pj(lab.fork, "restore")
+    pj(lab.fork, "bookmark", "create", "octopus-good", "-r", "octopus")
+    _check_fix(lab)
+    old = _good_at(lab)
+    pj(lab.fork, "new", "beta", "-m", "beta: tune k2")
+    set_line(lab.fork / "config.txt", "k2", "beta")
+    pj(lab.fork, "bookmark", "set", "beta", "-r", "@")
+    pj(lab.fork, "rebase", "-s", "octopus", "-d", "alpha", "-d", "beta", "-d", "gamma")
+    pj(lab.fork, "new", "octopus")
+    _check_fix(lab)
+    assert _good_at(lab) == old
+
+
 def test_lane_takes_the_committed_parent(tmp_path: Path) -> None:
     """After `pyjj commit`, the finished commit is @- under an empty @."""
     lab = build("new-topic", tmp_path / "lab")

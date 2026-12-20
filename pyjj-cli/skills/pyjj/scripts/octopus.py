@@ -397,7 +397,19 @@ def check(repo: pyjj.Repo, octopus: str = "octopus") -> Report:
     # Maybe a topic made but never merged, maybe an archive or WIP
     # bookmark: only the user knows, so a note.
     outside = _revset(repo, f"bookmarks() & mutable() ~ ::{octopus} ~ {octopus}::")
-    out_names = sorted(n for c in outside for n in names.get(c.id.hex(), []))
+    good = _good(octopus)
+    out_names = sorted(n for c in outside for n in names.get(c.id.hex(), []) if n != good)
+    state = _good_state(repo, octopus)
+    if state == "behind":
+        report.note(
+            f"{good} holds an older octopus tree: what pins it builds that",
+            "check --fix snapshots the octopus once the check is OK and nothing is conflicted",
+        )
+    elif state == "follows":
+        report.note(
+            f"{good} sits in the octopus and follows every rewrite into conflicts",
+            "check --fix turns it into a snapshot of the octopus",
+        )
     if out_names:
         # One line: PR copies and backups would otherwise bury every other note.
         shown = ", ".join(out_names[:6]) + (
@@ -1128,13 +1140,63 @@ def fix(repo: pyjj.Repo, octopus: str = "octopus") -> list[str]:
     return done
 
 
+def _good(octopus: str) -> str:
+    return f"{octopus}-good"
+
+
+def _good_state(repo: pyjj.Repo, octopus: str) -> str:
+    """"" when OCTOPUS-good is absent; else "current", "behind", or
+    "follows" (it sits in the octopus and moves with every rewrite)."""
+    target = repo.bookmarks.get(_good(octopus))
+    octo = repo.get(_bm(octopus))
+    if target is None or octo is None or len(target.targets) != 1:
+        return ""
+    at = target.targets[0]
+    if repo.revs(f"{at.id} & ::{octo.id}").count():
+        return "follows"
+    return "behind" if at.raw.diff(octo.raw) else "current"
+
+
+def promote_good(repo: pyjj.Repo, octopus: str = "octopus") -> str:
+    """Point OCTOPUS-good at a snapshot of the octopus: a commit on the
+    octopus's trunk base with the octopus's tree. Only if the bookmark
+    exists and the octopus holds no conflict.
+
+    Not the octopus itself: jj moves every bookmark and tag on a commit
+    it rewrites, so a bookmark there follows a sync into its conflicts.
+    Nothing rewrites the snapshot, so consumers that pin it keep the last
+    clean tree while a sync takes hours."""
+    good = _good(octopus)
+    state = _good_state(repo, octopus)
+    if state in ("", "current") or repo.revs(f"conflicts() & ::{_bm(octopus)}").count():
+        return ""
+    old = repo.bookmarks[good].targets[0]
+    octo = repo[_bm(octopus)]
+    base = list(repo.revs(f"heads(::{octo.id} & ::trunk())"))
+    with repo.transaction(f"octopus check --fix: {good} snapshots the octopus") as tx:
+        snap = tx.new(
+            base[0] if len(base) == 1 else "trunk()",
+            f"{good}: snapshot of {octopus} {octo.change_id[:8]}\n\n"
+            f"The tree of {octo.id}. Written by octopus check --fix.",
+            edit=False,
+        )
+        snap = tx.restore(into=snap, from_=_bm(octopus))
+        if state == "behind" and old.description.startswith(f"{good}: snapshot"):
+            tx.abandon(old)
+        tx.bookmarks[good] = snap
+    return f"{good} = snapshot of the octopus {octo.change_id[:8]}"
+
+
 def run(repo: pyjj.Repo, args: argparse.Namespace) -> int:
     repo = repo.snapshot()
     if args.verb == "check":
         fixed = fix(repo, args.octopus) if args.fix else []
+        report = check(repo, args.octopus)
+        if args.fix and report.ok and (moved := promote_good(repo, args.octopus)):
+            fixed.append(moved)
+            report = check(repo, args.octopus)
         for line in fixed:
             _note(f"fixed: {line}")
-        report = check(repo, args.octopus)
         if args.json:
             print(json.dumps({**asdict(report), "ok": report.ok, "fixed": fixed}, indent=2))
         else:
@@ -1177,7 +1239,8 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         "--fix",
         action="store_true",
         help="first apply the fixes that cannot lose work: update stale workspaces "
-        "whose @ is empty, put an empty @ back on the octopus",
+        "whose @ is empty, put an empty @ back on the octopus; when the check is OK, "
+        "point an existing OCTOPUS-good bookmark at a snapshot of the octopus",
     )
     it = sub.add_parser("init", help="Join topics in a new octopus, with @ on it")
     it.add_argument("topics", nargs="+", metavar="TOPIC", help="topic bookmarks, in order")
