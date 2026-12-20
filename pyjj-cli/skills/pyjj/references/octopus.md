@@ -62,6 +62,11 @@ machine output.
 undescribed `@` off the octopus goes back on it, and stale workspaces with an
 empty `@` are updated. Fixes marked `check --fix` are those.
 
+Numbered files a build applies in order (`patches/0042-*.patch`, migrations):
+`pyjj config set --repo pyjj.octopus.numbered-dirs '["patches"]'`. The check
+then reports two lanes that add one number, and a lane number that trunk
+already uses for another file (fetch first: upstream may have just taken it).
+
 **What builds from the fork pins `octopus-good`, not `octopus`.** A sync
 leaves the octopus conflicted for hours, and jj writes a conflict to git as
 `.jjconflict-side-N/` trees. Opt in once: `pyjj bookmark create octopus-good

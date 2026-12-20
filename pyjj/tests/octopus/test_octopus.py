@@ -496,6 +496,40 @@ def test_fold_keeps_a_merge_another_workspace_builds_on(tmp_path: Path) -> None:
     assert "builds on it" in str(out["refused"])
 
 
+def _add_to_topic(lab: Lab, topic: str, path: str, text: str) -> None:
+    pj(lab.fork, "new", topic, "-m", f"{topic}: add {path}")
+    (lab.fork / path).parent.mkdir(parents=True, exist_ok=True)
+    (lab.fork / path).write_text(text)
+    pj(lab.fork, "bookmark", "set", topic, "-r", "@")
+
+
+def test_check_names_numbered_files_that_collide(tmp_path: Path) -> None:
+    lab = build("absorb", tmp_path / "lab")
+    pj(lab.fork, "restore")
+    pj(lab.fork, "config", "set", "--repo", "pyjj.octopus.numbered-dirs", '["patches"]')
+    _add_to_topic(lab, "alpha", "patches/0002-alpha.patch", "alpha\n")
+    _add_to_topic(lab, "beta", "patches/0002-beta.patch", "beta\n")
+    _add_to_topic(lab, "gamma", "patches/0003-gamma.patch", "gamma\n")
+    pj(lab.fork, "rebase", "-s", "octopus", "-d", "alpha", "-d", "beta", "-d", "gamma")
+    pj(lab.fork, "new", "octopus")
+    result = _octopus_check(lab)
+    assert result.returncode == 1
+    assert "topics alpha and beta both add number 2 in patches" in result.stdout
+    assert "gamma" not in result.stdout.split("PROBLEM", 1)[1]
+
+    def upstream(at: Path) -> None:
+        (at / "patches").mkdir(exist_ok=True)
+        (at / "patches" / "0003-upstream.patch").write_text("upstream\n")
+
+    lab.upstream_commit("project: a patch of its own", upstream)
+    pj(lab.fork, "git", "fetch", "--remote", "upstream")
+    result = _octopus_check(lab)
+    assert (
+        "topic gamma adds patches/0003-gamma.patch; trunk() has number 3 as "
+        "patches/0003-upstream.patch" in result.stdout
+    )
+
+
 def _good_at(lab: Lab) -> str:
     return pj(lab.fork, "log", "-r", "octopus-good", "--no-graph", "-T", "{{ commit_id }}")
 

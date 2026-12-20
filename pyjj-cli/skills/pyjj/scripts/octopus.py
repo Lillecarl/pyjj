@@ -26,6 +26,7 @@ from __future__ import annotations
 import argparse
 import itertools
 import json
+import re
 import subprocess
 import sys
 from dataclasses import asdict, dataclass, field
@@ -258,6 +259,51 @@ def update_safe_stale(repo: pyjj.Repo) -> tuple[list[str], list[StaleWorkspace]]
         pyjj.open(ws.root, snapshot=False).update_stale()
         updated.append(ws.name)
     return updated, left
+
+
+_NUMBER = re.compile(r"^(\d+)")
+
+
+def _numbers(files: list[str]) -> dict[int, set[str]]:
+    found: dict[int, set[str]] = {}
+    for f in files:
+        if m := _NUMBER.match(f.rsplit("/", 1)[-1]):
+            found.setdefault(int(m.group(1)), set()).add(f)
+    return found
+
+
+def _numbered(
+    repo: pyjj.Repo, tips: dict[str, Commit], trunk: Commit, report: Report
+) -> None:
+    """Directories of numbered files (patch series, migrations), from
+    `pyjj.octopus.numbered-dirs`. A build applies them in number order, so
+    two sources taking one number interleave or clash: upstream took the
+    numbers a lane used, or two lanes picked the same one."""
+    for d in repo.config("pyjj.octopus.numbered-dirs", list) or []:
+        d = d.rstrip("/")
+        upstream = _numbers(trunk.list_files([d]))
+        top = max(upstream, default=0)
+        added: dict[str, dict[int, set[str]]] = {}
+        for name, tip in tips.items():
+            base = _revset(repo, f"heads(::{tip.id.hex()} & ::trunk())")
+            before = set(base[0].list_files([d])) if len(base) == 1 else set()
+            added[name] = _numbers([f for f in tip.list_files([d]) if f not in before])
+        for name, nums in added.items():
+            for n, files in sorted(nums.items()):
+                if theirs := upstream.get(n, set()) - files:
+                    report.problem(
+                        f"topic {name} adds {', '.join(sorted(files))}; trunk() has number "
+                        f"{n} as {', '.join(sorted(theirs))}",
+                        f"renumber it above {top} in the lane (skill I)",
+                    )
+        for (a, na), (b, nb) in itertools.combinations(added.items(), 2):
+            for n in sorted(set(na) & set(nb)):
+                if na[n] != nb[n]:
+                    report.problem(
+                        f"topics {a} and {b} both add number {n} in {d}: "
+                        f"{', '.join(sorted(na[n] | nb[n]))}",
+                        f"renumber one of them above {max([top, *na, *nb])} (skill I)",
+                    )
 
 
 def check(repo: pyjj.Repo, octopus: str = "octopus") -> Report:
@@ -549,6 +595,8 @@ def check(repo: pyjj.Repo, octopus: str = "octopus") -> Report:
                 + " ".join(files)
                 + "; if it landed, drop the lane (skill G)",
             )
+
+    _numbered(repo, tips, trunk, report)
 
     # Work left on the octopus by no workspace: a recipe that ended with
     # `pyjj new octopus` while @ still held unfinished work.
