@@ -54,7 +54,10 @@ undescribed `@` off the octopus goes back on it, and stale workspaces with an
 empty `@` are updated. Fixes marked `check --fix` are those.
 
 A task is done when the check says `OK` and `@` holds only unfinished work.
-NOTE lines never block `OK`; read them, act on the ones your task covers.
+NOTE lines never block `OK`; read them, act on the ones your task covers. Do
+not filter them out (`grep -v NOTE`): a sync prediction or a landed lane is a
+NOTE. Several bookmarks on one lane tip are one topic (`also pr/x`); bookmarks
+outside the octopus share one NOTE.
 
 ## Commands: prefer them to the recipes
 

@@ -53,6 +53,7 @@ class Topic:
     commits: int
     stacked_on: list[str] = field(default_factory=list)
     merges: list[str] = field(default_factory=list)
+    aliases: list[str] = field(default_factory=list)  # other bookmarks on the tip
 
 
 @dataclass
@@ -85,6 +86,12 @@ def _short(c: Commit) -> str:
 def _label(c: Commit) -> str:
     subject = (c.description.splitlines() or ["(no description set)"])[0]
     return f"{_short(c)} {subject}"
+
+
+def _by_rank(names: list[str]) -> list[str]:
+    """Bookmarks on one commit, the topic's own name first: a PR or
+    backup bookmark on a lane tip is `pr/x`, the lane is `x`."""
+    return sorted(names, key=lambda n: ("/" in n, len(n), n))
 
 
 def _revset(repo: pyjj.Repo, revisions: str) -> list[Commit]:
@@ -302,6 +309,7 @@ def check(repo: pyjj.Repo, octopus: str = "octopus") -> Report:
 
     trunk_hex = trunk.id.hex()
     tips: dict[str, Commit] = {}
+    aliases: dict[str, list[str]] = {}
     for p in parents:
         own = [n for n in names.get(p.id.hex(), []) if n != octopus]
         if p.id.hex() == trunk_hex:
@@ -331,14 +339,15 @@ def check(repo: pyjj.Repo, octopus: str = "octopus") -> Report:
             )
             tips[_short(p)] = p
         else:
-            for n in own:
-                tips[n] = p
+            first, *rest = _by_rank(own)
+            tips[first] = p
+            aliases[first] = rest
 
     behind = []
     for name, tip in tips.items():
         lane = _revset(repo, f"::{tip.id.hex()} ~ ::trunk()")
         roots = _revset(repo, f"roots(::{tip.id.hex()} ~ ::trunk())")
-        info = Topic(tip=_label(tip), commits=len(lane))
+        info = Topic(tip=_label(tip), commits=len(lane), aliases=aliases.get(name, []))
         if len(tip.parent_ids) > 1:
             info.merges = [
                 names.get(p.hex(), [raw.get_commit(p).change_id.reverse_hex()[:8]])[0]
@@ -361,14 +370,14 @@ def check(repo: pyjj.Repo, octopus: str = "octopus") -> Report:
                 f" ~ {p.hex()}" for p in tip.parent_ids if len(tip.parent_ids) > 1
             )
         )
-        stacked_on = [
-            n for c in below for n in names.get(c.id.hex(), []) if n != octopus
-        ]
-        if stacked_on:
-            info.stacked_on = stacked_on
+        marked = [c for c in below if names.get(c.id.hex())]
+        if marked:
+            # Only the nearest: a deep stack would list every lane under it.
+            nearest = _revset(repo, f"heads({'|'.join(c.id.hex() for c in marked)})")
+            info.stacked_on = [_by_rank(names[c.id.hex()])[0] for c in nearest]
             own = _revset(repo,
                 f"(::{tip.id.hex()} ~ ::trunk())"
-                + "".join(f" ~ ::{c.id.hex()}" for c in below if names.get(c.id.hex()))
+                + "".join(f" ~ ::{c.id.hex()}" for c in marked)
             )
             info.commits = len(own)
         if not lane:
@@ -386,12 +395,17 @@ def check(repo: pyjj.Repo, octopus: str = "octopus") -> Report:
     # Maybe a topic made but never merged, maybe an archive or WIP
     # bookmark: only the user knows, so a note.
     outside = _revset(repo, f"bookmarks() & mutable() ~ ::{octopus} ~ {octopus}::")
-    for c in outside:
-        for n in names.get(c.id.hex(), []):
-            report.note(
-                f"bookmark {n} is not in the octopus",
-                f"if {n} is a topic: pyjj rebase -s {octopus} -d '{octopus}-' -d {n}",
-            )
+    out_names = sorted(n for c in outside for n in names.get(c.id.hex(), []))
+    if out_names:
+        # One line: PR copies and backups would otherwise bury every other note.
+        shown = ", ".join(out_names[:6]) + (
+            f" and {len(out_names) - 6} more" if len(out_names) > 6 else ""
+        )
+        many = len(out_names) > 1
+        report.note(
+            f"bookmark{'s' if many else ''} {shown} {'are' if many else 'is'} not in the octopus",
+            f"if one is a topic: pyjj rebase -s {octopus} -d '{octopus}-' -d NAME",
+        )
 
     conflicted = _revset(repo, f"conflicts() & ::{octopus}+")
     if conflicted:
@@ -650,13 +664,14 @@ def _rewrite(
 
 
 def _topics(repo: pyjj.Repo, octopus: str) -> list[str]:
+    """One name per octopus parent, as the check names it."""
     octo = repo[_bm(octopus)]
     parents = {p.id for p in octo.parents}
-    return sorted(
-        b.name
-        for b in repo.bookmarks.values()
-        if len(b.targets) == 1 and b.targets[0].id in parents and b.name != octopus
-    )
+    on: dict[object, list[str]] = {}
+    for b in repo.bookmarks.values():
+        if len(b.targets) == 1 and b.targets[0].id in parents and b.name != octopus:
+            on.setdefault(b.targets[0].id, []).append(b.name)
+    return sorted(_by_rank(names)[0] for names in on.values())
 
 
 def _finish(repo: pyjj.Repo, outcome: Outcome, octopus: str) -> Outcome:
@@ -946,7 +961,7 @@ def export(
 def render(report: Report) -> str:
     lines = [f"trunk    {report.trunk}", f"octopus  {report.octopus}"]
     for name, info in report.topics.items():
-        extra = ""
+        extra = f"  (also {', '.join(info.aliases)})" if info.aliases else ""
         if info.stacked_on:
             extra += f"  stacked on {', '.join(info.stacked_on)}"
         if info.merges:

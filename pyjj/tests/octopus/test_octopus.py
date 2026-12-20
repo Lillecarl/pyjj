@@ -382,6 +382,21 @@ def test_lane_solves_new_topic_and_updates_an_idle_workspace(tmp_path: Path) -> 
     assert _octopus_check(lab).returncode == 0
 
 
+def test_check_folds_bookmarks_on_a_tip_and_outside_ones(tmp_path: Path) -> None:
+    lab = build("absorb", tmp_path / "lab")
+    pj(lab.fork, "restore")
+    pj(lab.fork, "bookmark", "create", "pr/alpha", "-r", "alpha")
+    for name in ("up/beta", "backup/gamma"):
+        pj(lab.fork, "new", "main", "-m", name)
+        pj(lab.fork, "bookmark", "create", name, "-r", "@")
+    pj(lab.fork, "new", "octopus")
+    result = _octopus_check(lab)
+    assert result.returncode == 0, result.stdout
+    assert "(also pr/alpha)" in result.stdout
+    assert "topic    pr/alpha" not in result.stdout
+    assert "bookmarks backup/gamma, up/beta are not in the octopus" in result.stdout
+
+
 def test_lane_takes_the_committed_parent(tmp_path: Path) -> None:
     """After `pyjj commit`, the finished commit is @- under an empty @."""
     lab = build("new-topic", tmp_path / "lab")
