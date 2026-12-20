@@ -1064,7 +1064,7 @@ def run(repo: pyjj.Repo, args: argparse.Namespace) -> int:
             outcome = init(repo, args.topics, args.octopus, args.dry_run)
         else:
             outcome = move(repo, args.topic, args.revision, args.octopus, args.dry_run)
-    except Refused as e:
+    except (Refused, *_ERRORS) as e:
         _note(f"refused: {e}")
         print(json.dumps({"ok": False, "refused": str(e)}, indent=2))
         return 1
