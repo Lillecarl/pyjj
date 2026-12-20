@@ -610,6 +610,39 @@ working copy empty on top of the octopus.
 )((collide, _collide_check))
 
 
+def integ(lab: Lab) -> None:
+    """The collide state, resolved the old way: in a pairwise merge
+    integ/alpha-beta under the octopus."""
+    f = lab.fork
+    collide(lab)
+    pj(f, "new", "alpha", "beta", "-m", "integrate: alpha + beta")
+    write(f / "config.txt", pj(f, "file", "show", "-r", "alpha", "config.txt"))
+    set_line(f / "config.txt", "k2", "alpha+beta")
+    pj(f, "bookmark", "create", "integ/alpha-beta", "-r", "@")
+    pj(f, "rebase", "-s", "octopus", "-d", "integ/alpha-beta", "-d", "gamma")
+    pj(f, "new", "octopus")
+
+
+def _integ_check(lab: Lab, s: State) -> list[str]:
+    bad = _collide_check(lab, s)
+    if "integ/alpha-beta" in s.bookmarks:
+        bad.append("the integ/alpha-beta bookmark is still there")
+    return bad
+
+
+scenario(
+    "integ",
+    """
+Topics alpha and beta both set `k2` in config.txt. An older agent resolved
+that in a pairwise merge, bookmark `integ/alpha-beta`, and the octopus joins
+that merge and gamma. Bring the fork to the current shape: the octopus's
+parents are the three topic tips and k2 stays `alpha+beta` in the octopus.
+Keep the topics as they are, leave no conflicts, and leave the working copy
+empty on top of the octopus.
+""",
+)((integ, _integ_check))
+
+
 # -- entry points -----------------------------------------------------------
 
 

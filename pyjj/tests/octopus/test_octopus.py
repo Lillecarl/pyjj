@@ -161,8 +161,13 @@ def solve_collide(lab: Lab) -> None:
     _resolve_k2(lab, "alpha+beta")
 
 
+def solve_integ(lab: Lab) -> None:
+    pj(lab.fork, "python", str(_skill_script()), "fold")
+
+
 SOLUTIONS = {
     "collide": solve_collide,
+    "integ": solve_integ,
     "absorb": solve_absorb,
     "move": solve_move,
     "squash": solve_squash,
@@ -431,29 +436,13 @@ def test_check_names_a_lane_upstream_took_as_other_commits(tmp_path: Path) -> No
     assert "topic alpha makes" not in result.stdout
 
 
-def _integ_chain(lab: Lab) -> None:
-    """beta collides with alpha on k2, resolved in a pairwise merge
-    integ/alpha-beta; the octopus joins that merge and gamma."""
-    pj(lab.fork, "restore")
-    pj(lab.fork, "new", "beta", "-m", "beta: tune k2")
-    set_line(lab.fork / "config.txt", "k2", "beta")
-    pj(lab.fork, "bookmark", "set", "beta", "-r", "@")
-    pj(lab.fork, "new", "alpha", "beta", "-m", "integrate: alpha + beta")
-    (lab.fork / "config.txt").write_text(pj(lab.fork, "file", "show", "-r", "alpha", "config.txt"))
-    set_line(lab.fork / "config.txt", "k2", "alpha+beta")
-    pj(lab.fork, "bookmark", "create", "integ/alpha-beta", "-r", "@")
-    pj(lab.fork, "rebase", "-s", "octopus", "-d", "integ/alpha-beta", "-d", "gamma")
-    pj(lab.fork, "new", "octopus")
-
-
 def _parents(lab: Lab, rev: str) -> list[str]:
     out = pj(lab.fork, "log", "-r", f"parents({rev})", "--no-graph", "-T", "{{ subject }}")
     return sorted(line for line in out.splitlines() if line)
 
 
 def test_fold_takes_an_integration_merge_into_the_octopus(tmp_path: Path) -> None:
-    lab = build("absorb", tmp_path / "lab")
-    _integ_chain(lab)
+    lab = build("integ", tmp_path / "lab")
     before = _last_op(lab)
     code, out, err = _octopus(lab.fork, "fold", "--dry-run")
     assert code == 0, err
@@ -471,8 +460,7 @@ def test_fold_takes_an_integration_merge_into_the_octopus(tmp_path: Path) -> Non
 
 
 def test_fold_keeps_a_merge_with_work_of_its_own(tmp_path: Path) -> None:
-    lab = build("absorb", tmp_path / "lab")
-    _integ_chain(lab)
+    lab = build("integ", tmp_path / "lab")
     pj(lab.fork, "new", "integ/alpha-beta")
     (lab.fork / "extra.txt").write_text("lane work\n")
     pj(lab.fork, "squash")
@@ -487,8 +475,7 @@ def test_fold_keeps_a_merge_with_work_of_its_own(tmp_path: Path) -> None:
 
 
 def test_fold_keeps_a_merge_another_workspace_builds_on(tmp_path: Path) -> None:
-    lab = build("absorb", tmp_path / "lab")
-    _integ_chain(lab)
+    lab = build("integ", tmp_path / "lab")
     pj(lab.fork, "workspace", "add", "--name", "w", "-r", "integ/alpha-beta",
        str(tmp_path / "lab" / "w"))
     code, out, _ = _octopus(lab.fork, "fold")
