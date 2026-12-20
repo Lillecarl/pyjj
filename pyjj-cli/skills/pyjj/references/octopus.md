@@ -20,7 +20,10 @@ Setup, once per fork: pin `trunk()` to the project, because the fork's own
 ```
 pyjj config set --repo 'revset-aliases."trunk()"' 'main@upstream'
 ```
-The check reports a `trunk()` that is not on the upstream remote.
+`upstream` here and below = the remote of the project itself. Some forks name
+it `origin` and the fork remote something else: read `pyjj git remote list`
+and use that name. The check reports a `trunk()` that is not on a remote
+named `upstream`, when one exists.
 
 - **Topic**: a bookmark on the last commit of its lane. A lane starts on
   `trunk()`, or on another topic when stacked (section H).
