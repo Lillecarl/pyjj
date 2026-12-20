@@ -25,6 +25,12 @@ it `origin` and the fork remote something else: read `pyjj git remote list`
 and use that name. The check reports a `trunk()` that is not on a remote
 named `upstream`, when one exists.
 
+**Build and test the octopus, never a lane alone.** The octopus with every
+lane in it is what gets verified, also before a PR or a push. A lane alone is
+never built, run on hardware, or given its own workspace for testing: in a
+large project each lane build is a separate full rebuild. Two lanes where one
+needs the other to work: stack them (H), and their PRs name each other.
+
 - **Topic**: a bookmark on the last commit of its lane. A lane starts on
   `trunk()`, or on another topic when stacked (section H).
 - **Octopus**: merge of every topic tip. Holds nothing but resolutions of
@@ -288,6 +294,7 @@ Writes `DIR/<topic>/0001-*.patch ...` (`git format-patch`) and
 Each lane is rebased onto today's `trunk()` first, in a trial that writes
 nothing, so every series applies with `git am` on trunk alone. A stacked lane's
 series applies after the series of the lane it stacks on (`on` in the JSON).
+That is a text check, not a test: still build only the octopus.
 
 - Exit 1 when a lane would conflict on trunk: it is listed in `stale` and gets
   no series. Fix: sync and resolve (E, F), export again.
