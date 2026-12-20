@@ -373,8 +373,10 @@ def check(repo: pyjj.Repo, octopus: str = "octopus") -> Report:
         marked = [c for c in below if names.get(c.id.hex())]
         if marked:
             # Only the nearest: a deep stack would list every lane under it.
+            # A merge tip integrates its parents' lanes (info.merges): no stack.
             nearest = _revset(repo, f"heads({'|'.join(c.id.hex() for c in marked)})")
-            info.stacked_on = [_by_rank(names[c.id.hex()])[0] for c in nearest]
+            if not info.merges:
+                info.stacked_on = [_by_rank(names[c.id.hex()])[0] for c in nearest]
             own = _revset(repo,
                 f"(::{tip.id.hex()} ~ ::trunk())"
                 + "".join(f" ~ ::{c.id.hex()}" for c in marked)
