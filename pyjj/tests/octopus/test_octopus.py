@@ -598,6 +598,21 @@ def test_pr_adopts_an_older_copy_on_trunk(tmp_path: Path) -> None:
     assert "BETA_1 = 1\n" in pj(lab.fork, "file", "show", "-r", "up/beta", "beta.py")
 
 
+def test_check_names_lines_a_sync_resolution_dropped(tmp_path: Path) -> None:
+    """Resolving alpha's sync conflict with upstream's side drops the line
+    alpha exists to add. The recipe's resolution keeps it: no note."""
+    lab = build("sync", tmp_path / "lab")
+    pj(lab.fork, "git", "fetch", "--remote", "upstream")
+    pj(lab.fork, "rebase", "-b", "octopus", "-d", "trunk()", "--skip-emptied")
+    _resolve_k2(lab, "upstream")
+    result = _octopus_check(lab)
+    assert "alpha: tune k2 lacks lines it added before its last rebase" in result.stdout
+    assert "config.txt: 'k2 = alpha'" in result.stdout
+    good = build("sync", tmp_path / "good")
+    solve_sync(good)
+    assert "lacks lines" not in _octopus_check(good).stdout
+
+
 def _good_at(lab: Lab) -> str:
     return pj(lab.fork, "log", "-r", "octopus-good", "--no-graph", "-T", "{{ commit_id }}")
 

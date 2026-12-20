@@ -307,6 +307,46 @@ def _numbered(
                     )
 
 
+def _added_lines(c: Commit, raw: pyjj.raw.ReadonlyRepo) -> dict[str, set[bytes]]:
+    paths = [e.path for e in c.diff_from_parents(raw)]
+    before = c.parent_contents(raw, paths)
+    added: dict[str, set[bytes]] = {}
+    for p in paths:
+        if c.file_kind(p) != "file":
+            continue
+        old = set((before.get(p) or b"").splitlines())
+        new = {line for line in c.read_file(p).splitlines() if line.strip() and line not in old}
+        if new:
+            added[p] = new
+    return added
+
+
+def _lost_lines(repo: pyjj.Repo, c: Commit) -> tuple[Commit, dict[str, list[bytes]]] | None:
+    """Lines a lane commit added before its last rebase and lacks now,
+    when a conflict resolution came in between. A resolution that keeps
+    one side drops the commit's own lines without a trace; a deliberate
+    edit with no conflict is left alone."""
+    raw = repo.raw
+    entries = raw.evolution_log([c.id], limit=30)
+    parents = list(c.parent_ids)
+    conflicted = False
+    for e in entries[1:]:
+        v = e.commit
+        if v.change_id != c.change_id:
+            continue  # a squashed-in scratch commit, not a version of c
+        if list(v.parent_ids) != parents:
+            if not conflicted or v.has_conflict:
+                return None
+            lost: dict[str, list[bytes]] = {}
+            for path, lines in _added_lines(v, raw).items():
+                now = set(c.read_file(path).splitlines()) if c.file_kind(path) == "file" else set()
+                if gone := sorted(lines - now):
+                    lost[path] = gone
+            return (v, lost) if lost else None
+        conflicted = conflicted or v.has_conflict
+    return None
+
+
 def check(repo: pyjj.Repo, octopus: str = "octopus") -> Report:
     report = Report()
     raw = repo.raw
@@ -622,6 +662,18 @@ def check(repo: pyjj.Repo, octopus: str = "octopus") -> Report:
             )
 
     _numbered(repo, tips, trunk, report)
+
+    for c in _revset(repo, f"::{octopus} ~ ::trunk() ~ merges() ~ conflicts()"):
+        if found := _lost_lines(repo, c):
+            was, lost = found
+            path, lines = next(iter(lost.items()))
+            report.note(
+                f"{_label(c)} lacks lines it added before its last rebase, dropped while "
+                f"a conflict was resolved: {path}: {lines[0].decode(errors='replace')!r}"
+                + (f" and {sum(map(len, lost.values())) - 1} more" if sum(map(len, lost.values())) > 1 else ""),
+                f"compare: pyjj interdiff --from {was.id.hex()[:12]} --to {_short(c)}; "
+                f"put back what belongs: pyedit -r {_short(c)} (skill I)",
+            )
 
     # Work left on the octopus by no workspace: a recipe that ended with
     # `pyjj new octopus` while @ still held unfinished work.

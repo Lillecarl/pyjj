@@ -223,7 +223,9 @@ Apply the `%%%%%%%` diff to the `+++++++` text and keep the result. An
 octopus conflict has one `%%%%%%%` block per further topic; apply each. Every one
 of those lines, the `\\\\\\\` one too, goes. `pyjj file show` refuses a
 conflicted file; read it from the working directory after step 1. The check
-flags marker lines that a resolution left behind.
+flags marker lines that a resolution left behind, and notes a lane commit
+that lacks lines it added before the rebase: a resolution that kept one
+side. Read the interdiff it names; put back what the lane still needs (I).
 
 **Never `pyjj resolve --tool :ours` or `:theirs` during a sync.** They take
 one side's whole file and drop upstream's other changes to it.
