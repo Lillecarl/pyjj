@@ -24,6 +24,7 @@ Predictions use the trunk() the repository has now. Fetch first
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import itertools
 import json
 import re
@@ -444,7 +445,31 @@ def check(repo: pyjj.Repo, octopus: str = "octopus") -> Report:
     # bookmark: only the user knows, so a note.
     outside = _revset(repo, f"bookmarks() & mutable() ~ ::{octopus} ~ {octopus}::")
     good = _good(octopus)
-    out_names = sorted(n for c in outside for n in names.get(c.id.hex(), []) if n != good)
+    prs = {}
+    for name in tips:
+        branch = _pr_branch(repo, name)
+        if branch in repo.bookmarks:
+            prs[branch] = name
+    out_names = sorted(
+        n for c in outside for n in names.get(c.id.hex(), []) if n != good and n not in prs
+    )
+    copies = []
+    for branch, name in prs.items():
+        tail = _pr_tail(repo, name, branch)
+        if not tail.built_on:
+            copies.append(name)
+        elif tail.fixes or tail.mixed:
+            report.problem(
+                f"{branch} has changes the lane and the octopus lack: "
+                + "; ".join(f"{c.change_id[:8]} {c.subject}" for c in tail.fixes + tail.mixed),
+                f"move them into the lane: octopus.py pr {name}",
+            )
+    if copies:
+        report.note(
+            "PR branches not built on its lane, older copies that drift: "
+            + ", ".join(_pr_branch(repo, n) for n in copies),
+            "per topic: octopus.py pr TOPIC --adopt",
+        )
     state = _good_state(repo, octopus)
     if state == "behind":
         report.note(
@@ -1030,6 +1055,120 @@ def fold(
     return outcome
 
 
+def _pr_branch(repo: pyjj.Repo, topic: str) -> str:
+    return (repo.config("pyjj.octopus.pr-prefix") or "up/") + topic
+
+
+def _pr_only(repo: pyjj.Repo, path: str) -> bool:
+    """A path upstream wants in the PR but the fork does not carry (a
+    changeset entry, a release note), from `pyjj.octopus.pr-only` globs."""
+    globs = repo.config("pyjj.octopus.pr-only", list) or []
+    return any(fnmatch.fnmatchcase(path, g) for g in globs)
+
+
+@dataclass
+class PrTail:
+    built_on: bool  # the PR branch descends from the topic tip
+    fixes: list[pyjj.Commit] = field(default_factory=list)  # tail commits the lane lacks
+    mixed: list[pyjj.Commit] = field(default_factory=list)  # fix and PR-only paths in one
+
+
+def _pr_tail(repo: pyjj.Repo, topic: str, branch: str) -> PrTail:
+    if not repo.revs(f"{_bm(topic)} & ::{_bm(branch)}").count():
+        return PrTail(built_on=False)
+    tail = PrTail(built_on=True)
+    for c in repo.revs(f"{_bm(topic)}..{_bm(branch)}"):
+        kinds = {_pr_only(repo, e.path) for e in c.raw.diff_from_parents(repo.raw)}
+        if kinds == {False}:
+            tail.fixes.append(c)
+        elif kinds == {True, False}:
+            tail.mixed.append(c)
+    return tail
+
+
+@dataclass
+class Pr(Outcome):
+    branch: str = ""
+    moved: list[str] = field(default_factory=list)  # review fixes moved into the lane
+    adopted: list[str] = field(default_factory=list)  # PR-only files taken from an old copy
+    differs: list[str] = field(default_factory=list)  # other files the old copy had otherwise
+
+
+def pr(
+    repo: pyjj.Repo,
+    topic: str,
+    octopus: str = "octopus",
+    adopt: bool = False,
+    dry_run: bool = False,
+) -> Pr:
+    """Keep TOPIC's PR branch (`up/TOPIC`) as the lane plus a tail of
+    PR-only commits. Lane rewrites and syncs carry the tail along, so
+    there is no second copy to drift. Review fixes made on the branch
+    move into the lane, and with it into the octopus."""
+    if topic not in repo.bookmarks:
+        raise Refused(f"no bookmark {topic}")
+    if not repo.revs(f"{_bm(topic)} & ::{_bm(octopus)}").count():
+        raise Refused(f"{topic} is not in the {octopus}")
+    branch = _pr_branch(repo, topic)
+    out = Pr("pr", topic, repo[_bm(topic)].change_id, "", dry_run, repo.operation.id[:12],
+             branch=branch)
+    steps: Callable[[pyjj.Transaction], None]
+
+    if branch not in repo.bookmarks:
+        def steps(tx: pyjj.Transaction) -> None:
+            tx.bookmarks[branch] = tx[_bm(topic)]
+    elif not (tail := _pr_tail(repo, topic, branch)).built_on:
+        if not adopt:
+            raise Refused(
+                f"{branch} is not built on {topic} (an older copy?): compare with "
+                f"pyjj diff --from {topic} --to {branch}; rerun with --adopt to rebuild "
+                f"{branch} on {topic}, taking its PR-only files"
+            )
+        old = repo[_bm(branch)]
+        files = [e.path for e in repo[_bm(topic)].raw.diff(old.raw)]
+        out.adopted = [f for f in files if _pr_only(repo, f)]
+        out.differs = [f for f in files if not _pr_only(repo, f)]
+
+        def steps(tx: pyjj.Transaction) -> None:
+            on = tx[_bm(topic)]
+            if out.adopted:
+                tail_commit = tx.new(on, f"{topic}: files only upstream takes", edit=False)
+                on = tx.restore(out.adopted, into=tail_commit, from_=old)
+            tx.bookmarks[branch] = on
+    else:
+        if tail.mixed:
+            c = tail.mixed[0]
+            raise Refused(
+                f"{c.change_id[:8]} on {branch} mixes PR-only paths with lane changes: "
+                f"pyjj split -r {c.change_id[:8]} PR-ONLY-PATHS, then pr {topic} again"
+            )
+        if not tail.fixes:
+            raise Refused(f"{branch} holds nothing the lane lacks: nothing to do")
+        out.moved = [f"{c.change_id[:8]} {c.subject}" for c in tail.fixes]
+        ids = [c.change_id for c in tail.fixes]
+        rest = [c.change_id for c in repo.revs(f"{_bm(topic)}..{_bm(branch)}")
+                if c.change_id not in ids]
+
+        def steps(tx: pyjj.Transaction) -> None:
+            tx.rebase(revisions="|".join(ids), after=_bm(topic))
+            tx.bookmarks[topic] = tx[f"heads({'|'.join(ids)})"]
+            # The branch may sit on a fix, which now ends the lane.
+            tx.bookmarks[branch] = tx[f"heads({'|'.join(rest)})" if rest else _bm(topic)]
+
+    trial = _rewrite(repo, f"octopus pr {topic}", steps, octopus=octopus, dry_run=dry_run)
+    if trial.conflicts:
+        raise Refused(f"moving the fixes into {topic} would conflict at {'; '.join(trial.conflicts)}")
+    out.octopus_conflicts = trial.octopus
+    if out.differs:
+        _note(
+            f"{branch} differed from {topic} outside PR-only paths in {', '.join(out.differs[:8])}: "
+            f"review fixes the lane lacks, or upstream changes. The old copy stays at "
+            f"{old.change_id[:8]}: move what the lane needs, then pyjj abandon it"
+        )
+    _finish(repo, out, octopus)
+    return out
+
+
 def _git_dir(repo: pyjj.Repo) -> Path:
     store = Path(repo.workspace.repo_path) / "store"
     return (store / (store / "git_target").read_text().strip()).resolve()
@@ -1268,6 +1407,8 @@ def run(repo: pyjj.Repo, args: argparse.Namespace) -> int:
             outcome = init(repo, args.topics, args.octopus, args.dry_run)
         elif args.verb == "fold":
             outcome = fold(repo, args.octopus, args.include, args.dry_run)
+        elif args.verb == "pr":
+            outcome = pr(repo, args.topic, args.octopus, args.adopt, args.dry_run)
         else:
             outcome = move(repo, args.topic, args.revision, args.octopus, args.dry_run)
     except (Refused, *_ERRORS) as e:
@@ -1301,6 +1442,14 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     )
     fo.add_argument("--octopus", default="octopus", metavar="BOOKMARK")
     fo.add_argument("--dry-run", action="store_true", help="report, write nothing")
+    pr_ = sub.add_parser("pr", help="Keep a topic's PR branch as the lane plus PR-only commits")
+    pr_.add_argument("topic", metavar="TOPIC")
+    pr_.add_argument(
+        "--adopt", action="store_true",
+        help="rebuild a PR branch that is an older copy on the lane, taking its PR-only files",
+    )
+    pr_.add_argument("--octopus", default="octopus", metavar="BOOKMARK")
+    pr_.add_argument("--dry-run", action="store_true", help="report, write nothing")
     ex = sub.add_parser("export", help="Write each lane as a patch series against trunk()")
     ex.add_argument("dir", metavar="DIR", help="series go to DIR/<topic>/")
     ex.add_argument("topics", nargs="*", metavar="TOPIC", help="default: every octopus topic")

@@ -93,6 +93,7 @@ outside the octopus share one NOTE.
 | Finished commit goes on top of a topic | `octopus.py move TOPIC [-r X]` | C |
 | Lanes as patch series for upstream or a build | `octopus.py export DIR [TOPIC...]` | J |
 | Pairwise `integ/A-B` merges into the octopus | `octopus.py fold [--include MERGE]` | K |
+| PR branch with upstream-only files; review fixes back into the lane | `octopus.py pr TOPIC [--adopt]` | J |
 
 Both:
 - X defaults to `@` when it holds changes, else `@-` when `@` is empty
@@ -316,9 +317,24 @@ That is a text check, not a test: still build only the octopus.
 - `collide` lists lanes that conflict with each other. Each series still
   applies alone; their resolution lives only in the octopus, so a consumer
   applying both needs it too. Upstream, the second to land resolves it.
-- A lane is a branch: its PR branch is the topic bookmark itself. Sync first,
-  then `pyjj git push --remote origin -b TOPIC` (ask the user before
-  pushing). A stacked lane's PR targets the lane below it.
+- A lane is a branch: its PR branch is the topic bookmark itself, or
+  `up/TOPIC` when upstream wants files the fork does not carry (a changeset
+  entry, a release note). Then:
+  ```
+  pyjj config set --repo pyjj.octopus.pr-only '[".changeset/*"]'   # once: the PR-only globs
+  octopus.py pr TOPIC                  # up/TOPIC on the lane tip
+  pyjj new up/TOPIC -m "TOPIC: changeset"; write the files; pyjj bookmark set up/TOPIC -r @
+  ```
+  `up/TOPIC` is the lane plus that tail, never a copy: every rewrite and sync
+  carries the tail along. A review fix committed on `up/TOPIC` (any path not
+  PR-only): the check reports it, `octopus.py pr TOPIC` moves it into the
+  lane and so into the octopus. An older `up/TOPIC` copy on trunk: `pr TOPIC
+  --adopt` rebuilds it on the lane with its PR-only files and lists the other
+  files the copy had otherwise; carry what the lane needs, then abandon the
+  copy.
+- Sync first, then push the PR branch (`pyjj git push --remote origin -b
+  up/TOPIC`; ask the user before pushing). A stacked lane's PR targets the
+  lane below it.
 
 ### K. Fold pairwise integration merges into the octopus
 

@@ -14,7 +14,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from octolab import SCENARIOS, Lab, build, check, pj, set_line
+from octolab import ALPHA_PY, SCENARIOS, Lab, build, check, pj, set_line
 
 
 def _skill_script() -> Path:
@@ -406,7 +406,7 @@ def test_check_folds_bookmarks_on_a_tip_and_outside_ones(tmp_path: Path) -> None
     lab = build("absorb", tmp_path / "lab")
     pj(lab.fork, "restore")
     pj(lab.fork, "bookmark", "create", "pr/alpha", "-r", "alpha")
-    for name in ("up/beta", "backup/gamma"):
+    for name in ("wip/beta", "backup/gamma"):
         pj(lab.fork, "new", "main", "-m", name)
         pj(lab.fork, "bookmark", "create", name, "-r", "@")
     pj(lab.fork, "new", "octopus")
@@ -414,7 +414,7 @@ def test_check_folds_bookmarks_on_a_tip_and_outside_ones(tmp_path: Path) -> None
     assert result.returncode == 0, result.stdout
     assert "(also pr/alpha)" in result.stdout
     assert "topic    pr/alpha" not in result.stdout
-    assert "bookmarks backup/gamma, up/beta are not in the octopus" in result.stdout
+    assert "bookmarks backup/gamma, wip/beta are not in the octopus" in result.stdout
 
 
 def test_check_names_a_lane_upstream_took_as_other_commits(tmp_path: Path) -> None:
@@ -515,6 +515,87 @@ def test_check_names_numbered_files_that_collide(tmp_path: Path) -> None:
         "topic gamma adds patches/0003-gamma.patch; trunk() has number 3 as "
         "patches/0003-upstream.patch" in result.stdout
     )
+
+
+def _pr_lab(tmp_path: Path) -> Lab:
+    """alpha's PR branch up/alpha: the lane plus a changeset only upstream takes."""
+    lab = build("absorb", tmp_path / "lab")
+    pj(lab.fork, "restore")
+    pj(lab.fork, "config", "set", "--repo", "pyjj.octopus.pr-only", '[".changeset/*"]')
+    code, out, err = _octopus(lab.fork, "pr", "alpha")
+    assert code == 0, err
+    assert out["branch"] == "up/alpha"
+    pj(lab.fork, "new", "up/alpha", "-m", "alpha: changeset")
+    (lab.fork / ".changeset").mkdir()
+    (lab.fork / ".changeset" / "alpha.md").write_text("alpha\n")
+    pj(lab.fork, "bookmark", "set", "up/alpha", "-r", "@")
+    pj(lab.fork, "new", "octopus")
+    return lab
+
+
+def _in(lab: Lab, rev: str, path: str) -> bool:
+    return path in pj(lab.fork, "file", "list", "-r", rev).splitlines()
+
+
+def test_a_pr_branch_rides_along_with_its_lane(tmp_path: Path) -> None:
+    lab = _pr_lab(tmp_path)
+    result = _octopus_check(lab)
+    assert result.returncode == 0, result.stdout
+    assert "up/alpha" not in result.stdout
+    (lab.fork / "alpha2.py").write_text("A2 = 2\n")
+    pj(lab.fork, "describe", "-m", "alpha: second module")
+    code, _, err = _octopus(lab.fork, "move", "alpha")
+    assert code == 0, err
+    assert pj(lab.fork, "log", "-r", "alpha & ::up/alpha", "--no-graph", "-T", "{{ 'x' }}").strip() == "x"
+    assert _in(lab, "up/alpha", "alpha2.py")
+    assert not _in(lab, "octopus", ".changeset/alpha.md")
+
+
+def test_pr_moves_a_review_fix_into_the_lane(tmp_path: Path) -> None:
+    lab = _pr_lab(tmp_path)
+    pj(lab.fork, "new", "up/alpha", "-m", "alpha: review fix")
+    (lab.fork / "alpha.py").write_text(ALPHA_PY.replace("return 1", "return 'one'"))
+    pj(lab.fork, "bookmark", "set", "up/alpha", "-r", "@")
+    pj(lab.fork, "new", "octopus")
+    result = _octopus_check(lab)
+    assert result.returncode == 1
+    assert "up/alpha has changes the lane and the octopus lack" in result.stdout
+    code, out, err = _octopus(lab.fork, "pr", "alpha")
+    assert code == 0, err
+    assert [m.split(" ", 1)[1] for m in out["moved"]] == ["alpha: review fix"]
+    assert pj(lab.fork, "log", "-r", "alpha", "--no-graph", "-T", "{{ subject }}").strip() == (
+        "alpha: review fix"
+    )
+    assert "return 'one'" in pj(lab.fork, "file", "show", "-r", "octopus", "alpha.py")
+    assert pj(lab.fork, "log", "-r", "up/alpha", "--no-graph", "-T", "{{ subject }}").strip() == (
+        "alpha: changeset"
+    )
+    result = _octopus_check(lab)
+    assert result.returncode == 0, result.stdout
+
+
+def test_pr_adopts_an_older_copy_on_trunk(tmp_path: Path) -> None:
+    lab = build("absorb", tmp_path / "lab")
+    pj(lab.fork, "restore")
+    pj(lab.fork, "config", "set", "--repo", "pyjj.octopus.pr-only", '[".changeset/*"]')
+    pj(lab.fork, "new", "main", "-m", "beta: add beta module (upstream copy)")
+    beta = pj(lab.fork, "file", "show", "-r", "beta", "beta.py")
+    (lab.fork / "beta.py").write_text(beta.replace("BETA_1 = 1", "BETA_1 = 100"))
+    (lab.fork / ".changeset").mkdir()
+    (lab.fork / ".changeset" / "beta.md").write_text("beta\n")
+    pj(lab.fork, "bookmark", "create", "up/beta", "-r", "@")
+    pj(lab.fork, "new", "octopus")
+    assert "not built on its lane, older copies that drift: up/beta" in _octopus_check(lab).stdout
+    code, out, _ = _octopus(lab.fork, "pr", "beta")
+    assert code == 1
+    assert "--adopt" in str(out["refused"])
+    code, out, err = _octopus(lab.fork, "pr", "beta", "--adopt")
+    assert code == 0, err
+    assert out["adopted"] == [".changeset/beta.md"]
+    assert out["differs"] == ["beta.py"]
+    assert pj(lab.fork, "log", "-r", "beta & ::up/beta", "--no-graph", "-T", "{{ 'x' }}").strip() == "x"
+    assert _in(lab, "up/beta", ".changeset/beta.md")
+    assert "BETA_1 = 1\n" in pj(lab.fork, "file", "show", "-r", "up/beta", "beta.py")
 
 
 def _good_at(lab: Lab) -> str:
