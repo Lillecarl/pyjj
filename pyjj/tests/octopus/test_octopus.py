@@ -397,6 +397,25 @@ def test_check_folds_bookmarks_on_a_tip_and_outside_ones(tmp_path: Path) -> None
     assert "bookmarks backup/gamma, up/beta are not in the octopus" in result.stdout
 
 
+def test_check_names_a_lane_upstream_took_as_other_commits(tmp_path: Path) -> None:
+    """beta adds beta.py, then retunes it; upstream lands the final file in
+    one commit. The sync conflicts instead of emptying the lane."""
+    lab = build("absorb", tmp_path / "lab")
+    pj(lab.fork, "restore")
+    pj(lab.fork, "new", "beta", "-m", "beta: retune BETA_1")
+    set_line(lab.fork / "beta.py", "BETA_1", "10")
+    pj(lab.fork, "bookmark", "set", "beta", "-r", "@")
+    pj(lab.fork, "rebase", "-s", "octopus", "-d", "alpha", "-d", "beta", "-d", "gamma")
+    pj(lab.fork, "new", "octopus")
+    final = (lab.fork / "beta.py").read_text()
+    lab.upstream_commit("beta module (#7)", lambda at: (at / "beta.py").write_text(final))
+    pj(lab.fork, "git", "fetch", "--remote", "upstream")
+    result = _octopus_check(lab)
+    assert "trunk() already makes every change topic beta makes" in result.stdout
+    assert "upstream already has beta" not in result.stdout
+    assert "topic alpha makes" not in result.stdout
+
+
 def test_lane_takes_the_committed_parent(tmp_path: Path) -> None:
     """After `pyjj commit`, the finished commit is @- under an empty @."""
     lab = build("new-topic", tmp_path / "lab")

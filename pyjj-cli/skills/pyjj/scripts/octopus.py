@@ -511,6 +511,30 @@ def check(repo: pyjj.Repo, octopus: str = "octopus") -> Report:
                 "after the sync: skill G",
             )
         del sync
+    else:
+        landed = []
+
+    # Upstream took a lane as different commits (squashed, reworked, or
+    # carried by the maintainer): the sync does not empty them, but trunk
+    # already makes every change the lane makes.
+    for name, tip in tips.items():
+        info = report.topics[name]
+        lane_roots = _revset(repo, f"roots(::{tip.id.hex()} ~ ::trunk())")
+        if name in landed or info.stacked_on or len(lane_roots) != 1:
+            continue
+        root = lane_roots[0]
+        if len(root.parent_ids) != 1:
+            continue
+        base = raw.get_commit(root.parent_ids[0])
+        if base.id.hex() != trunk_hex and raw.contains_changes(trunk, base, tip):
+            files = sorted({e.path for e in base.diff(tip)})[:5]
+            report.note(
+                f"trunk() already makes every change topic {name} makes "
+                "(upstream took it as other commits?)",
+                f"the upstream commits: pyjj log -r '{_short(base)}..trunk()' "
+                + " ".join(files)
+                + "; if it landed, drop the lane (skill G)",
+            )
 
     # Work left on the octopus by no workspace: a recipe that ended with
     # `pyjj new octopus` while @ still held unfinished work.
