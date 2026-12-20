@@ -94,6 +94,7 @@ outside the octopus share one NOTE.
 | Lanes as patch series for upstream or a build | `octopus.py export DIR [TOPIC...]` | J |
 | Pairwise `integ/A-B` merges into the octopus | `octopus.py fold [--include MERGE]` | K |
 | PR branch with upstream-only files; review fixes back into the lane | `octopus.py pr TOPIC [--adopt]` | J |
+| Conflicts in generated files or counters, after a sync | `octopus.py resolve` | F |
 
 Both:
 - X defaults to `@` when it holds changes, else `@-` when `@` is empty
@@ -226,6 +227,21 @@ conflicted file; read it from the working directory after step 1. The check
 flags marker lines that a resolution left behind, and notes a lane commit
 that lacks lines it added before the rebase: a resolution that kept one
 side. Read the interdiff it names; put back what the lane still needs (I).
+
+**Files a resolver settles: generated files, counters.** A generated file
+is regenerated, never merged by hand. Declare a command per glob, once:
+```
+pyjj config set --repo pyjj.octopus.resolvers '["gen/*.json = make schemas", "tests/FLOOR = scripts/floor.py"]'
+octopus.py resolve --dry-run      # the oldest root, and the paths no resolver covers
+octopus.py resolve                # settle root after root; stops at the first that needs you
+```
+Each root is checked out as `@`; the command runs in the workspace root
+with `$OCTOPUS_PATH` (the file; it may hold conflict markers), and for a
+two-sided conflict `$OCTOPUS_BASE`, `$OCTOPUS_LEFT`, `$OCTOPUS_RIGHT` (files
+with each side). It must leave the file resolved. One operation per root;
+`@` ends where it began. The check says `pyjj.octopus.resolvers cover every
+path` on roots it can settle, and an octopus that regenerates a covered
+file gets a NOTE, not a PROBLEM.
 
 **Never `pyjj resolve --tool :ours` or `:theirs` during a sync.** They take
 one side's whole file and drop upstream's other changes to it.

@@ -613,6 +613,59 @@ def test_check_names_lines_a_sync_resolution_dropped(tmp_path: Path) -> None:
     assert "lacks lines" not in _octopus_check(good).stdout
 
 
+RESOLVER = """\
+import os, pathlib
+# Upstream's side with alpha's k2: what recipe F does by hand.
+for side in ("OCTOPUS_LEFT", "OCTOPUS_RIGHT"):
+    text = pathlib.Path(os.environ[side]).read_text()
+    if "k5 = upstream" in text:
+        lines = ["k2 = alpha" if l.startswith("k2 = ") else l for l in text.splitlines()]
+        pathlib.Path(os.environ["OCTOPUS_PATH"]).write_text("\\n".join(lines) + "\\n")
+"""
+
+
+def _with_resolver(lab: Lab, glob: str = "config.txt") -> None:
+    script = lab.root / "resolve_k2.py"
+    script.write_text(RESOLVER)
+    pj(lab.fork, "config", "set", "--repo", "pyjj.octopus.resolvers",
+       json.dumps([f"{glob} = python3 {script}"]))
+
+
+def test_resolve_settles_a_sync_with_the_configured_resolver(tmp_path: Path) -> None:
+    lab = build("sync-dirty", tmp_path / "lab")
+    _with_resolver(lab)
+    work = _wc(lab)
+    pj(lab.fork, "git", "fetch", "--remote", "upstream")
+    pj(lab.fork, "rebase", "-b", "octopus", "-d", "trunk()", "--skip-emptied")
+    result = _octopus_check(lab)
+    assert "pyjj.octopus.resolvers cover every path" in result.stdout
+    assert "fix: octopus.py resolve" in result.stdout
+    code, out, err = _octopus(lab.fork, "resolve", "--dry-run")
+    assert code == 0, err
+    assert pj(lab.fork, "log", "-r", "conflicts()", "--no-graph") != ""
+    code, out, err = _octopus(lab.fork, "resolve")
+    assert code == 0, err
+    assert out["stopped_at"] == "", out
+    assert pj(lab.fork, "log", "-r", "conflicts()", "--no-graph") == ""
+    assert _wc(lab) == work  # back on the unfinished work commit
+    assert check("sync-dirty", lab.root) == []
+    assert _octopus_check(lab).returncode == 0
+
+
+def test_resolve_stops_at_a_path_no_resolver_covers(tmp_path: Path) -> None:
+    lab = build("sync", tmp_path / "lab")
+    _with_resolver(lab, glob="*.json")
+    pj(lab.fork, "git", "fetch", "--remote", "upstream")
+    pj(lab.fork, "rebase", "-b", "octopus", "-d", "trunk()", "--skip-emptied")
+    before = _last_op(lab)
+    code, out, err = _octopus(lab.fork, "resolve")
+    assert code == 0, err
+    assert out["stopped_at"].endswith("alpha: tune k2")
+    assert out["needs_person"] == ["config.txt"]
+    assert "needs a person" in err
+    assert _last_op(lab) == before or _on_octopus(lab.fork)
+
+
 def _good_at(lab: Lab) -> str:
     return pj(lab.fork, "log", "-r", "octopus-good", "--no-graph", "-T", "{{ commit_id }}")
 

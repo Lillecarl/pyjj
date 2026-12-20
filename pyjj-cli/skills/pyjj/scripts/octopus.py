@@ -27,9 +27,11 @@ import argparse
 import fnmatch
 import itertools
 import json
+import os
 import re
 import subprocess
 import sys
+import tempfile
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -347,6 +349,10 @@ def _lost_lines(repo: pyjj.Repo, c: Commit) -> tuple[Commit, dict[str, list[byte
     return None
 
 
+def _conflicted(c: Commit) -> list[str]:
+    return [path for path, *_ in c.conflicted_paths()]
+
+
 def check(repo: pyjj.Repo, octopus: str = "octopus") -> Report:
     report = Report()
     raw = repo.raw
@@ -371,6 +377,11 @@ def check(repo: pyjj.Repo, octopus: str = "octopus") -> Report:
 
     parents = [raw.get_commit(p) for p in octo.parent_ids]
     changes = OctopusChanges([], [], [])
+    try:
+        resolvers = _resolvers(repo)
+    except Refused as e:
+        report.problem(str(e), "fix the entry: pyjj config edit --repo")
+        resolvers = []
     if not octo.is_empty(raw):
         changes = _octopus_changes(repo, octo)
         resolved = [p for p in changes.collide if not octo.file_kind(p).endswith("conflict")]
@@ -386,12 +397,20 @@ def check(repo: pyjj.Repo, octopus: str = "octopus") -> Report:
                 "its topics no longer collide there (one landed, or took the change)",
                 f"drop it: pyjj restore --changes-in {octopus} " + " ".join(changes.stale),
             )
-        if changes.own:
+        # A generated file regenerated over the merged topics differs from
+        # the plain merge without a conflict; its resolver accounts for it.
+        generated = [p for p in changes.own if _resolver_for(resolvers, p)]
+        own = [p for p in changes.own if p not in generated]
+        if generated:
+            report.note(
+                f"the octopus regenerates {', '.join(generated)} (pyjj.octopus.resolvers)"
+            )
+        if own:
             report.problem(
-                f"the octopus {_short(octo)} changes {', '.join(changes.own)}, "
+                f"the octopus {_short(octo)} changes {', '.join(own)}, "
                 "which no conflict between its topics explains",
                 f"move them into a topic: pyjj squash --from {octopus} --into TOPIC "
-                + " ".join(changes.own),
+                + " ".join(own),
             )
 
     trunk_hex = trunk.id.hex()
@@ -536,6 +555,14 @@ def check(repo: pyjj.Repo, octopus: str = "octopus") -> Report:
     if conflicted:
         roots = _revset(repo, f"roots(conflicts() & ::{octopus}+)")
         for r in roots:
+            paths = _conflicted(r)
+            if resolvers and paths and all(_resolver_for(resolvers, p) for p in paths):
+                report.problem(
+                    f"conflict starts at {_label(r)}, in {', '.join(paths)}: "
+                    "pyjj.octopus.resolvers cover every path",
+                    "octopus.py resolve",
+                )
+                continue
             if r.id.hex() == octo.id.hex():
                 files = [
                     f
@@ -1221,6 +1248,122 @@ def pr(
     return out
 
 
+def _resolvers(repo: pyjj.Repo) -> list[tuple[str, str]]:
+    """`pyjj.octopus.resolvers`: "GLOB = COMMAND" entries, first match wins."""
+    out = []
+    for entry in repo.config("pyjj.octopus.resolvers", list) or []:
+        glob, sep, command = entry.partition("=")
+        if not sep or not glob.strip() or not command.strip():
+            raise Refused(f"pyjj.octopus.resolvers entry {entry!r} is not 'GLOB = COMMAND'")
+        out.append((glob.strip(), command.strip()))
+    return out
+
+
+def _resolver_for(resolvers: list[tuple[str, str]], path: str) -> str | None:
+    return next((cmd for g, cmd in resolvers if fnmatch.fnmatchcase(path, g)), None)
+
+
+@dataclass
+class Resolved(Outcome):
+    resolved: list[str] = field(default_factory=list)  # "change path" per settled file
+    stopped_at: str = ""  # the conflict root that needs a person
+    needs_person: list[str] = field(default_factory=list)  # its paths no resolver settles
+
+
+def _run_resolver(command: str, root: Path, path: str, sides: dict[str, bytes] | None) -> str:
+    """Run COMMAND in the working copy at ROOT; "" on success, else why."""
+    env = {**os.environ, "OCTOPUS_PATH": path}
+    with tempfile.TemporaryDirectory(prefix="octopus-resolve-") as tmp:
+        if sides is not None:
+            for side in ("base", "left", "right"):
+                (Path(tmp) / side).write_bytes(sides[side])
+                env[f"OCTOPUS_{side.upper()}"] = str(Path(tmp) / side)
+        done = subprocess.run(
+            ["sh", "-c", command], cwd=root, env=env, capture_output=True, text=True, check=False
+        )
+    if done.returncode != 0:
+        return f"{command!r} exited {done.returncode}: {(done.stderr or done.stdout).strip()[-300:]}"
+    return ""
+
+
+def resolve(repo: pyjj.Repo, octopus: str = "octopus", dry_run: bool = False) -> Resolved:
+    """Settle conflicts with the configured resolvers, oldest root first,
+    each root in its own operation. Stops at the first root with a path
+    no resolver settles, and names it. `@` ends where it began."""
+    resolvers = _resolvers(repo)
+    if not resolvers:
+        raise Refused("no pyjj.octopus.resolvers configured")
+    wc = repo.working_copy
+    work = wc.change_id if not wc.is_empty or wc.description.strip() else None
+    out = Resolved("resolve", octopus, "", "", dry_run, repo.operation.id[:12])
+    seen: set[str] = set()
+    try:
+        while True:
+            roots = list(repo.revs(f"roots(conflicts() & ::{_bm(octopus)})"))
+            if not roots:
+                break
+            root = roots[0]
+            if root.change_id in seen:
+                out.stopped_at = f"{root.change_id[:8]} {root.subject}"
+                out.needs_person = _conflicted(root.raw)
+                break
+            seen.add(root.change_id)
+            paths = _conflicted(root.raw)
+            plan = {p: _resolver_for(resolvers, p) for p in paths}
+            missing = [p for p, cmd in plan.items() if cmd is None]
+            if missing or dry_run:
+                out.stopped_at = f"{root.change_id[:8]} {root.subject}"
+                out.needs_person = missing
+                if dry_run and not missing:
+                    out.resolved = [f"{root.change_id[:8]} {p} (would run)" for p in paths]
+                break
+            sides = {}
+            for p in paths:
+                try:
+                    sides[p] = root.raw.conflict_sides(p)
+                except _ERRORS:
+                    sides[p] = None  # more than two sides: the command reads the markers
+            with repo.transaction(f"octopus resolve: start on {root.change_id[:8]}",
+                                  allow_conflicts=True) as tx:
+                tx.new(root)
+            failed = []
+            for p, cmd in plan.items():
+                if why := _run_resolver(cmd, repo.root, p, sides[p]):  # type: ignore[arg-type]
+                    failed.append(f"{p}: {why}")
+            repo = repo.snapshot()
+            left = [p for p in _conflicted(repo.working_copy.raw) if p in plan]
+            if failed or left:
+                with repo.transaction("octopus resolve: drop the failed attempt",
+                                      allow_conflicts=True) as tx:
+                    tx.abandon("@")
+                out.stopped_at = f"{root.change_id[:8]} {root.subject}"
+                out.needs_person = failed or [f"{p}: still conflicted after its resolver" for p in left]
+                break
+            with repo.transaction(f"octopus resolve: settle {root.change_id[:8]}",
+                                  allow_conflicts=True) as tx:
+                tx.squash("@", into=root.change_id)
+            out.resolved += [f"{root.change_id[:8]} {p}" for p in paths]
+    finally:
+        if not dry_run:
+            with repo.transaction("octopus resolve: back to the work commit",
+                                  allow_conflicts=True) as tx:
+                if work is not None and tx.revs(f"present({work})").count():
+                    tx.edit(work)
+                elif tx.working_copy.parents and [p.id for p in tx.working_copy.parents] != [
+                    tx[_bm(octopus)].id
+                ]:
+                    tx.new(_bm(octopus))
+    out.working_copy = repo.working_copy.change_id
+    if out.stopped_at:
+        _note(
+            f"needs a person: {out.stopped_at}: {'; '.join(out.needs_person) or 'its conflicts'} "
+            "(skill F)"
+        )
+    if not dry_run:
+        _note(f"undo: pyjj op restore {out.restore}")
+    return out
+
+
 def _git_dir(repo: pyjj.Repo) -> Path:
     store = Path(repo.workspace.repo_path) / "store"
     return (store / (store / "git_target").read_text().strip()).resolve()
@@ -1459,6 +1602,8 @@ def run(repo: pyjj.Repo, args: argparse.Namespace) -> int:
             outcome = init(repo, args.topics, args.octopus, args.dry_run)
         elif args.verb == "fold":
             outcome = fold(repo, args.octopus, args.include, args.dry_run)
+        elif args.verb == "resolve":
+            outcome = resolve(repo, args.octopus, args.dry_run)
         elif args.verb == "pr":
             outcome = pr(repo, args.topic, args.octopus, args.adopt, args.dry_run)
         else:
@@ -1494,7 +1639,10 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     )
     fo.add_argument("--octopus", default="octopus", metavar="BOOKMARK")
     fo.add_argument("--dry-run", action="store_true", help="report, write nothing")
-    pr_ = sub.add_parser("pr", help="Keep a topic's PR branch as the lane plus PR-only commits")
+    rs = sub.add_parser("resolve", help="Settle conflicts with pyjj.octopus.resolvers, oldest first")
+    rs.add_argument("--octopus", default="octopus", metavar="BOOKMARK")
+    rs.add_argument("--dry-run", action="store_true", help="name the first root and what it needs")
+    pr_ = sub.add_parser("pr",help="Keep a topic's PR branch as the lane plus PR-only commits")
     pr_.add_argument("topic", metavar="TOPIC")
     pr_.add_argument(
         "--adopt", action="store_true",
