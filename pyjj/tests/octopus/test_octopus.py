@@ -431,6 +431,71 @@ def test_check_names_a_lane_upstream_took_as_other_commits(tmp_path: Path) -> No
     assert "topic alpha makes" not in result.stdout
 
 
+def _integ_chain(lab: Lab) -> None:
+    """beta collides with alpha on k2, resolved in a pairwise merge
+    integ/alpha-beta; the octopus joins that merge and gamma."""
+    pj(lab.fork, "restore")
+    pj(lab.fork, "new", "beta", "-m", "beta: tune k2")
+    set_line(lab.fork / "config.txt", "k2", "beta")
+    pj(lab.fork, "bookmark", "set", "beta", "-r", "@")
+    pj(lab.fork, "new", "alpha", "beta", "-m", "integrate: alpha + beta")
+    (lab.fork / "config.txt").write_text(pj(lab.fork, "file", "show", "-r", "alpha", "config.txt"))
+    set_line(lab.fork / "config.txt", "k2", "alpha+beta")
+    pj(lab.fork, "bookmark", "create", "integ/alpha-beta", "-r", "@")
+    pj(lab.fork, "rebase", "-s", "octopus", "-d", "integ/alpha-beta", "-d", "gamma")
+    pj(lab.fork, "new", "octopus")
+
+
+def _parents(lab: Lab, rev: str) -> list[str]:
+    out = pj(lab.fork, "log", "-r", f"parents({rev})", "--no-graph", "-T", "{{ subject }}")
+    return sorted(line for line in out.splitlines() if line)
+
+
+def test_fold_takes_an_integration_merge_into_the_octopus(tmp_path: Path) -> None:
+    lab = build("absorb", tmp_path / "lab")
+    _integ_chain(lab)
+    before = _last_op(lab)
+    code, out, err = _octopus(lab.fork, "fold", "--dry-run")
+    assert code == 0, err
+    assert _last_op(lab) == before
+    code, out, err = _octopus(lab.fork, "fold")
+    assert code == 0, err
+    assert out["deleted"] == ["integ/alpha-beta"]
+    assert [f.split(" ", 1)[1] for f in out["folded"]] == ["integrate: alpha + beta"]
+    assert _parents(lab, "octopus") == ["alpha: tune k2", "beta: tune k2", "gamma: tune k8"]
+    assert _octopus_k2(lab) == "k2 = alpha+beta"
+    assert pj(lab.fork, "log", "-r", "conflicts()", "--no-graph") == ""
+    result = _octopus_check(lab)
+    assert result.returncode == 0, result.stdout
+    assert "the octopus resolves conflicts between its topics in config.txt" in result.stdout
+
+
+def test_fold_keeps_a_merge_with_work_of_its_own(tmp_path: Path) -> None:
+    lab = build("absorb", tmp_path / "lab")
+    _integ_chain(lab)
+    pj(lab.fork, "new", "integ/alpha-beta")
+    (lab.fork / "extra.txt").write_text("lane work\n")
+    pj(lab.fork, "squash")
+    pj(lab.fork, "new", "octopus")
+    code, out, _ = _octopus(lab.fork, "fold")
+    assert code == 1
+    assert "integrate: alpha + beta: changes extra.txt" in str(out["refused"])
+    code, out, err = _octopus(lab.fork, "fold", "--include", "integ/alpha-beta")
+    assert code == 0, err
+    result = _octopus_check(lab)
+    assert "changes extra.txt, which no conflict between its topics explains" in result.stdout
+
+
+def test_fold_keeps_a_merge_another_workspace_builds_on(tmp_path: Path) -> None:
+    lab = build("absorb", tmp_path / "lab")
+    _integ_chain(lab)
+    pj(lab.fork, "workspace", "add", "--name", "w", "-r", "integ/alpha-beta",
+       str(tmp_path / "lab" / "w"))
+    code, out, _ = _octopus(lab.fork, "fold")
+    assert code == 1
+    assert "builds on it" in str(out["refused"])
+
+
 def test_lane_takes_the_committed_parent(tmp_path: Path) -> None:
     """After `pyjj commit`, the finished commit is @- under an empty @."""
     lab = build("new-topic", tmp_path / "lab")

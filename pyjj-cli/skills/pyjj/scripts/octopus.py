@@ -876,6 +876,100 @@ def init(
     return _finish(repo, outcome, octopus)
 
 
+@dataclass
+class Folded(Outcome):
+    folded: list[str] = field(default_factory=list)  # merges taken into the octopus
+    parents: list[str] = field(default_factory=list)  # the octopus's parents now
+    kept: dict[str, str] = field(default_factory=dict)  # merge -> why it stays
+    deleted: list[str] = field(default_factory=list)  # bookmarks on folded merges
+
+
+def fold(
+    repo: pyjj.Repo,
+    octopus: str = "octopus",
+    include: list[str] | None = None,
+    dry_run: bool = False,
+) -> Folded:
+    """Fold integration merges (merges under the octopus that no lane
+    commit builds on) into the octopus: its parents become the lane tips
+    they joined, its tree stays, so their resolutions become its own diff.
+
+    A merge that changes paths no conflict between its parents explains
+    is lane work, not integration: kept, unless named in INCLUDE."""
+    octo = repo[_bm(octopus)]
+    lanes = f"(::{octo.id} ~ ::trunk() ~ {octo.id})"
+    candidates = list(repo.revs(f"(merges() & {lanes}) ~ ::({lanes} ~ merges())"))
+    wanted = {repo[r].id for r in include or []}
+    kept: dict[str, str] = {}
+    work = []
+    for m in candidates:
+        own = _octopus_changes(repo, m.raw).own
+        if own and m.id not in wanted:
+            kept[m.change_id[:8]] = f"{m.subject}: changes {', '.join(own[:5])}"
+            work.append(m)
+    # A merge something else builds on (another workspace's @, a branch)
+    # stays: abandoning it would rebase that onto the merge's parents.
+    while True:
+        keep = "|".join(str(m.id) for m in work) or "none()"
+        folded = [m for m in candidates if not repo.revs(f"{m.id} & ::({keep})").count()]
+        ids = "|".join(str(m.id) for m in folded) or "none()"
+        used = [
+            (m, list(repo.revs(f"children({m.id}) ~ ({ids}) ~ {octo.id}")))
+            for m in folded
+        ]
+        used = [(m, on) for m, on in used if on]
+        if not used:
+            break
+        for m, on in used:
+            kept[m.change_id[:8]] = (
+                f"{m.subject}: {', '.join(c.change_id[:8] for c in on)} builds on it"
+            )
+            work.append(m)
+    if not folded:
+        raise Refused(
+            "no integration merges to fold"
+            + (
+                f"; kept: {'; '.join(f'{k} {why}' for k, why in kept.items())} "
+                "(--include MERGE folds one that changes paths of its own)"
+                if kept
+                else ""
+            )
+        )
+    for m in repo.revs(f"(merges() & {lanes}) ~ ({'|'.join(str(m.id) for m in folded)})"):
+        kept.setdefault(m.change_id[:8], f"{m.subject}: a lane builds on it")
+    ids = "|".join(str(m.id) for m in folded)
+    parents = list(repo.revs(f"heads(parents({ids} | {octo.id}) ~ ({ids}) ~ ::trunk())"))
+    deleted = sorted(
+        b.name
+        for b in repo.bookmarks.values()
+        if any(t.id in {m.id for m in folded} for t in b.targets)
+    )
+
+    def steps(tx: pyjj.Transaction) -> None:
+        current = tx[_bm(octopus)]
+        tx.raw.rewrite_commit(tx.settings, current.raw).set_parents(
+            [p.raw.id for p in parents]
+        ).write(None)
+        tx.raw.rebase_descendants()
+        tx.abandon(ids)
+
+    restore = repo.operation.id[:12]
+    trial = _rewrite(repo, f"octopus fold {octopus}", steps, octopus=octopus, dry_run=dry_run)
+    if trial.conflicts:
+        raise Refused(f"folding would conflict at {'; '.join(trial.conflicts)}")
+    outcome = Folded(
+        "fold", octopus, octo.change_id, "", dry_run, restore, trial.octopus,
+        folded=[f"{m.change_id[:8]} {m.subject}" for m in folded],
+        parents=[f"{p.change_id[:8]} {p.subject}" for p in parents],
+        kept=kept,
+        deleted=deleted,
+    )
+    if deleted and not dry_run:
+        _note(f"deleted bookmarks {', '.join(deleted)}; their remote copies stay until pushed")
+    _finish(repo, outcome, octopus)
+    return outcome
+
+
 def _git_dir(repo: pyjj.Repo) -> Path:
     store = Path(repo.workspace.repo_path) / "store"
     return (store / (store / "git_target").read_text().strip()).resolve()
@@ -1062,6 +1156,8 @@ def run(repo: pyjj.Repo, args: argparse.Namespace) -> int:
             outcome = lane(repo, args.name, args.revision, args.onto, args.octopus, args.dry_run)
         elif args.verb == "init":
             outcome = init(repo, args.topics, args.octopus, args.dry_run)
+        elif args.verb == "fold":
+            outcome = fold(repo, args.octopus, args.include, args.dry_run)
         else:
             outcome = move(repo, args.topic, args.revision, args.octopus, args.dry_run)
     except (Refused, *_ERRORS) as e:
@@ -1087,6 +1183,13 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     it.add_argument("topics", nargs="+", metavar="TOPIC", help="topic bookmarks, in order")
     it.add_argument("--octopus", default="octopus", metavar="BOOKMARK")
     it.add_argument("--dry-run", action="store_true", help="report, write nothing")
+    fo = sub.add_parser("fold", help="Fold integration merges under the octopus into it")
+    fo.add_argument(
+        "--include", action="append", metavar="MERGE",
+        help="fold this merge even though it changes paths of its own (repeatable)",
+    )
+    fo.add_argument("--octopus", default="octopus", metavar="BOOKMARK")
+    fo.add_argument("--dry-run", action="store_true", help="report, write nothing")
     ex = sub.add_parser("export", help="Write each lane as a patch series against trunk()")
     ex.add_argument("dir", metavar="DIR", help="series go to DIR/<topic>/")
     ex.add_argument("topics", nargs="*", metavar="TOPIC", help="default: every octopus topic")

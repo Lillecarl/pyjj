@@ -78,6 +78,7 @@ outside the octopus share one NOTE.
 | Finished commit becomes a new topic | `octopus.py lane NAME [-r X] [--onto TOPIC]` | D (H with `--onto`) |
 | Finished commit goes on top of a topic | `octopus.py move TOPIC [-r X]` | C |
 | Lanes as patch series for upstream or a build | `octopus.py export DIR [TOPIC...]` | J |
+| Pairwise `integ/A-B` merges into the octopus | `octopus.py fold [--include MERGE]` | K |
 
 Both:
 - X defaults to `@` when it holds changes, else `@-` when `@` is empty
@@ -304,6 +305,28 @@ That is a text check, not a test: still build only the octopus.
 - A lane is a branch: its PR branch is the topic bookmark itself. Sync first,
   then `pyjj git push --remote origin -b TOPIC` (ask the user before
   pushing). A stacked lane's PR targets the lane below it.
+
+### K. Fold pairwise integration merges into the octopus
+
+Older forks resolved collisions in pairwise merges (`integ/A-B`) under the
+octopus. Resolutions belong in the octopus (H); `export` refuses a lane
+holding a merge.
+```
+octopus.py fold --dry-run            # what folds, the new parents, what stays and why
+octopus.py fold                      # one operation; deletes the folded merges' bookmarks
+```
+The octopus keeps its tree; its parents become the lane tips the merges
+joined, and their resolutions become the octopus's own diff. A merge stays
+when:
+- a lane commit builds on it: that lane needs both sides; stack it on one
+  (H) if it really needs only one;
+- another commit builds on it (a workspace's `@`, an old branch): move or
+  abandon that first, then fold again;
+- it changes paths no conflict explains (lane work): move them into a topic,
+  or `--include MERGE` and squash them out of the octopus afterwards (the
+  check names them).
+
+The deleted bookmarks stay on the remote until pushed.
 
 ## Several agents at once
 
