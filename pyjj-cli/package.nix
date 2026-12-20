@@ -3,6 +3,7 @@
   python3,
   pyjj,
   pyjjui,
+  argparse2mcp,
   renderPyproject,
   installShellFiles,
   # Source revision `pyjj version` reports; null prints none.
@@ -11,9 +12,10 @@
   attrs = renderPyproject {
     projectRoot = ./.;
     python = python3;
-    pythonPackages = python3.pkgs // {inherit pyjj pyjjui;};
-    # `pyjj arrange` opens pyjjui's arrange screen.
-    extras = ["tui"];
+    pythonPackages = python3.pkgs // {inherit pyjj pyjjui argparse2mcp;};
+    # `pyjj arrange` opens pyjjui's arrange screen; `pyjj mcp` serves
+    # the CLI as MCP tools.
+    extras = ["tui" "mcp"];
   };
 
   # Pure text generator from the argcomplete dependency: prints the shellcode

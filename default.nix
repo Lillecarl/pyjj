@@ -63,8 +63,9 @@ let
     inherit pyjj-bindings;
     inherit (pyprojectLib) renderPyproject;
   };
+  argparse2mcp = pkgs.python3.pkgs.callPackage "${inputs.argparse2mcp}/package.nix" { };
   pyjj-cli = pkgs.callPackage ./pyjj-cli/package.nix {
-    inherit pyjj pyjjui rev;
+    inherit pyjj pyjjui argparse2mcp rev;
     inherit (pyprojectLib) renderPyproject;
   };
   pyjjui = pkgs.callPackage ./pyjjui/package.nix {

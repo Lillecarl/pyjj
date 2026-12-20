@@ -55,6 +55,7 @@ def build_parser(argv: list[str] | None = None) -> argparse.ArgumentParser:
         graph,
         history,
         hunk,
+        mcp,
         operation,
         python_cli,
         rewrite,
@@ -91,6 +92,7 @@ def build_parser(argv: list[str] | None = None) -> argparse.ArgumentParser:
     converge.add_parsers(sub)
     debug.add_parsers(sub)
     stubs.add_parsers(sub)
+    mcp.add_parsers(sub)
     workflow.add_parsers(sub, argv)
 
     if argv is not None and ("-h" in argv or "--help" in argv):

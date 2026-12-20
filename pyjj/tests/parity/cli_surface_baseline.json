@@ -35,6 +35,7 @@
     "hunk schema",
     "hunk split",
     "hunk squash",
+    "mcp",
     "op",
     "op abandon",
     "op diff",

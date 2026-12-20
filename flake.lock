@@ -1,5 +1,21 @@
 {
   "nodes": {
+    "argparse2mcp": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1797854914,
+        "narHash": "sha256-Eh08iije0h0URr1vf0DGfEyj6P/JJ0B2wyGEDhvmRd0=",
+        "owner": "Lillecarl",
+        "repo": "argparse2mcp",
+        "rev": "c3661275b47e4eded65319c944df5a0e87e17a12",
+        "type": "github"
+      },
+      "original": {
+        "owner": "Lillecarl",
+        "repo": "argparse2mcp",
+        "type": "github"
+      }
+    },
     "flake-compatish": {
       "locked": {
         "lastModified": 1783984082,
@@ -108,6 +124,7 @@
     },
     "root": {
       "inputs": {
+        "argparse2mcp": "argparse2mcp",
         "flake-compatish": "flake-compatish",
         "jj-vcs": "jj-vcs",
         "nixpkgs": "nixpkgs_2",

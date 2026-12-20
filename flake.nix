@@ -29,6 +29,10 @@
     # unfollowed: jj builds with the rustPlatform of the nixpkgs *it*
     # pins, which is what its own CI tested that release with.
     jj-vcs.url = "github:jj-vcs/jj/v0.48.0";
+
+    # `pyjj mcp` serves pyjj-cli's own parser as MCP tools through it.
+    argparse2mcp.url = "github:Lillecarl/argparse2mcp";
+    argparse2mcp.flake = false;
   };
 
   # This flake exists only to pin inputs and produce flake.lock for
