@@ -346,9 +346,8 @@ of Textual's own event loop. Reference implementation: `~/Code/anyio`.
 
 ## Testing
 
-- Async tests are plain `async def test_...()` — no `@pytest.mark.asyncio`
-  marker, no `pytest-asyncio`. `anyio_mode = "auto"` in `pyproject.toml`
-  enables anyio's own built-in pytest plugin repo-wide for this package.
+- Async tests are plain `async def test_...()`: no `@pytest.mark.asyncio`,
+  no `pytest-asyncio`. anyio's own pytest plugin runs them.
 - Interaction tests drive the app via Textual's `App.run_test()` →
   `Pilot` (`async with app.run_test() as pilot: await pilot.press("n")`).
 - Snapshot ("print-screening") tests use `pytest-textual-snapshot`'s
@@ -359,40 +358,21 @@ of Textual's own event loop. Reference implementation: `~/Code/anyio`.
 
 ## Packaging: Nix only, no pip, ever
 
-Package builds (`pyjj.nix`, `pyjj-cli.nix`, `pyjjui.nix`) are rendered from
-each project's own `pyproject.toml` via `pyproject-nix`
-(`nix/pyproject.nix`'s `renderPyproject` — dependencies/build-system/entry
-points read straight from the TOML, not hand-duplicated in Nix). Wired into
-`default.nix`'s outputs — the single source of truth (`flake.nix` only pins
-inputs for `nix/compat.nix`; it declares no outputs itself).
+Root `AGENTS.md`, "Reproducible builds", has the build commands and why
+flake syntax is banned. Dependencies come from each `pyproject.toml`
+through `nix/pyproject.nix`; never repeat them in Nix.
 
-Build via classic (non-flake) evaluation — `nix build .#pyjjui` /
-`nix develop .#pyjjui` are banned repo-wide, see root `AGENTS.md`'s
-"Reproducible builds" section for why (flakes force a whole-repo store
-copy on every invocation, which busts `pyjj-bindings`' cache on unrelated
-changes):
-
-```
-nix build --file . pyjjui
-```
-
-### Dev loop: `nix develop --file . shells.pyjjui`, editable installs, no PYTHONPATH
-
-`shells.pyjjui` (in `default.nix`, evaluated via `nix/compat.nix`'s
-flake-compatish shim) uses `nix/pyproject.nix`'s `renderEditablePyproject`
-+ nixpkgs' `mkPythonEditablePackage` to install `pyjj`, `pyjj-cli`, and
-`pyjjui` as PEP-660 editable packages pointed at `$GIT_ROOT` (exported by
-the shell's own `shellHook`, real filesystem path, not a Nix store copy).
-Editing any `.py` file under `pyjj/pyjj/`, `pyjj-cli/src/`, or
-`pyjjui/src/` takes effect immediately in the next `python`/`pytest`
-invocation in that shell — no `PYTHONPATH`, no reinstall step, no Nix
-rebuild:
+### Dev loop
 
 ```
 nix develop --file . shells.pyjjui --command bash
 python -m pyjjui
 pytest pyjjui/tests
 ```
+
+The shell installs `pyjj`, `pyjj-cli` and `pyjjui` as editable packages
+that point at the checkout, so an edit to a `.py` file takes effect in the
+next `python` or `pytest` run, with no `PYTHONPATH`.
 
 `pyjj-bindings` (the compiled Rust extension) is *not* editable here --
 for fast Rust iteration use `shells.default` + `maturin

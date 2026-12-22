@@ -15,10 +15,10 @@
   lib,
   runCommand,
   python3,
-  pyjj,
   pyjj-cli,
   pyjjui,
   jj,
+  testPackages,
   gitMinimal,
   openssh,
   pyrefly,
@@ -26,29 +26,10 @@
 }:
 
 let
-  pythonEnv = python3.withPackages (
-    ps: [
-      pyjj
-      pyjj-cli
-      ps.pytest
-      ps.anyio
-      # `pyjj.aio` promises trio as well as asyncio; its tests run on both.
-      ps.trio
-      # `cli_surface` reads `jj util markdown-help` with a real
-      # CommonMark parser rather than by matching lines.
-      ps.markdown-it-py
-      # The suite is almost all subprocess wait, so it parallelises well.
-      ps.pytest-xdist
-    ]
-  );
+  pythonEnv = python3.withPackages testPackages;
 
-  # Impure pytest args passthrough for human workflow:
-  #   PYTEST_ARGS="-k test_absorb -xvs" nix build --impure --file . checks.pyjj-conformance
-  # or via the `tests` app:
-  #   PYTEST_ARGS="-k test_absorb -q" nix run --impure --file . tests
-  # In pure evaluation (CI, no --impure) builtins.getEnv returns "" and the
-  # default "-q" is used, so existing `nix build --file . checks.pyjj-conformance`
-  # stays pure and hermetic.
+  # AGENTS.md, "Tests": without `--impure` this is "", so the check stays
+  # hermetic.
   pytestArgs = builtins.getEnv "PYTEST_ARGS";
   pytestArgsStr = if pytestArgs == "" then "-q" else pytestArgs;
 in

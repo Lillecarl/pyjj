@@ -67,14 +67,10 @@ pip install -e pyjj-bindings[test] -e pyjj[test]
 (cd pyjj && pytest)            # comprehensive: workspace/repo/transaction workflows, via tmp_path
 ```
 
-Run each project's `pytest` from inside its own directory, as above.
-`pyjj/pyproject.toml` and `pyjjui/pyproject.toml` set different
-`[tool.pytest.ini_options]` (both set `anyio_mode = "auto"`, with
-different `testpaths`), and one `pytest pyjj/tests pyjjui/tests`
-invocation from the repo root picks just *one* project's config for the
-whole session -- the other project's async tests then fail with "async
-def functions are not natively supported", because its `anyio_mode`
-never got applied.
+Run each project's `pytest` from inside its own directory, as above. One
+run over two projects reads only the first one's `pyproject.toml`, and
+async tests need the `anyio_mode = "auto"` that `pyjj` and `pyjjui` set
+there.
 
 A third suite, `pyjj/tests/parity/`, is conformance testing against the real
 `jj` binary: every scenario runs the *same argv* through `jj` and through
@@ -1989,7 +1985,7 @@ CLI binary, pinned via the `jj-vcs` flake input to the same upstream
 release as `pyjj-bindings`' jj-lib crate pin — keep that input tag in
 sync when bumping the crate. The parity suite prefers whatever
 `PYJJ_PARITY_JJ` names, else `jj` on PATH, so point it at this build
-(`$(nix-build -L --file . -A jj)/bin/jj`) when you need the
+(`$(nix build --file . jj --no-link --print-out-paths)/bin/jj`) when you need the
 version-matched comparison.
 
 `flake.nix` still exists, but only to pin inputs and produce `flake.lock`

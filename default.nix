@@ -1,25 +1,7 @@
 /*
-  Classic (non-flake) entry point for this repo's Nix outputs, evaluated via
-  flake-compatish (nix/compat.nix) instead of `nix build .#foo` / `nix
-  develop .#foo` -- flakes copy the entire source tree into the store as one
-  unit before evaluating anything, on every invocation. Each project here
-  (pyjj-bindings/, pyjj/, pyjj-cli/, pyjjui/) is its own self-contained `src`
-  (no shared monorepo source filter to keep in sync), so editing one project
-  never busts another's build cache regardless of evaluation strategy -- but
-  avoiding the flake store-copy still keeps iteration fast and `nix-shell`
-  cheap to enter.
-
-  Usage (never `nix build .#foo` / `nix develop .#foo` -- see AGENTS.md):
-
-    nix-build -A pyjjui
-    nix build --file . pyjjui
-    nix-shell -A shells.default   # fast Rust loop for pyjj-bindings
-    nix-shell -A shells.pyjjui    # editable-install Python dev loop
-
-  flake.nix exists only to pin inputs and produce flake.lock for
-  nix/compat.nix to read directly -- it has no packages/devShells outputs of
-  its own (no `nix build .#foo` / `nix develop .#foo` here). This file is the
-  single source of truth for what gets built.
+  Every output of this repo: packages, checks, dev shells. Evaluated with
+  `--file .`, never as a flake; AGENTS.md, "Reproducible builds", has the
+  commands and the reasons. flake.nix only pins the inputs.
 */
 let
   flake = import ./nix/compat.nix;
@@ -73,10 +55,27 @@ let
     inherit (pyprojectLib) renderPyproject;
   };
 
+  testPackages = ps: [
+    pyjj
+    pyjj-cli
+    ps.pytest
+    ps.anyio
+    # `pyjj.aio` promises trio as well as asyncio; its tests run on both.
+    ps.trio
+    # `cli_surface` reads `jj util markdown-help` with a real CommonMark
+    # parser rather than by matching lines.
+    ps.markdown-it-py
+    # The suite is almost all subprocess wait, so it parallelises well.
+    ps.pytest-xdist
+    # The DOT tests read graphs back with the same library that writes
+    # them, rather than asserting on graphviz's whitespace.
+    ps.pygraphviz
+  ];
+
   # Store-built conformance runs: the pyjj pytest suite (unit + parity vs
   # real jj) with the pinned `jj` on PATH. See nix/checks.nix.
   checks = pkgs.callPackage ./nix/checks.nix {
-    inherit pyjj pyjj-cli pyjjui jj;
+    inherit pyjj-cli pyjjui jj testPackages;
   };
 
   # The Python API documentation, HTML. Autodoc imports pyjj, so the
@@ -97,36 +96,11 @@ let
         sphinx-build --fail-on-warning --keep-going --builder html ${./pyjj/docs} "$out"
       '';
 
-  # Human-workable impure test runner for `PYTEST_ARGS="..." nix run --file . tests`
-  # (and `PYTEST_ARGS="..." nix run --impure --file . tests`). Unlike
-  # `checks.pyjj-conformance` (store-built, runs at build time in a sandbox),
-  # this is a live `nix run` app that executes pytest directly on the working
-  # tree with the pinned `jj` on PATH, so you can filter with `-k`, `-xvs`, etc.
-  # without the `nix build` sandbox indirection. Both `PYTEST_ARGS` env var and
-  # CLI args are forwarded:
-  #   PYTEST_ARGS="-k test_absorb -xvs" nix run --file . tests
-  #   nix run --file . tests -- -k test_absorb -q
-  #   PYTEST_ARGS="-k test_absorb" nix build --impure --file . checks.pyjj-conformance
+  # pytest on the working tree, outside the sandbox. AGENTS.md, "Tests",
+  # says how to pass it arguments.
   tests =
     let
-      pythonEnv = pkgs.python3.withPackages (
-        ps: [
-          pyjj
-          pyjj-cli
-          ps.pytest
-          ps.anyio
-          # `pyjj.aio` promises trio as well as asyncio; its tests run on both.
-          ps.trio
-          # `cli_surface` reads `jj util markdown-help` with a real
-          # CommonMark parser rather than by matching lines.
-          ps.markdown-it-py
-          # The suite is almost all subprocess wait, so it parallelises well.
-          ps.pytest-xdist
-          # The DOT tests read graphs back with the same library that
-          # writes them, rather than asserting on graphviz's whitespace.
-          ps.pygraphviz
-        ]
-      );
+      pythonEnv = pkgs.python3.withPackages testPackages;
       # Eval-time impure passthrough so `nix build --impure` can also bake args.
       impureArgs = builtins.getEnv "PYTEST_ARGS";
     in
@@ -170,9 +144,7 @@ let
     # rustc >=1.97.1 -- see `rust-version` in pyjj-bindings/Cargo.toml,
     # which current nixpkgs stable already ships -- no rust-overlay
     # nightly pin needed here, unlike jj's own Rust workspace).
-    #
-    #   nix-shell -A shells.default
-    #   maturin develop -m pyjj-bindings/Cargo.toml
+    # AGENTS.md, "Fast local loop", has the commands.
     default = pkgs.mkShell {
       name = "pyjj-bindings";
       packages = with pkgs; [
