@@ -110,6 +110,21 @@ pub(crate) fn wrap_repo(ws: &Workspace, repo: Arc<ReadonlyRepo>) -> PyReadonlyRe
 }
 
 impl PyWorkspace {
+    /// What the `init_*` constructors return, made with the GIL released.
+    fn initialized(
+        py: Python<'_>,
+        init: impl FnOnce() -> Result<
+            (Workspace, Arc<ReadonlyRepo>),
+            jj_lib::workspace::WorkspaceInitError,
+        > + Send,
+    ) -> PyResult<(Self, PyReadonlyRepo)> {
+        py.detach(|| {
+            let (ws, repo) = init().map_err(map_workspace_init_err)?;
+            let py_repo = wrap_repo(&ws, repo);
+            Ok((Self::new(ws), py_repo))
+        })
+    }
+
     fn add_workspace_inner(
         inner: &Workspace,
         settings: &PyUserSettings,
@@ -351,42 +366,42 @@ impl PyWorkspace {
     #[staticmethod]
     #[pyo3(signature = (settings, workspace_path, object_hash=None))]
     fn init_internal_git(
+        py: Python<'_>,
         settings: &PyUserSettings,
         workspace_path: PathBuf,
         object_hash: Option<String>,
     ) -> PyResult<(Self, PyReadonlyRepo)> {
         let path = std::path::Path::new(&workspace_path);
         let kind = resolve_object_hash(settings, object_hash)?;
-        let (ws, repo) = pollster::block_on(Workspace::init_internal_git(
-            &settings.0,
-            path,
-            WorkspaceName::DEFAULT,
-            kind,
-        ))
-        .map_err(map_workspace_init_err)?;
-        let py_repo = wrap_repo(&ws, repo);
-        Ok((Self::new(ws), py_repo))
+        Self::initialized(py, || {
+            pollster::block_on(Workspace::init_internal_git(
+                &settings.0,
+                path,
+                WorkspaceName::DEFAULT,
+                kind,
+            ))
+        })
     }
 
     /// Initialize a new jj workspace with a colocated git repo at `path`.
     #[staticmethod]
     #[pyo3(signature = (settings, workspace_path, object_hash=None))]
     fn init_colocated_git(
+        py: Python<'_>,
         settings: &PyUserSettings,
         workspace_path: PathBuf,
         object_hash: Option<String>,
     ) -> PyResult<(Self, PyReadonlyRepo)> {
         let path = std::path::Path::new(&workspace_path);
         let kind = resolve_object_hash(settings, object_hash)?;
-        let (ws, repo) = pollster::block_on(Workspace::init_colocated_git(
-            &settings.0,
-            path,
-            WorkspaceName::DEFAULT,
-            kind,
-        ))
-        .map_err(map_workspace_init_err)?;
-        let py_repo = wrap_repo(&ws, repo);
-        Ok((Self::new(ws), py_repo))
+        Self::initialized(py, || {
+            pollster::block_on(Workspace::init_colocated_git(
+                &settings.0,
+                path,
+                WorkspaceName::DEFAULT,
+                kind,
+            ))
+        })
     }
 
     /// Initialize a new jj workspace backed by an EXISTING git repository
@@ -397,21 +412,21 @@ impl PyWorkspace {
     /// the way the CLI's own init does.
     #[staticmethod]
     fn init_external_git(
+        py: Python<'_>,
         settings: &PyUserSettings,
         workspace_path: PathBuf,
         git_repo_path: PathBuf,
     ) -> PyResult<(Self, PyReadonlyRepo)> {
         let path = std::path::Path::new(&workspace_path);
         let git_path = std::path::Path::new(&git_repo_path);
-        let (ws, repo) = pollster::block_on(Workspace::init_external_git(
-            &settings.0,
-            path,
-            WorkspaceName::DEFAULT,
-            git_path,
-        ))
-        .map_err(map_workspace_init_err)?;
-        let py_repo = wrap_repo(&ws, repo);
-        Ok((Self::new(ws), py_repo))
+        Self::initialized(py, || {
+            pollster::block_on(Workspace::init_external_git(
+                &settings.0,
+                path,
+                WorkspaceName::DEFAULT,
+                git_path,
+            ))
+        })
     }
 
     /// `jj git clone <url> <destination>` equivalent: initializes a new
@@ -668,13 +683,19 @@ impl PyWorkspace {
 
     /// Load an existing jj workspace from `workspace_path`.
     #[staticmethod]
-    fn load(settings: &PyUserSettings, workspace_path: PathBuf) -> PyResult<Self> {
-        let path = std::path::Path::new(&workspace_path);
-        let store_factories = default_backend_factories();
-        let working_copy_factories = default_working_copy_factories();
-        let ws = load_workspace(&settings.0, path, &store_factories, &working_copy_factories)
+    fn load(py: Python<'_>, settings: &PyUserSettings, workspace_path: PathBuf) -> PyResult<Self> {
+        py.detach(|| {
+            let store_factories = default_backend_factories();
+            let working_copy_factories = default_working_copy_factories();
+            let ws = load_workspace(
+                &settings.0,
+                &workspace_path,
+                &store_factories,
+                &working_copy_factories,
+            )
             .map_err(map_workspace_load_err)?;
-        Ok(Self::new(ws))
+            Ok(Self::new(ws))
+        })
     }
 
     /// The filesystem path to the workspace root.

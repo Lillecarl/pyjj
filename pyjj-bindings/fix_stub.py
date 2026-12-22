@@ -17,13 +17,14 @@ import sys
 from pathlib import Path
 
 
-def _tables(source: str) -> dict[str, dict[str, tuple[str, ...]]]:
-    """`INSTANCE_METHODS` and `STATIC_METHODS`, read without importing."""
-    tables: dict[str, dict[str, tuple[str, ...]]] = {}
+def _sync_only(source: str) -> dict[str, tuple[str, ...]]:
+    """`SYNC_ONLY` of `_async.py`, read without importing."""
     for node in ast.parse(source).body:
-        if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
-            tables[node.target.id] = ast.literal_eval(node.value)  # type: ignore[arg-type]
-    return tables
+        if (isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name)
+                and node.target.id == "SYNC_ONLY" and node.value is not None):
+            table: dict[str, tuple[str, ...]] = ast.literal_eval(node.value)
+            return table
+    raise ValueError("no SYNC_ONLY table")
 
 
 def _sibling(method: ast.FunctionDef, cls: str, static: bool) -> str:
@@ -36,27 +37,22 @@ def _sibling(method: ast.FunctionDef, cls: str, static: bool) -> str:
 
 
 def add_siblings(stub: str, async_source: str) -> str:
-    tables = _tables(async_source)
-    wanted = {
-        (cls, name): static
-        for key, static in (("INSTANCE_METHODS", False), ("STATIC_METHODS", True))
-        for cls, names in tables[key].items()
-        for name in names
-    }
+    sync_only = _sync_only(async_source)
+    classes = {node.name: node for node in ast.parse(stub).body if isinstance(node, ast.ClassDef)}
     lines = stub.splitlines(keepends=True)
     inserts: list[tuple[int, str]] = []
-    for node in ast.parse(stub).body:
-        if not isinstance(node, ast.ClassDef):
-            continue
-        for item in node.body:
-            if isinstance(item, ast.FunctionDef) and (node.name, item.name) in wanted:
-                static = wanted.pop((node.name, item.name))
-                if item.end_lineno is None:
-                    raise ValueError(f"{node.name}.{item.name}: no end line")
-                inserts.append((item.end_lineno, _sibling(item, node.name, static)))
-    if wanted:
-        missing = ", ".join(f"{cls}.{name}" for cls, name in sorted(wanted))
-        raise ValueError(f"not in the stub: {missing}")
+    for cls, skipped in sync_only.items():
+        methods = {item.name: item for item in classes[cls].body
+                   if isinstance(item, ast.FunctionDef) and not item.name.startswith("_")}
+        if unknown := set(skipped) - set(methods):
+            raise ValueError(f"SYNC_ONLY names what {cls} lacks: {sorted(unknown)}")
+        for name, method in methods.items():
+            decorators = {ast.unparse(d) for d in method.decorator_list}
+            if name in skipped or decorators - {"staticmethod"}:
+                continue
+            if method.end_lineno is None:
+                raise ValueError(f"{cls}.{name}: no end line")
+            inserts.append((method.end_lineno, _sibling(method, cls, "staticmethod" in decorators)))
     for line, text in sorted(inserts, reverse=True):
         lines.insert(line, text)
     return "".join(lines)

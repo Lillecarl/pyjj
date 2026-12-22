@@ -9,9 +9,11 @@ so a cancelled call never leaves a working-copy lock half held.
 `Transaction` has no async API. jj_lib's `MutableRepo` is not `Send`, so
 `PyTransaction` is `unsendable` and touching it from a worker thread panics.
 
-The tables are keyed by class name, not class, so `fix_stub.py` reads
-them without importing the extension. It adds each sibling to the
-generated stub with the sync method's signature.
+Every public method of the three classes gets a sibling, except those in
+`SYNC_ONLY`. A new binding method is therefore async too without a word
+here, and has to release the GIL. The table is keyed by class name, not
+class, so `fix_stub.py` reads it without importing the extension. It adds
+each sibling to the generated stub with the sync method's signature.
 """
 
 from __future__ import annotations
@@ -26,70 +28,26 @@ from . import _native
 if TYPE_CHECKING:
     from collections.abc import Callable, Coroutine
 
-INSTANCE_METHODS: Final[dict[str, tuple[str, ...]]] = {
+#: Methods with no async sibling: these answer from the loaded view, or
+#: return a `Transaction`, which has to stay on the thread that made it.
+SYNC_ONLY: Final[dict[str, tuple[str, ...]]] = {
     "ReadonlyRepo": (
-        "get_commit",
-        "revset",
-        "find_divergent_changes",
-        "log_graph",
-        "evolution_log",
-        "evolution_graph",
-        "interdiff_files",
-        "materialize_merge",
-        "walk_revs_count",
-        "interdiff",
-        "resolve_single",
-        "shortest_commit_id_prefix_len",
-        "shortest_change_id_prefix_len",
-        "operation_log",
-        "resolve_operation",
-        "load_at_operation",
-        "gc",
-        "merge_operations",
-        "operation_diff",
+        "bookmarks",
+        "get_bookmark",
+        "get_tag",
+        "git_head",
+        "git_remote_urls",
+        "git_remotes",
+        "git_remotes_with_url",
+        "remote_bookmarks",
+        "remote_tags",
+        "remote_views",
+        "start_transaction",
+        "tags",
+        "view",
     ),
-    "Commit": (
-        "conflicted_paths",
-        "diff_from_parents",
-        "is_hidden",
-        "is_divergent",
-        "change_offset",
-        "is_empty",
-        "is_discardable",
-        "diff",
-        "diff_stats",
-        "diff_stats_from_parents",
-        "git_diff",
-        "diff_with_copies",
-        "read_file",
-        "parent_contents",
-        "file_exists",
-        "list_files",
-        "is_executable",
-        "file_kind",
-        "match_filesets",
-        "materialize_conflict",
-        "annotate",
-    ),
-    "Workspace": (
-        "snapshot",
-        "untrack_paths",
-        "check_out",
-        "reset",
-        "op_abandon",
-        "update_stale",
-        "set_sparse_patterns",
-        "add_workspace",
-        "forget_workspaces",
-        "rename_workspace",
-        "load_at_head",
-        "is_colocated",
-        "create_git_worktree",
-        "unlink_git_worktree",
-    ),
-}
-STATIC_METHODS: Final[dict[str, tuple[str, ...]]] = {
-    "Workspace": ("clone_git",),
+    "Commit": (),
+    "Workspace": (),
 }
 
 
@@ -107,14 +65,15 @@ def _to_thread(
 
 
 def _install() -> None:
-    for cls_name, names in INSTANCE_METHODS.items():
+    for cls_name, sync_only in SYNC_ONLY.items():
         cls = getattr(_native, cls_name)
-        for name in names:
-            setattr(cls, f"{name}_async", _to_thread(getattr(cls, name), cls, name))
-    for cls_name, names in STATIC_METHODS.items():
-        cls = getattr(_native, cls_name)
-        for name in names:
-            setattr(cls, f"{name}_async", staticmethod(_to_thread(getattr(cls, name), cls, name)))
+        for name, member in list(vars(cls).items()):
+            func = getattr(cls, name)
+            if name.startswith("_") or name in sync_only or not callable(func):
+                continue
+            sibling = _to_thread(func, cls, name)
+            setattr(cls, f"{name}_async",
+                    staticmethod(sibling) if isinstance(member, staticmethod) else sibling)
 
 
 _install()

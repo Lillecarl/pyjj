@@ -367,7 +367,8 @@ impl PyCommit {
         py: Python<'a>,
         path: &str,
     ) -> PyResult<Bound<'a, pyo3::types::PyDict>> {
-        let (base, left, right, executable) = crate::conflicts::conflict_sides(self, path)?;
+        let (base, left, right, executable) =
+            py.detach(|| crate::conflicts::conflict_sides(self, path))?;
         let dict = pyo3::types::PyDict::new(py);
         dict.set_item("base", base)?;
         dict.set_item("left", left)?;

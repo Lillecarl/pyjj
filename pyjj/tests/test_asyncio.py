@@ -15,6 +15,7 @@ import anyio
 import pytest
 
 import pyjj
+from pyjj_bindings._async import SYNC_ONLY
 
 
 @pytest.fixture
@@ -218,3 +219,23 @@ async def test_reading_the_workspace_during_a_snapshot_does_not_deadlock(workspa
 def test_async_siblings_carry_their_own_names():
     assert pyjj.raw.ReadonlyRepo.revset_async.__name__ == "revset_async"
     assert pyjj.raw.Workspace.snapshot_async.__qualname__ == "Workspace.snapshot_async"
+
+
+@pytest.mark.parametrize("cls", [pyjj.raw.ReadonlyRepo, pyjj.raw.Commit, pyjj.raw.Workspace],
+                         ids=lambda cls: cls.__name__)
+def test_what_has_no_sibling_is_named(cls):
+    """A binding method is async too unless `SYNC_ONLY` says why not, and
+    a name there that the class lost is stale."""
+    methods = {name for name in vars(cls)
+               if not name.startswith("_") and callable(getattr(cls, name))}
+    alone = {name for name in methods
+             if not name.endswith("_async") and f"{name}_async" not in methods}
+    assert alone == set(SYNC_ONLY[cls.__name__])
+
+
+async def test_a_workspace_is_made_and_loaded_off_the_loop(settings, tmp_path):
+    (tmp_path / "repo").mkdir()
+    made, repo = await pyjj.raw.Workspace.init_internal_git_async(settings, tmp_path / "repo")
+    loaded = await pyjj.raw.Workspace.load_async(settings, tmp_path / "repo")
+    assert loaded.workspace_root == made.workspace_root
+    assert (await loaded.load_at_operation_async(repo.operation.id)).view() == repo.view()
