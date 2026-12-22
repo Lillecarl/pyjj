@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 import pyjj
 
+from ... import report
 from ..common import (
     PROG,
     _operation_args,
@@ -45,6 +46,8 @@ def git_init(args: argparse.Namespace) -> int:
     created = pyjj.create.init(
         settings, args.destination, colocate=colocate, git_repo=git_repo or None,
         object_hash=getattr(args, "object_hash", None), args=_operation_args())
+    if (found := report.current()) is not None:
+        found.workspace(created.workspace)
     check_gitignore(created.gitignore_error)
     _report_backing_repo(settings, created)
     where = _relative_path(Path.cwd(), Path(created.workspace.workspace_root))

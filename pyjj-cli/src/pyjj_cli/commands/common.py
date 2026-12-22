@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any, Final, Literal, Protocol, cast
 import pyjj
 from typing_extensions import override
 
+from .. import report as json_report
 from ..cli.command_line import COLOR_CHOICES
 from ..formatter import Formatter, Line, Palette, _labels, render_block, separate
 
@@ -426,7 +427,8 @@ def edit_file(settings: pyjj.raw.UserSettings, path: str | Path, line: int = 1) 
     config layers, so they are in it already."""
     name, argv, env = pyjj.raw.editor_command(settings, str(path), line)
     try:
-        status = subprocess.run(argv, env={**os.environ, **env}, check=False).returncode
+        status = subprocess.run(argv, env={**os.environ, **env}, check=False,
+                                stdout=json_report.child_stdout()).returncode
     except OSError as e:
         raise CommandError(f"Editor '{argv[0]}' failed to run", causes=[os_error(e)]) from e
     if status != 0:
@@ -1644,10 +1646,13 @@ def _finish(tx: pyjj.raw.Transaction, description: str, settings: pyjj.raw.UserS
     """
     if refusable is None:
         refusable = fast_forward_only
+    found = json_report.current()
     if not tx.has_changes():
         if report is not None:
             report(0)
         print("Nothing changed.", file=sys.stderr)
+        if found is not None:
+            found.nothing_changed()
         return None
     num_rebased = 0
     if rebase:
@@ -1679,6 +1684,8 @@ def _finish(tx: pyjj.raw.Transaction, description: str, settings: pyjj.raw.UserS
         report(num_rebased)
     new_repo = pyjj.lifecycle.write(tx, description, settings, ws, base_repo,
                                     CliEvents(settings, ws))
+    if found is not None:
+        found.wrote(base_repo, new_repo, settings)
     if _INTEGRATE and pyjj.extensions.has_hooks(pyjj.HookPoint.AFTER_WRITE, settings):
         context = pyjj.WriteContext(settings, ws, hooks, description=description,
                                     base=base_repo, after=new_repo, refusable=False)
@@ -1833,7 +1840,12 @@ def _trial(tx: pyjj.raw.Transaction, settings: pyjj.raw.UserSettings,
         lines.append(f"  {commit.change_id.reverse_hex()[:8]} "
                      f"{first_line or '(no description set)'}")
 
-    if dry_run:
+    found = json_report.current()
+    if dry_run and found is not None:
+        found.set("would_write", sorted(written_changes))
+        found.set("would_abandon", sorted(abandoned))
+        found.set("would_conflict", [c.change_id.reverse_hex() for c in conflicted])
+    elif dry_run:
         print(f"Would write {len(written)} commits.")
         if abandoned:
             print(f"Would abandon {len(abandoned)} commits.")
@@ -1968,6 +1980,44 @@ def _tracking_counts(repo: pyjj.raw.ReadonlyRepo, remote_ids: Sequence[pyjj.raw.
 def _formatter(settings: pyjj.raw.UserSettings) -> Formatter:
     """This command's stdout, with jj's label stack over it."""
     return Formatter(sys.stdout, palette_for(settings))
+
+
+def ref_record(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, ref: ListedRef,
+               remotes: RemoteState) -> dict[str, object]:
+    """A listed ref for `--format json`. The commit's own fields are there
+    when the ref has one target: a deleted ref has none, a conflicted one
+    several."""
+    targets = list(ref.target_ids)
+    conflicted = bool(getattr(ref, "has_conflict", False))
+    return {
+        **(_commit_context(repo, settings, repo.get_commit(targets[0]), [])
+           if len(targets) == 1 and not conflicted else {}),
+        "name": ref.name,
+        "remote": getattr(ref, "remote", None),
+        "conflict": conflicted,
+        "target_ids": [target.hex() for target in targets],
+        "remotes": remotes.get(ref.name, []),
+        "unpushed": unpushed(remotes, ref.name),
+    }
+
+
+def ref_list(args: argparse.Namespace, kind: str) -> int:
+    """`jj bookmark list` and `jj tag list`: jj builds both from the same
+    `collect_items`."""
+    with read_repo(args) as (settings, ws, repo):
+        items = _ref_list_items(repo, settings, args, kind)
+        _sort_ref_items(repo, settings, items, args, kind)
+        found = json_report.current()
+        if found is not None:
+            rows, remotes = found.rows(f"{kind}s"), remote_state(repo, kind)
+            for ref, _tracked in items:
+                rows.add(ref_record(repo, settings, ref, remotes))
+            return 0
+        template = _resolve_template(settings, ws, args, f"{kind}_list")
+        with _formatter(settings) as fmt:
+            for ref, tracked in items:
+                _print_ref(repo, settings, ref, template, tracked, kind=kind, fmt=fmt)
+        return 0
 
 
 def _print_ref(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, ref: ListedRef, template: Template | None = None,
@@ -2167,6 +2217,7 @@ def _commit_context(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings
             commit.id.hex(),
             repo.shortest_commit_id_prefix_len(commit.id, settings),
         ),
+        "parent_ids": [parent.hex() for parent in commit.parent_ids],
         "author": commit.author.name or commit.author.email or "",
         "author_name": commit.author.name or "",
         "author_email": commit.author.email or "",
@@ -3842,6 +3893,33 @@ def _diff_bytes(args: argparse.Namespace, ws: pyjj.raw.Workspace, settings: pyjj
                 raise AssertionError(f"no such diff format: {wanted}")
 
     return b"".join(map(one, _diff_formats(settings, args) if formats is None else formats))
+
+
+def diff_record(args: argparse.Namespace, ws: pyjj.raw.Workspace,
+                settings: pyjj.raw.UserSettings, base: DiffSide, target: DiffSide,
+                paths: pyjj.raw.Fileset | Sequence[str] | None,
+                formats: Sequence[DiffFormat] | None = None) -> dict[str, object]:
+    """A diff for `--format json`: the files it touches, and the git diff
+    unless the flags ask for a listing alone. Paths start at the
+    workspace root, as they do inside the diff."""
+    record: dict[str, object] = {"files": file_records(base.diff(target, paths))}
+    formats = _diff_formats(settings, args) if formats is None else formats
+    if any(wanted not in _SHORT_FORMATS for wanted in formats):
+        record["diff"] = _diff_bytes(args, ws, settings, base, target, paths,
+                                     ("git",)).decode("utf-8", "surrogateescape")
+    return record
+
+
+def file_records(entries: Iterable[pyjj.raw.DiffEntry]) -> list[dict[str, object]]:
+    return [{"path": entry.path, "status": entry.status, "source_path": entry.source_path}
+            for entry in entries]
+
+
+def conflict_records(commit: pyjj.raw.Commit, only: Container[str] | None = None
+                     ) -> list[dict[str, object]]:
+    return [{"path": path, "sides": sides}
+            for path, sides, _adds, _objects in commit.conflicted_paths()
+            if only is None or path in only]
 
 
 def _print_diff(args: argparse.Namespace, ws: pyjj.raw.Workspace, settings: pyjj.raw.UserSettings, base: DiffSide, target: DiffSide, paths: pyjj.raw.Fileset | Sequence[str] | None) -> None:

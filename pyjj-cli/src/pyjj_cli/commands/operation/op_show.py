@@ -10,9 +10,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from ... import report
 from ..common import palette_for, read_repo
-from .op_diff import print_operation_diff
-from .op_log import _shape, render_operation
+from .op_diff import operation_changes, print_operation_diff
+from .op_log import _shape, operation_context, render_operation
 
 if TYPE_CHECKING:
     import argparse
@@ -22,6 +23,14 @@ def op_show(args: argparse.Namespace) -> int:
     """`jj op show` — an operation's header, then what it changed."""
     with read_repo(args) as (settings, ws, repo):
         op = repo.resolve_operation("@" if args.operation is None else args.operation)
+        found = report.current()
+        if found is not None:
+            found.set("operation", {
+                **operation_context(op, op.id == repo.operation.id),
+                **({} if getattr(args, "no_op_diff", False)
+                   else operation_changes(args, settings, repo, op.parents(), op)),
+            })
+            return 0
         shape, template = _shape(settings, ws, args, "op_show")
         print(render_operation(op, op.id == repo.operation.id, shape,
                                template, "op_show", palette_for(settings)))

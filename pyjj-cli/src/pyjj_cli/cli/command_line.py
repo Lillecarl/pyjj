@@ -41,6 +41,8 @@ class Global:
 #: What `--color` and `ui.color` take.
 COLOR_CHOICES: Final = ("always", "never", "debug", "auto")
 
+FORMAT_CHOICES: Final = ("text", "json")
+
 #: The options that add a config layer, by the kind of layer. Their order
 #: on the command line decides which one wins.
 CONFIG_KINDS: Final = {"config": "config", "config_file": "config-file"}
@@ -60,6 +62,8 @@ GLOBALS: Final = (
            "Operation to load the repo at", "OPERATION"),
     Global(("--color",), "color", "When to colorize output", "WHEN",
            COLOR_CHOICES),
+    Global(("--format",), "format",
+           "json: print the result as one JSON object", "FORMAT", FORMAT_CHOICES),
     Global(("--config",), "config",
            "Additional configuration options (can be repeated)", "NAME=VALUE"),
     Global(("--config-file",), "config_file",

@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 import pyjj
 
+from ... import report
 from ..common import CommandError, _finish, _start_transaction, read_repo
 from ..workspace.workspace_forget import report_unlinked
 
@@ -24,6 +25,10 @@ def git_colocation(args: argparse.Namespace) -> int:
 
 def _status(settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace, repo: pyjj.raw.ReadonlyRepo) -> int:
     facts = pyjj.colocation.status(ws, repo)
+    if (found := report.current()) is not None:
+        found.update({"workspace": ws.workspace_name, "colocated": facts.colocated,
+                      "git_head": list(facts.git_head)})
+        return 0
     state = "currently" if facts.colocated else "currently not"
     print(f"Workspace '{ws.workspace_name}' is {state} colocated with Git.")
     head = ", ".join(h if h is not None else "(none)" for h in facts.git_head)

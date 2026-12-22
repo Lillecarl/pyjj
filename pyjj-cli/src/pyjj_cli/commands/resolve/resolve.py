@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 import pyjj
 
+from ... import report
 from ...formatter import Formatter
 from ..common import (
     CommandError,
@@ -20,6 +21,7 @@ from ..common import (
     _ui_path_formatter,
     _warn_unmatched_paths,
     _write_lines,
+    conflict_records,
     edit_file,
     palette_for,
     write_tx,
@@ -52,6 +54,9 @@ def resolve(args: argparse.Namespace) -> int:
             raise CommandError(f"No conflicts found at {where}", exit_code=2)
 
         if args.list_:
+            if (found := report.current()) is not None:
+                found.set("conflicts", conflict_records(commit, only=set(conflicts)))
+                return 0
             fmt = _formatter(settings)
             _write_lines(fmt, _conflict_spans(
                 commit, _ui_path_formatter(ws), only=set(conflicts)))

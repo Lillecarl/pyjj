@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 
 import pyjj
 
+from ... import report
 from ...formatter import Formatter, render_block
 from ..common import (
     DiffFormat,
@@ -250,6 +251,28 @@ def _elided_count(estimate: tuple[int, int | None]) -> str | None:
     return f"{lower}+"
 
 
+def _operation_diff(args: argparse.Namespace, settings: pyjj.raw.UserSettings,
+                    repo: pyjj.raw.ReadonlyRepo, from_ops: Sequence[pyjj.raw.Operation],
+                    to_op: pyjj.raw.Operation,
+                    ) -> tuple[pyjj.raw.ReadonlyRepo, pyjj.raw.OperationDiff]:
+    """The repository at `to_op`, and what changed since `from_ops`."""
+    # A merge operation has several parents. They fold into one
+    # operation before a repo view can be loaded from them.
+    from_repo = repo.load_at_operation(repo.merge_operations(from_ops))
+    to_repo = repo.load_at_operation(to_op)
+    return to_repo, to_repo.operation_diff(
+        from_repo, settings, getattr(args, "show_changes_in", None))
+
+
+def operation_changes(args: argparse.Namespace, settings: pyjj.raw.UserSettings,
+                      repo: pyjj.raw.ReadonlyRepo, from_ops: Sequence[pyjj.raw.Operation],
+                      to_op: pyjj.raw.Operation) -> dict[str, object]:
+    """`print_operation_diff` for `--format json`."""
+    if not from_ops:
+        return {}
+    return report.changed(_operation_diff(args, settings, repo, from_ops, to_op)[1])
+
+
 def print_operation_diff(args: argparse.Namespace, settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace, repo: pyjj.raw.ReadonlyRepo,
                          from_ops: Sequence[pyjj.raw.Operation], to_op: pyjj.raw.Operation,
                          *, heading: bool = True,
@@ -268,14 +291,7 @@ def print_operation_diff(args: argparse.Namespace, settings: pyjj.raw.UserSettin
     """
     out = sys.stdout if out is None else out
     width = width or LogWidth.read(settings)
-    # A merge operation has several parents. They fold into one
-    # operation before a repo view can be loaded from them.
-    merged_from_op = repo.merge_operations(from_ops)
-    from_repo = repo.load_at_operation(merged_from_op)
-    to_repo = repo.load_at_operation(to_op)
-    result = to_repo.operation_diff(
-        from_repo, settings, getattr(args, "show_changes_in", None)
-    )
+    to_repo, result = _operation_diff(args, settings, repo, from_ops, to_op)
 
     # jj renders the summaries against the repository at the newer
     # operation, not the one the command is running at. That view
@@ -352,4 +368,12 @@ def op_diff(args: argparse.Namespace) -> int:
             to_op = named(args.operation)
             from_ops = to_op.parents()
 
+    found = report.current()
+    if found is not None:
+        found.set("operation", {
+            "id": to_op.id,
+            "from": [op.id for op in from_ops],
+            **operation_changes(args, settings, repo, from_ops, to_op),
+        })
+        return 0
     return print_operation_diff(args, settings, ws, repo, from_ops, to_op)

@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import sys
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from typing import TYPE_CHECKING
 
 import pyjj
 
+from ... import report
 from ..common import CommandError, _compile_template, _pyjj_template, settings_for
 from .config_set import _scope
 
@@ -65,6 +66,12 @@ def config_list(args: argparse.Namespace) -> int:
         template = _compile_template(template_str)
     except Exception as e:
         raise CommandError(f"template compile failed: {e}") from e
+
+    if (found := report.current()) is not None:
+        records = found.rows("values")
+        for row in rows:
+            records.add(asdict(row))
+        return 0
 
     for row in rows:
         print(template.render(

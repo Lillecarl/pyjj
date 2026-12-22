@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 import pyjj
 
+from ... import report
 from ..common import (
     CommandError,
     _cli_fileset,
@@ -15,6 +16,7 @@ from ..common import (
     _resolve_one,
     _warn_unmatched_paths,
     _wc_commit,
+    diff_record,
     read_repo,
 )
 
@@ -33,6 +35,8 @@ def diff(args: argparse.Namespace) -> int:
             union = f"({args.revisions})"
             roots = repo.revset(settings, f"roots({union})")
             if not roots:
+                if (found := report.current()) is not None:
+                    found.update({"files": [], "diff": ""})
                 return 0
             # jj's `check_diff_revset_has_no_gaps`: the diff of a set
             # with a hole in it is not defined.
@@ -56,7 +60,11 @@ def diff(args: argparse.Namespace) -> int:
                 # Default -r @
                 target = _wc_commit(repo, ws)
                 base = _diff_base(repo, settings, target)
-        _print_diff(args, ws, settings, base, target, paths or None)
+        found = report.current()
+        if found is not None:
+            found.update(diff_record(args, ws, settings, base, target, paths or None))
+        else:
+            _print_diff(args, ws, settings, base, target, paths or None)
         # jj warns after the diff, not before it.
         _warn_unmatched_paths(ws, paths, [base, target])
         return 0

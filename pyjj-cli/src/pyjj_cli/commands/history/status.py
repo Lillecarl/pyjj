@@ -6,9 +6,12 @@ from typing import TYPE_CHECKING
 
 import pyjj
 
+from ... import report
 from ..common import (
     PROG,
+    _bookmarks_by_commit,
     _cli_fileset,
+    _commit_context,
     _commit_summary_spans,
     _conflict_spans,
     _formatter,
@@ -18,6 +21,8 @@ from ..common import (
     _warn_unmatched_paths,
     _wc_commit,
     _write_lines,
+    conflict_records,
+    file_records,
     last_snapshot,
     read_repo,
 )
@@ -34,6 +39,8 @@ def status(args: argparse.Namespace) -> int:
         paths = _cli_fileset(settings, ws, getattr(args, "filesets", None))
         if ws.workspace_name not in repo.view():
             # A forgotten workspace: jj reports it rather than failing.
+            if (found := report.current()) is not None:
+                found.set("working_copy", None)
             print("No working copy.")
             return 0
         wc = _wc_commit(repo, ws)
@@ -57,6 +64,24 @@ def status(args: argparse.Namespace) -> int:
         snapshot = last_snapshot()
         untracked = [path for path in (snapshot.untracked if snapshot else [])
                      if not paths or paths.matches(path)]
+
+        found = report.current()
+        if found is not None:
+            names = _bookmarks_by_commit(repo)
+
+            def context(commit: pyjj.raw.Commit) -> dict[str, object]:
+                return _commit_context(repo, settings, commit, names.get(commit.id.hex(), []))
+
+            found.update({
+                "workspace": ws.workspace_name,
+                "working_copy": context(wc),
+                "parents": [context(parent) for parent in parents],
+                "files": file_records(entries),
+                "untracked": untracked,
+                "conflicts": conflict_records(wc),
+                "conflicted_bookmarks": [b.name for b in repo.bookmarks() if b.has_conflict],
+            })
+            return 0
 
         with _formatter(settings) as fmt:
             changes = _summary_spans(entries, to_ui_path)

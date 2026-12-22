@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 import pyjj
 
+from ... import report
 from ..common import PROG, _finish, read_repo, write_tx
 
 if TYPE_CHECKING:
@@ -32,6 +33,11 @@ def git_remote(args: argparse.Namespace) -> int:
 
 def _list(args: argparse.Namespace) -> int:
     with read_repo(args) as (_settings, _ws, repo):
+        if (found := report.current()) is not None:
+            rows = found.rows("remotes")
+            for name, fetch, push in repo.git_remote_urls():
+                rows.add({"name": name, "url": fetch, "push_url": push})
+            return 0
         for name, fetch, push in repo.git_remote_urls():
             pushed = "" if push == fetch else f" (push: {push or '<no URL>'})"
             print(f"{pyjj.ref_names.symbol(name)} {fetch or '<no URL>'}{pushed}")

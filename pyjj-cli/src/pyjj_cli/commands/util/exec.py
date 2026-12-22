@@ -10,10 +10,12 @@ from __future__ import annotations
 
 import os
 import subprocess
+import sys
 from typing import TYPE_CHECKING
 
 import pyjj
 
+from ... import report
 from ..common import _workspace_path, apply_config_args
 
 from ..common import CommandError
@@ -38,7 +40,11 @@ def util_exec(args: argparse.Namespace) -> int:
         env["JJ_WORKSPACE_ROOT"] = str(ws.workspace_root)
 
     try:
-        return subprocess.run([args.command_name, *args.command_args], env=env).returncode
+        done = subprocess.run([args.command_name, *args.command_args], env=env,
+                              stdout=subprocess.PIPE if report.current() else None)
     except OSError as e:
         raise CommandError(f"Failed to execute external command "
                            f"'{args.command_name}': {e}") from e
+    if done.stdout is not None:
+        sys.stdout.buffer.write(done.stdout)
+    return done.returncode

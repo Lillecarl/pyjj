@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 import pyjj
 
+from ... import report
 from ...formatter import render_block
 from ..common import (
     _cli_paths,
@@ -33,6 +34,8 @@ def file_annotate(args: argparse.Namespace) -> int:
     """
     with read_repo(args) as (settings, ws, repo):
         commit = _resolve_one(repo, settings, args.revision)
+        found = report.current()
+        rows = None if found is None else found.rows("lines")
         template = _resolve_template(settings, ws, args, "file_annotate")
         lines = commit.annotate(repo, _cli_paths(ws, [args.path])[0])
         commits: dict[str, pyjj.raw.Commit] = {}
@@ -50,7 +53,7 @@ def file_annotate(args: argparse.Namespace) -> int:
             origin = commits.get(key)
             if origin is None:
                 origin = commits[key] = repo.get_commit(ann.commit_id)
-            if template is not None:
+            if rows is not None or template is not None:
                 # A template replaces the four columns, not just their
                 # shape, so the commit's own variables come with the
                 # line's -- the same names every other listing offers.
@@ -59,7 +62,10 @@ def file_annotate(args: argparse.Namespace) -> int:
                 context["first_line_in_hunk"] = first_line_in_hunk
                 context["hunk_index"] = hunk_count - 1
                 context["content"] = line.decode("utf-8", "surrogateescape")
-                print(template.render(context))
+                if rows is not None:
+                    rows.add(context)
+                elif template is not None:
+                    print(template.render(context))
                 continue
             local = (origin.author.email or "").split("@")[0][:8]
             stamp = _format_timestamp(origin.committer.timestamp)

@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 
 import pyjj
 
+from ... import report
 from ..common import _workspace_path, apply_config_args
 
 if TYPE_CHECKING:
@@ -21,5 +22,5 @@ def util_backend_name(args: argparse.Namespace) -> int:
     settings = apply_config_args(pyjj.raw.UserSettings())
     ws = pyjj.raw.Workspace.load(settings, _workspace_path(args))
     repo = ws.load_at_head()
-    print(repo.backend_name)
+    report.answer("backend", repo.backend_name)
     return 0

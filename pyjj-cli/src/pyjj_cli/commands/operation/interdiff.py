@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 import pyjj
 
+from ... import report
 from ..common import (
     CommandError,
     _cli_fileset,
@@ -15,6 +16,7 @@ from ..common import (
     _parent_commits,
     _print_diff,
     _warn_unmatched_paths,
+    diff_record,
     read_repo,
 )
 
@@ -73,6 +75,14 @@ def interdiff(args: argparse.Namespace) -> int:
         before, after = repo.interdiff_trees(source.roots, source.heads,
                                              target.roots, target.heads)
 
+    found = report.current()
+    if found is not None:
+        found.update({
+            "descriptions": {"from": [c.description for c in source.commits],
+                             "to": [c.description for c in target.commits]},
+            **diff_record(args, ws, settings, before, after, paths),
+        })
+        return 0
     # jj compares the descriptions too, and prints that block first.
     sys.stdout.flush()
     sys.stdout.buffer.write(

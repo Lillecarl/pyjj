@@ -88,7 +88,7 @@ def parser():
     return build_parser()
 
 
-VALUES = {"repository": "../other", "at_operation": "@", "color": "never",
+VALUES = {"repository": "../other", "at_operation": "@", "color": "never", "format": "json",
           "config": "ui.color=never", "config_file": "../config.toml"}
 
 

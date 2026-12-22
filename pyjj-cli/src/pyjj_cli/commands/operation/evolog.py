@@ -10,6 +10,7 @@ from pyjj.graph_layout import reverse_graph
 
 import pyjj
 
+from ... import report
 from ...formatter import Line, render_block, separate
 from ..common import (
     DiffFormat,
@@ -126,6 +127,8 @@ def evolog(args: argparse.Namespace) -> int:
     jinja_template = (None if builtin or not given
                       else _resolve_template(settings, ws, args, "evolog"))
 
+    found = report.current()
+    json_rows = None if found is None else found.rows("commits")
     dot_attrs: dict[str, dict[str, str]] = {}
     rows = Rows(settings, "evolog commit node", palette=palette_for(settings),
                 dot=dot, no_graph=no_graph)
@@ -145,6 +148,13 @@ def evolog(args: argparse.Namespace) -> int:
         kind = _commit_kind(repo, commit, wc_hexes, immutable)
         operation = entry.operation
 
+        if json_rows is not None:
+            record = _context(repo, settings, commit, operation)
+            if with_diff:
+                record["diff"] = _patch_bytes(args, ws, settings, repo, entry, ("git",)
+                                              ).decode("utf-8", "surrogateescape")
+            json_rows.add(record)
+            continue
         if dot_fields:
             context = _context(repo, settings, commit, operation)
             dot_attrs[hex_id] = {
@@ -249,6 +259,7 @@ def _context(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, commi
         "change_id": commit.change_id.reverse_hex(),
         "change_id_short": change,
         "commit_id": commit.id.hex(),
+        "parent_ids": [parent.hex() for parent in commit.parent_ids],
         "commit_id_short": _short_id(
             commit.id.hex(),
             repo.shortest_commit_id_prefix_len(commit.id, settings)),

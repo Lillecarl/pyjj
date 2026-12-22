@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from ... import report
 from ..common import CommandError, _pyjj_template, read_repo
 
 if TYPE_CHECKING:
@@ -16,5 +17,5 @@ def templates_get(args: argparse.Namespace) -> int:
         value = _pyjj_template(settings, name)
         if value is None:
             raise CommandError(f"template '{name}' not found")
-        print(value)
+        report.answer("value", value)
         return 0

@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 import pyjj
 from pyjj import push as _push
 
+from ... import report
 from ..common import (
     CommandError,
     Status,
@@ -100,6 +101,14 @@ def git_push(args: argparse.Namespace) -> int:
                             f"[{_push.describe_update(repo, settings, update)}]")
         # Before `--dry-run` returns, so a dry run reports a refusal.
         _pre_push(settings, ws, repo, planned, dry_run=args.dry_run)
+        if (found := report.current()) is not None:
+            rows = found.rows("updates")
+            for push in planned.pushes:
+                for update in _hook_updates(push):
+                    rows.add({
+                        "remote": push.remote, "name": update.name, "kind": update.kind,
+                        "before": update.old,
+                        "after": update.new})
         if args.dry_run:
             status.line("Dry-run requested, not pushing.")
             return 0

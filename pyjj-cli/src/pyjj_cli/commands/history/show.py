@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 import pyjj
 from pyjj.ref_names import symbol
 
+from ... import report
 from ...formatter import render_block, separate
 from ..common import (
     _bookmarks_by_commit,
@@ -19,6 +20,7 @@ from ..common import (
     _resolve_template,
     _signature_spans,
     _tags_by_commit,
+    diff_record,
     read_repo,
     palette_for,
 )
@@ -65,8 +67,18 @@ def show(args: argparse.Namespace) -> int:
                 "Author   : {{ author_detailed }}\nCommitter: {{ committer_detailed }}\n"
                 "\n{{ description_indented }}\n",
         }
+        found = report.current()
+        rows = None if found is None else found.rows("commits")
         template = _resolve_template(settings, ws, args, "show", builtins)
         for commit in commits:
+            if rows is not None:
+                rows.add({
+                    **_commit_context(repo, settings, commit, bookmarks.get(commit.id.hex(), [])),
+                    "tags": tags.get(commit.id.hex(), []),
+                    **({} if getattr(args, "no_patch", False) else diff_record(
+                        args, ws, settings, _diff_base(repo, settings, commit), commit, None)),
+                })
+                continue
             if template is not None:
                 context = _commit_context(
                     repo, settings, commit, bookmarks.get(commit.id.hex(), [])

@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 import pyjj
 
+from ... import report
 from ...formatter import render_block
 from ..common import (
     _commit_context,
@@ -24,10 +25,21 @@ def workspace_list(args: argparse.Namespace) -> int:
     with read_repo(args) as (settings, ws, repo):
         view = repo.view()
         bookmarks = _summary_bookmarks(repo)
+        found = report.current()
+        rows = None if found is None else found.rows("workspaces")
         template = _resolve_template(settings, ws, args, "workspace_list")
         for name, commit_id in sorted(view.items()):
             commit = repo.get_commit(pyjj.raw.CommitId(commit_id))
             refs = bookmarks.get(commit_id, [])
+            if rows is not None:
+                root = ws.workspace_path(name)
+                rows.add({
+                    **_commit_context(repo, settings, commit, refs),
+                    "name": name,
+                    "root": None if root is None else os.path.normpath(root),
+                    "is_current": name == ws.workspace_name,
+                })
+                continue
             if template is not None:
                 context = _commit_context(repo, settings, commit, refs)
                 context["name"] = name

@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 import pyjj
 
+from ... import report
 from ..common import (
     CommandError,
     _cli_fileset,
@@ -52,16 +53,29 @@ def file_search(args: argparse.Namespace) -> int:
         as_text = getattr(args, "binary_as_text", False)
         skip_binary = getattr(args, "skip_binary", False)
         ui_path = _ui_path_formatter(ws)
+        found = report.current()
+        rows = None if found is None else found.rows("matches")
         for path in sorted(commit.list_files(paths)):
             contents = _searchable_contents(repo, commit, path)
             shown = ui_path(path)
             if not as_text and any(_is_binary(content) for content in contents):
                 if not skip_binary and any(
                         matches(line) for content in contents for line in _lines(content)):
+                    if rows is not None:
+                        rows.add({"path": path, "binary": True})
+                        continue
                     line = shown if name_only else f"Binary file matches: {shown}"
                     # The buffer, as `_print_matches` writes: `print` would
                     # land after bytes already sitting in it.
                     sys.stdout.buffer.write(line.encode() + b"\n")
+                continue
+            if rows is not None:
+                for content in contents:
+                    for number, line in enumerate(_lines(content), 1):
+                        if matches(line):
+                            rows.add({"path": path, "line_number": number,
+                                      "line": line.decode("utf-8", "surrogateescape"),
+                                      "binary": False})
                 continue
             for content in contents:
                 if name_only:

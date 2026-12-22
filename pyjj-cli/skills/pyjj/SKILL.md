@@ -187,6 +187,13 @@ the default colour-words format is not reliably parseable. `diff`/`show` of a
 merge compare against the merge of its parents, as jj does: empty when the
 merge adds nothing, including when it is conflicted.
 
+`--format json` (global, any command): one object on stdout, prose on stderr.
+Listings hold records with the names `-T` has: `pyjj --format json log -r REVS`
+→ `.commits[].change_id`; add `-p` for `.commits[].diff`. A write answers with
+`.operation`: `.id`, `.before_op` (for `op restore`), `.changes[]` (`change_id`,
+`before`, `after`), `.bookmarks[]`; `null` when nothing changed. No recorded
+fields: the text is under `.text`. Not with `-T` or `--dot`.
+
 ## Gotchas
 
 - `rebase -r C -A P` moves `C` onto `P` and re-points `P`'s children, a merge

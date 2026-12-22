@@ -12,16 +12,11 @@ from ..common import (
     CommandError,
     Status,
     _finish,
-    _formatter,
     _is_empty,
-    _print_ref,
-    _ref_list_items,
     _resolve_all,
     _resolve_one,
-    _resolve_template,
     _select_refs,
-    _sort_ref_items,
-    read_repo,
+    ref_list,
     says,
     write_tx,
 )
@@ -32,14 +27,7 @@ if TYPE_CHECKING:
 
 
 def bookmark_list(args: argparse.Namespace) -> int:
-    with read_repo(args) as (settings, ws, repo):
-        template = _resolve_template(settings, ws, args, "bookmark_list")
-        items = _ref_list_items(repo, settings, args, "bookmark")
-        _sort_ref_items(repo, settings, items, args, "bookmark")
-        with _formatter(settings) as fmt:
-            for ref, tracked in items:
-                _print_ref(repo, settings, ref, template, tracked, fmt=fmt)
-        return 0
+    return ref_list(args, "bookmark")
 
 
 def bookmark_create(args: argparse.Namespace) -> int:

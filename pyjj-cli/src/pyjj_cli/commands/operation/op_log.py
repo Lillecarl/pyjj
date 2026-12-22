@@ -11,12 +11,14 @@ from pyjj.graph_layout import reverse_graph
 
 import pyjj
 
+from ... import report
 from ...formatter import render_block, separate
 from ..common import (
     _ago,
     _diff_formats_for_log,
     _dot_preamble,
     _duration,
+    _format_timestamp,
     _pyjj_template,
     _resolve_template,
     dot_attribute,
@@ -24,7 +26,7 @@ from ..common import (
     palette_for,
 )
 from ..graph_log import LogWidth, Rows, write
-from .op_diff import print_operation_diff
+from .op_diff import operation_changes, print_operation_diff
 
 if TYPE_CHECKING:
     import argparse
@@ -108,30 +110,41 @@ def _op_lines(
     return lines
 
 
-def _jinja_lines(op: pyjj.raw.Operation, current: bool, template: Template):
-    """A user template's output, as one unlabelled span per line."""
-    attributes = "\n".join(f"{key}: {value}" for key, value in op.attributes)
-    root = not op.parent_ids
-    rendered = template.render({
-        "operation": op,
+def operation_context(op: pyjj.raw.Operation, current: bool) -> dict[str, object]:
+    """What a template, a DOT node and a JSON record can name of an
+    operation."""
+    return {
         "id": op.id,
         "id_short": op.id[:12],
-        "header": "".join(text for text, _labels in (
-            [(op.id[:12], ()), (" ", ()), ("root()", ())] if root
-            else _fields(op))),
+        "parent_ids": list(op.parent_ids),
         "user": f"{op.username}@{op.hostname}",
         "username": op.username,
         "hostname": op.hostname,
         "workspace_name": op.workspace_name,
+        "start_time": _format_timestamp(op.start_time),
+        "end_time": _format_timestamp(op.end_time),
         "time_ago": _ago(op.end_time.millis_since_epoch),
         "duration": _duration(op.start_time.millis_since_epoch,
                               op.end_time.millis_since_epoch),
         "description": op.description,
         "subject": op.description.splitlines()[0] if op.description else "",
         "description_full": op.description,
-        "attributes": attributes,
+        "attributes": dict(op.attributes),
         "is_current": current,
-        "is_root": root,
+        "is_root": not op.parent_ids,
+    }
+
+
+def _jinja_lines(op: pyjj.raw.Operation, current: bool, template: Template):
+    """A user template's output, as one unlabelled span per line."""
+    root = not op.parent_ids
+    rendered = template.render({
+        **operation_context(op, current),
+        "operation": op,
+        "header": "".join(text for text, _labels in (
+            [(op.id[:12], ()), (" ", ()), ("root()", ())] if root
+            else _fields(op))),
+        "attributes": "\n".join(f"{key}: {value}" for key, value in op.attributes),
     })
     # A template's own trailing newline ends its last line rather than
     # starting an empty one; anything past that is a blank line the
@@ -196,23 +209,8 @@ _DOT_DEFAULT = ("id", "user", "time_ago", "subject", "attributes")
 def _dot_attributes(op: pyjj.raw.Operation, current: bool, fields: Iterable[str]) -> dict[str, str]:
     """One operation's selected fields, as DOT node attributes."""
     values = {
-        "id": op.id,
-        "id_short": op.id[:12],
-        "user": f"{op.username}@{op.hostname}",
-        "username": op.username,
-        "hostname": op.hostname,
-        "workspace_name": op.workspace_name,
-        "time_ago": _ago(op.end_time.millis_since_epoch),
-        "duration": _duration(op.start_time.millis_since_epoch,
-                              op.end_time.millis_since_epoch),
-        "description": op.description,
-        "subject": (op.description.splitlines()[0]
-                    if op.description else ""),
-        "description_full": op.description,
-        "attributes": "\n".join(f"{key}: {value}"
-                                for key, value in op.attributes),
-        "is_current": current,
-        "is_root": not op.parent_ids,
+        **operation_context(op, current),
+        "attributes": "\n".join(f"{key}: {value}" for key, value in op.attributes),
     }
     return {field: dot_attribute(values[field]) for field in fields}
 
@@ -243,6 +241,18 @@ def op_log(args: argparse.Namespace) -> int:
         # with nothing to format would print nothing at all.
         formats = _diff_formats_for_log(settings, args)
         with_diff = getattr(args, "op_diff", False) or bool(formats)
+
+        found = report.current()
+        if found is not None:
+            json_rows = found.rows("operations")
+            for op_id, _edges in items:
+                op = by_id[op_id]
+                json_rows.add({
+                    **operation_context(op, op_id == current_id),
+                    **(operation_changes(args, settings, repo, op.parents(), op)
+                       if with_diff else {}),
+                })
+            return 0
 
         rows = Rows(settings, "op_log operation node", palette=palette_for(settings),
                     dot=dot, no_graph=getattr(args, "no_graph", False))

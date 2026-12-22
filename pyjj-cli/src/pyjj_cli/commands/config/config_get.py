@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from ... import report
 from ..common import CommandError, settings_for
 
 if TYPE_CHECKING:
@@ -14,5 +15,5 @@ def config_get(args: argparse.Namespace) -> int:
     val = settings.get_value_text(args.name)
     if val is None:
         raise CommandError(f"config {args.name} not set")
-    print(val)
+    report.answer("value", val)
     return 0

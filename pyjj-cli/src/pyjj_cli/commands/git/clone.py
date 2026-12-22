@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 import pyjj
 
+from ... import report
 from ..common import (
     Status,
     _operation_args,
@@ -62,6 +63,8 @@ def git_clone(args: argparse.Namespace) -> int:
         if args.object_hash is not None:
             e.hints = ["Remove `--object-hash` to clone with the remote's object format."]
         raise
+    if (found := report.current()) is not None:
+        found.workspace(created.workspace)
     if created.missing_branches:
         print("Warning: No matching branches found on remote: "
               f"{pyjj.ref_names.symbols(created.missing_branches)}", file=sys.stderr)

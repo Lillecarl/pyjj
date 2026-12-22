@@ -23,6 +23,7 @@ from pyjj.graph_layout import reverse_graph
 
 import pyjj
 
+from ... import report
 from ...formatter import Line, render_block, separate
 from ..common import (
     CommandError,
@@ -47,6 +48,7 @@ from ..common import (
     _short_verification_spans,
     _summary_bookmarks,
     _summary_tags,
+    diff_record,
     dot_attribute,
     read_repo,
     remote_state,
@@ -238,7 +240,11 @@ def log(args: argparse.Namespace) -> int:
 
         if getattr(args, "count", False):
             found = repo.revset(settings, revset_expr, files=paths)
-            print(len(found) if limit is None else min(len(found), limit))
+            count = len(found) if limit is None else min(len(found), limit)
+            if (out := report.current()) is not None:
+                out.set("count", count)
+            else:
+                print(count)
             return 0
 
         # jj puts these branches first only when it draws the graph.
@@ -288,6 +294,8 @@ def log(args: argparse.Namespace) -> int:
         formats = _diff_formats_for_log(settings, args)
         with_diff = bool(formats)
 
+        out = report.current()
+        json_rows = None if out is None else out.rows("commits")
         given = (getattr(args, "template", None)
                  or _pyjj_template(settings, "log"))
         builtin = given == _COMPACT
@@ -312,6 +320,15 @@ def log(args: argparse.Namespace) -> int:
             shown = shown_by_commit.get(hex_id, [])
             tags = tags_by_commit.get(hex_id, [])
 
+            if json_rows is not None:
+                record = _context(repo, settings, commit, names, tags, short_year=False,
+                                  is_wc=hex_id in all_wc_ids, is_current_wc=hex_id in wc_ids)
+                if with_diff:
+                    record |= diff_record(args, ws, settings,
+                                          _diff_base(repo, settings, commit), commit, paths,
+                                          formats)
+                json_rows.add(record)
+                continue
             if dot_fields:
                 dot_attrs[hex_id] = _dot_attributes(
                     repo, settings, args, ws, commit,
@@ -449,6 +466,7 @@ def _context(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, commi
         "commit": commit,
         "change_id": commit.change_id.reverse_hex(),
         "commit_id": commit.id.hex(),
+        "parent_ids": [parent.hex() for parent in commit.parent_ids],
         "change_id_short": change,
         "commit_id_short": commit_id,
         "change_id_short_raw": commit.change_id.reverse_hex()[:8],

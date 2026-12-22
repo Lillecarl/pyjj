@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 import pyjj
 from pyjj import workspaces
 
+from ... import report
 from ..common import check_working_copy_writable, read_repo
 from .workspace_forget import report_unlinked
 
@@ -71,4 +72,6 @@ def workspace_remove(args: argparse.Namespace) -> int:
         targets = [workspaces.removal_target(settings, ws, name) for name in known]
         heads = snapshot_targets(settings, targets)
         remove_targets(settings, ws, targets, heads)
+        if (found := report.current()) is not None:
+            found.wrote(repo, ws.load_at_head(), settings)
         return 0

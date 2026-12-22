@@ -179,7 +179,11 @@ def main(argv: list[str] | None = None) -> int:
 
     # Imported here, not at module scope: it pulls in `pyjj`, which
     # `--help` does without.
+    from pyjj_cli import report
     from pyjj_cli.commands import common
+    as_json = line.found.get("format") == report.JSON
+    if as_json and (refusal := report.refusal(args, line.path)) is not None:
+        return _usage_error(parser, refusal)
     common.set_ignore_working_copy(args.ignore_working_copy)
     common.set_integrate_operation("no_integrate_operation" not in line.found)
     common.set_ignore_immutable("ignore_immutable" in line.found)
@@ -190,6 +194,8 @@ def main(argv: list[str] | None = None) -> int:
     common.set_color_choice(colour if isinstance(colour, str) else None)
     handler = _load_handler(handler_ref)
     try:
+        if as_json:
+            return report.run(args, line.path, lambda: common.run_command(handler, args))
         return common.run_command(handler, args)
     except BrokenPipeError:
         # jj's `BROKEN_PIPE_EXIT_CODE`: the reader left (`| head`), which

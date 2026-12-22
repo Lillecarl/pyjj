@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 import pyjj
 from pyjj import run as _run
 
+from ... import report
 from ..common import (
     CommandError,
     _finish,
@@ -71,7 +72,8 @@ def bisect_run(args: argparse.Namespace) -> int:
         # jj binary to point at from here, so only the target travels.
         env["JJ_BISECT_TARGET"] = commit.id.hex()
         try:
-            status = subprocess.run(argv, cwd=ws.workspace_root, env=env).returncode
+            status = subprocess.run(
+                argv, cwd=ws.workspace_root, env=env, stdout=report.child_stdout()).returncode
         except OSError as e:
             raise CommandError(f"Failed to run evaluation command: {e}") from e
         return pyjj.bisect.evaluation_for(status), status

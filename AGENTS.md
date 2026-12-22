@@ -413,6 +413,24 @@ template languages differ. `RepoPair.outputs_asymmetric()` sends each
 side the same request in its own language and compares the output. It is
 the only place in the suite where the two argv differ on purpose.
 
+### JSON output
+
+Global `--format json` prints one object per command; `text` is the
+default and untouched. `pyjj_cli/report.py` holds the run's `Report`,
+and `report.current()` is `None` in a text run.
+
+- A read command adds records with `rows(name)`/`update(...)` from the
+  same context function its `-T` template gets, so one name means one
+  thing in both. `plain()` drops live objects and display spellings.
+- `_finish` calls `wrote(base, new)`; the object's `operation` comes from
+  `operation_diff` over everything the command wrote. A write outside
+  `_finish` (`workspace add`/`rename`/`remove`) calls it itself.
+- Stdout is captured. A command that records nothing answers with its
+  text under `text`, so no answer is lost. A child that inherits stdout
+  gets `report.child_stdout()`.
+- `test_format_json.py` holds a ledger: a new command goes in `READS`
+  with its keys, `WRITES`, `TEXT` with a reason, or `OWN`.
+
 ### The graph
 
 jj does not draw its graph. It hands each row to Sapling's `renderdag`,

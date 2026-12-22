@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from ... import report
 from ..common import (
     _cli_fileset,
     _resolve_one,
@@ -28,6 +29,12 @@ def file_list(args: argparse.Namespace) -> int:
         template = _resolve_template(settings, ws, args, "file_list")
         paths = _cli_fileset(settings, ws, getattr(args, "filesets", None))
         _warn_unmatched_paths(ws, paths, [commit])
+        found = report.current()
+        if found is not None:
+            rows = found.rows("files")
+            for path in sorted(commit.list_files(paths or None)):
+                rows.add({"path": path})
+            return 0
         # jj prints each path relative to the current directory.
         ui_path = _ui_path_formatter(ws)
         for p in sorted(commit.list_files(paths or None)):

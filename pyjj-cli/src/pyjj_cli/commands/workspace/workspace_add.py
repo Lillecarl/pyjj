@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 import pyjj
 from pyjj import workspaces, wscopy
 
+from ... import report
 from ..common import (
     CommandError,
     _hook_args,
@@ -47,6 +48,9 @@ def workspace_add(args: argparse.Namespace) -> int:
             raise CommandError(str(e), hints=[
                 "Use `--revision` to specify parent revisions."]) from e
         new_ws = added.workspace
+        if (found := report.current()) is not None:
+            found.workspace(new_ws)
+            found.wrote(repo, added.repo, settings)
         if added.colocated:
             print("Created Git worktree for the new workspace.", file=sys.stderr)
         print(f"Created workspace in \"{os.path.relpath(dest, os.getcwd())}\"",
