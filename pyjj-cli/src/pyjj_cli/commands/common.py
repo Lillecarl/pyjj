@@ -891,11 +891,10 @@ def _resolve_all(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, e
 def _resolve_in_arg_order(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, expressions: Iterable[str]) -> list[pyjj.raw.Commit]:
     """Resolve expressions where the ARGUMENT ORDER is semantic (parents
     of a new commit, rebases' -d destinations): evaluate each positional
-    separately and concatenate, like the real CLI's parent-list handling."""
-    commits: list[pyjj.raw.Commit] = []
-    for expr in expressions:
-        commits.extend(repo.revset(settings, expr))
-    return commits
+    separately and concatenate, like the real CLI's parent-list handling.
+    A commit named twice counts once, at its first place."""
+    return list({commit.id.hex(): commit for expr in expressions
+                 for commit in repo.revset(settings, expr)}.values())
 
 def _resolve_one(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, expression: str) -> pyjj.raw.Commit:
     matches = repo.revset(settings, expression)
@@ -1424,56 +1423,63 @@ def _rewrite_signatures(
         return 0
 
 def _commit_location(
-        repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, ontos: Sequence[str],
-        afters: Sequence[str], befores: Sequence[str],
-) -> tuple[list[pyjj.raw.CommitId], list[pyjj.raw.CommitId]]:
-    """jj's `compute_commit_location`: the new parents and new children a
-    placement flag asks for.
+        tx: pyjj.raw.Transaction, repo: pyjj.raw.ReadonlyRepo,
+        settings: pyjj.raw.UserSettings, args: argparse.Namespace,
+        what: str, onto: Sequence[str] = (),
+) -> tuple[list[pyjj.raw.CommitId], list[pyjj.raw.CommitId]] | None:
+    """jj's `compute_commit_location`: the new parents and new children the
+    placement flags of `args` ask for, or `None` without such a flag.
 
-    `--onto`/`-d` names the parents outright and moves nothing else.
-    `-A` puts the commit after the named revisions, so their children
-    become its children. `-B` puts it before them, so they become its
-    children and their parents become its parents. `-A` and `-B` together
-    name both sides directly. Argument order is kept, because a merge's
-    parent order is part of its commit id.
+    `--onto`/`-d` (and `onto`, for a command that takes its parents some
+    other way) names the parents outright and moves nothing else. `-A`
+    puts the commit after the named revisions, so their children become
+    its children. `-B` puts it before them, so they become its children
+    and their parents become its parents. `-A` and `-B` together name
+    both sides directly. Argument order is kept, because a merge's parent
+    order is part of its commit id.
+
+    The children get rebased, so an immutable one is refused, and so is a
+    placement that makes a commit its own ancestor. `what` names the
+    placed commits in that refusal.
     """
-    if ontos:
-        return [c.id for c in _resolve_in_arg_order(repo, settings, ontos)], []
-    if afters and befores:
-        return ([c.id for c in _resolve_in_arg_order(repo, settings, afters)],
-                [c.id for c in _resolve_in_arg_order(repo, settings, befores)])
-    if afters:
-        parents = _resolve_in_arg_order(repo, settings, afters)
-        expression = " | ".join(f"children({after})" for after in afters)
-        return ([c.id for c in parents],
-                [c.id for c in repo.revset(settings, expression)])
-    # `-B` alone. jj resolves the parents from the commits themselves
-    # rather than through a `parents()` revset, to keep their order.
-    children = _resolve_in_arg_order(repo, settings, befores)
-    seen: dict[str, pyjj.raw.CommitId] = {}
-    for child in children:
-        for parent_id in child.parent_ids:
-            seen.setdefault(parent_id.hex(), parent_id)
-    return list(seen.values()), [c.id for c in children]
+    def resolve(expressions: Sequence[str]) -> list[pyjj.raw.Commit]:
+        return _resolve_in_arg_order(repo, settings, expressions)
 
-
-def _prepare_insertion(
-        tx: pyjj.raw.Transaction, repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings,
-        ontos: Sequence[str], afters: Sequence[str], befores: Sequence[str],
-) -> tuple[list[pyjj.raw.CommitId], list[pyjj.raw.CommitId]]:
-    """Locate an insertion point and guard what it moves.
-
-    `_commit_location` resolves the parents and children the placement
-    flags ask for; an empty parent list means nothing was found, and the
-    children get rebased onto the new commit, so both guards run here,
-    in this order. Which revisions are passed in stays the caller's
-    policy -- only the sequencing is shared.
-    """
-    parents, children = _commit_location(repo, settings, ontos, afters, befores)
+    onto = [*onto, *(getattr(args, "ontos", None) or ()),
+            *(getattr(args, "destinations", None) or ())]
+    afters = getattr(args, "insert_afters", None) or []
+    befores = getattr(args, "insert_befores", None) or []
+    if not (onto or afters or befores):
+        return None
+    parents = [c.id for c in resolve(onto or afters)]
+    children: list[pyjj.raw.CommitId] = []
+    if befores:
+        before = resolve(befores)
+        children = [c.id for c in before]
+        if not afters:
+            # From the commits, not a `parents()` revset, to keep their
+            # order.
+            parents = list({pid.hex(): pid for commit in before
+                            for pid in commit.parent_ids}.values())
+    elif afters and parents:
+        children = [c.id for c in repo.revset(
+            settings, f"children({_any_of(parents)})")]
+    if children:
+        _check_rewritable(tx, settings, children)
+        if parents:
+            looped = repo.revset(
+                settings, f"({_any_of(children)})::({_any_of(parents)})")
+            if looped:
+                raise CommandError(
+                    f"Refusing to create a loop: commit {looped[0].id.hex()[:12]} "
+                    f"would be both an ancestor and a descendant of the {what}")
     if not parents:
         raise CommandError("No revisions found to use as parent")
-    _check_rewritable(tx, settings, children)
     return parents, children
+
+
+def _any_of(ids: Iterable[pyjj.raw.CommitId]) -> str:
+    return " | ".join(i.hex() for i in ids)
 
 
 def _insert_between(

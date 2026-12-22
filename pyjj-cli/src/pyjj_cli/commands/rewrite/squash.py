@@ -12,7 +12,7 @@ from ..common import (
     _check_rewritable,
     _cli_fileset,
     _finish,
-    _prepare_insertion,
+    _commit_location,
     _resolve_all,
     _resolve_one,
     _rev,
@@ -35,12 +35,10 @@ if TYPE_CHECKING:
 def squash(args: argparse.Namespace) -> int:
     try:
         with write_tx(args) as (settings, ws, repo, tx):
-            ontos = list(getattr(args, "ontos", None) or [])
-            afters = list(getattr(args, "insert_afters", None) or [])
-            befores = list(getattr(args, "insert_befores", None) or [])
             # The experimental UI: `-o`/`-A`/`-B` squash into a commit that
             # does not exist yet, so the command creates one and places it.
-            inserting = bool(ontos or afters or befores)
+            inserting = bool(
+                args.ontos or args.insert_afters or args.insert_befores)
 
             sources, dest = _sources_and_destination(
                 args, repo, settings, inserting)
@@ -56,7 +54,7 @@ def squash(args: argparse.Namespace) -> int:
                               else [source, dest])
             if dest is None:
                 dest, source = _place_new_commit(
-                    tx, repo, settings, source, ontos, afters, befores)
+                    tx, repo, settings, source, args)
 
             keep_emptied = getattr(args, "keep_emptied", False)
             tool = getattr(args, "tool", None)
@@ -193,8 +191,7 @@ def _description(args: argparse.Namespace, settings: pyjj.raw.UserSettings,
 
 
 def _place_new_commit(tx: pyjj.raw.Transaction, repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings,
-                      source: pyjj.raw.Commit, ontos: Sequence[str], afters: Sequence[str],
-                      befores: Sequence[str]):
+                      source: pyjj.raw.Commit, args: argparse.Namespace):
     """The empty commit `-o`/`-A`/`-B` squash into, and the source as it
     stands once that commit is in the graph.
 
@@ -204,8 +201,10 @@ def _place_new_commit(tx: pyjj.raw.Transaction, repo: pyjj.raw.ReadonlyRepo, set
     rebase would write a second version of it, so the source is read
     back by its change id, which a rebase keeps.
     """
-    parents, children = _prepare_insertion(
-        tx, repo, settings, ontos, afters, befores)
+    location = _commit_location(tx, repo, settings, args, "squashed commit")
+    if location is None:
+        raise CommandError("no placement given for the squashed commit")
+    parents, children = location
     dest = tx.new_commit(settings, parents).write(repo)
     if not children:
         return dest, source

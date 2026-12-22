@@ -12,7 +12,7 @@ from ..common import (
     _cli_fileset,
     _finish,
     _parent_commits,
-    _prepare_insertion,
+    _commit_location,
     _resolve_one,
     _rev,
     _run_bulk_editor,
@@ -36,24 +36,11 @@ def split(args: argparse.Namespace) -> int:
     try:
         with write_tx(args) as (settings, ws, repo, tx):
             parallel = getattr(args, "parallel", False)
-            ontos = ((getattr(args, "ontos", None) or [])
-                     + (getattr(args, "destinations", None) or []))
-            afters = getattr(args, "insert_afters", None) or []
-            befores = getattr(args, "insert_befores", None) or []
-            moving = bool(ontos or afters or befores)
-
             target = _resolve_one(repo, settings, _rev(args, "revision"))
 
             _check_rewritable(tx, settings, [target])
-            new_parent_ids: list[pyjj.raw.CommitId] = []
-            new_child_ids: list[pyjj.raw.CommitId] = []
-            if moving:
-                # The commits that followed the insertion point get
-                # rebased, so they have to be rewritable. Both guards
-                # live in `_prepare_insertion`, which raises into the
-                # `CommandError` tail below -- same text, same exit 1.
-                new_parent_ids, new_child_ids = _prepare_insertion(
-                    tx, repo, settings, ontos, afters, befores)
+            location = _commit_location(tx, repo, settings, args,
+                                        "split-out commit")
             paths = _cli_fileset(settings, ws, args.paths_pos)
             if paths:
                 # The parents count too: a path the target deletes is in
@@ -112,7 +99,7 @@ def split(args: argparse.Namespace) -> int:
                 first_description = complete_newline(args.message)
                 second_description = target.description
 
-            if moving:
+            if location is not None:
                 # The half that stays where `target` was keeps its change id,
                 # and the half that moves takes a fresh one. Clearing the
                 # rewrite source leaves the remainder as the only commit that
@@ -141,19 +128,20 @@ def split(args: argparse.Namespace) -> int:
                                     new_child_ids=[])
             else:
                 second = (tx.split_remainder(target, first,
-                                             new_change_id=not moving)
+                                             new_change_id=location is None)
                           .set_description(second_description).write(repo))
             if target.id.hex() == repo.view().get(ws.workspace_name):
                 tx.set_wc_commit(ws.workspace_name, second.id)
             legacy = settings.get_bool("split.legacy-bookmark-behavior")
-            if not moving and legacy is False:
+            if location is None and legacy is False:
                 # Descendants still go onto the remainder, but jj leaves the
                 # target's bookmarks on the selected half. Pointing them
                 # there first keeps the rebase from moving them.
                 for bookmark in repo.bookmarks():
                     if [t.hex() for t in bookmark.target_ids] == [target.id.hex()]:
                         tx.set_bookmark(bookmark.name, first.id)
-            if moving:
+            if location is not None:
+                new_parent_ids, new_child_ids = location
                 # jj settles the descendants onto the remainder first, then
                 # moves the selected half away -- which pulls the remainder
                 # back down onto the parents `target` used to have. Doing it

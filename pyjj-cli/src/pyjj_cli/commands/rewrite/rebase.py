@@ -10,9 +10,9 @@ import pyjj
 from ..common import (
     CommandError,
     _check_rewritable,
+    _commit_location,
     _finish,
     _resolve_all,
-    _resolve_in_arg_order,
     command,
     write_tx,
 )
@@ -51,66 +51,25 @@ def rebase(args: argparse.Namespace) -> int:
             target_root_ids = []
             target_commit_ids = []
 
-        # Destinations: -d/--destination, -o/--onto, -A/--insert-after, -B/--insert-before
-        dests = getattr(args, "destinations", None) or []
-        ontos = getattr(args, "ontos", None) or []
-        afters = getattr(args, "insert_afters", None) or []
-        befores = getattr(args, "insert_befores", None) or []
-
-        # Expand -o as alias for -d
-        new_parent_ids: list[pyjj.raw.CommitId] = []
-        new_child_ids: list[pyjj.raw.CommitId] = []
-
-        # Collect plain destinations (-d / -o)
-        plain_dests = list(dests) + list(ontos)
-        if plain_dests:
-            dest_commits = _resolve_in_arg_order(repo, settings, plain_dests)
-            new_parent_ids = [c.id for c in dest_commits]
-            new_child_ids = []
-        elif afters:
-            # -A: insert after -> new parents = after, new children = children(after)
-            after_commits = _resolve_in_arg_order(repo, settings, afters)
-            new_parent_ids = [c.id for c in after_commits]
-            # Find children of after commits via revset
-            try:
-                children_expr = " | ".join(f"children({a})" for a in afters)
-                children = repo.revset(settings, children_expr)
-                new_child_ids = [c.id for c in children]
-            except pyjj.JjError:
-                new_child_ids = []
-        elif befores:
-            # -B: insert before -> new children = before, new parents = parents(before)
-            before_commits = _resolve_in_arg_order(repo, settings, befores)
-            new_child_ids = [c.id for c in before_commits]
-            parents_set: dict[str, pyjj.raw.Commit] = {}
-            for c in before_commits:
-                for pid in c.parent_ids:
-                    try:
-                        p = repo.get_commit(pid)
-                        parents_set[pid.hex()] = p
-                    except pyjj.JjError:
-                        pass
-            new_parent_ids = [c.id for c in parents_set.values()]
-        else:
+        # Before the placement's own guards, as jj does.
+        _check_rewritable(tx, settings, target_commit_ids + target_root_ids)
+        location = _commit_location(tx, repo, settings, args, "rebased commits")
+        if location is None:
             print("Error: no destination specified (use -d, -o, -A or -B)", file=sys.stderr)
             return 2
+        new_parent_ids, new_child_ids = location
 
         if branches:
             target_root_ids = _branch_roots(repo, settings, branches, new_parent_ids)
             if not target_root_ids:
                 print("Nothing changed.", file=sys.stderr)
                 return 0
+            _check_rewritable(tx, settings, target_root_ids)
 
-        if plain_dests:
+        if args.ontos or args.destinations:
             _check_destinations(repo, settings, target_commit_ids,
                                 target_root_ids, new_parent_ids)
 
-        # `-r` moves the targets themselves; `-s` and `-b` move roots and
-        # everything under them. Only one of the two lists is ever set,
-        # and jj checks whichever one it is.
-        # `-A`/`-B` also rebase whatever followed the insertion point.
-        _check_rewritable(
-            tx, settings, target_commit_ids + target_root_ids + new_child_ids)
         stats = tx.move_commits(
             target_commit_ids=target_commit_ids, target_root_ids=target_root_ids,
             new_parent_ids=new_parent_ids, new_child_ids=new_child_ids,

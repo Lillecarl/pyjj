@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 from ..common import (
     _finish,
     _insert_between,
-    _prepare_insertion,
+    _commit_location,
     _resolve_all,
     command,
     write_tx,
@@ -62,21 +62,11 @@ def revert(args: argparse.Namespace) -> int:
         except Exception:
             pass
 
-        # Determine destination: --onto / --destination / --insert-after / --insert-before
-        ontos = getattr(args, "ontos", None) or []
-        dests = getattr(args, "destinations", None) or []
-        afters = getattr(args, "insert_afters", None) or []
-        befores = getattr(args, "insert_befores", None) or []
-        plain = list(ontos) + list(dests)
-        if not (plain or afters or befores):
+        location = _commit_location(tx, repo, settings, args, "reverted commits")
+        if location is None:
             print("Error: --onto, --insert-after or --insert-before is required", file=sys.stderr)
             return 2
-        # `-A` and `-B` combine: together they name both sides of the
-        # insertion point directly. The children get rebased, so the
-        # guards live in `_prepare_insertion`, which raises like the
-        # print-and-return below it used to.
-        new_parent_ids, new_child_ids = _prepare_insertion(
-            tx, repo, settings, plain, afters, befores)
+        new_parent_ids, new_child_ids = location
         # Chain reverts in the determined order (which should be reverse topological,
         # i.e. children first). The first revert is onto new_parent_ids, subsequent
         # ones are onto the previous revert's commit.

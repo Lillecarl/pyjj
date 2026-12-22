@@ -7,11 +7,9 @@ from typing import TYPE_CHECKING
 import pyjj
 
 from ..common import (
-    _check_rewritable,
     _commit_location,
     _finish,
     _insert_between,
-    _resolve_in_arg_order,
     _wc_commit,
     command,
     complete_newline,
@@ -30,27 +28,12 @@ def new(args: argparse.Namespace) -> int:
     onto the new change. `--no-edit` creates it without moving `@`.
     """
     with write_tx(args) as (settings, ws, repo, tx):
-        afters = getattr(args, "insert_afters", None) or []
-        befores = getattr(args, "insert_befores", None) or []
         # `-o` and `-r` name parents too, so the two lists are one list.
         parents_given = (list(args.parents_pos)
                          + list(getattr(args, "parents_opt", None) or []))
-
-        children: list[pyjj.raw.CommitId]
-        if afters or befores:
-            parents, children = _commit_location(
-                repo, settings, [], afters, befores)
-        elif parents_given:
-            parents = [c.id for c in
-                       _resolve_in_arg_order(repo, settings, parents_given)]
-            children = []
-        else:
-            parents = [_wc_commit(repo, ws).id]
-            children = []
-
-        # `-A`/`-B` rebase whatever followed the insertion point, so those
-        # commits have to be rewritable.
-        _check_rewritable(tx, settings, children)
+        parents, children = _commit_location(
+            tx, repo, settings, args, "new commit", onto=parents_given,
+        ) or ([_wc_commit(repo, ws).id], [])
         builder = tx.new_commit(settings, parents)
         if args.message:
             builder = builder.set_description(complete_newline(args.message))

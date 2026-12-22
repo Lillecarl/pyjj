@@ -4824,6 +4824,46 @@ def test_inserting_between_two_revisions(pair: RepoPair, argv) -> None:
     pair.assert_parity()
 
 
+@pytest.mark.parametrize("argv", [
+    ["rebase", "-r", rev("one"), "-A", rev("base"), "-B", rev("side")],
+    ["rebase", "-s", rev("two"), "-A", rev("base"), "-B", rev("side")],
+    ["duplicate", rev("two"), "-A", rev("base"), "-B", rev("side")],
+    ["new", "-A", rev("base"), "-B", rev("side"), "-m", "ins"],
+], ids=lambda a: "_".join(a)[:12])
+def test_before_narrows_what_after_moves(pair: RepoPair, argv) -> None:
+    """`base` has two children, and `-B side` names the one that moves."""
+    chain(pair)
+    pair.op(jj=["new", rev("base"), "-m", "side"])
+    pair.op(jj=argv)
+    pair.assert_parity()
+
+
+@pytest.mark.parametrize("argv", [
+    ["new", "-A", rev("two"), "-B", rev("one"), "-m", "ins"],
+    ["rebase", "-r", "@", "-A", rev("two"), "-B", rev("one")],
+    ["duplicate", "@", "-A", rev("two"), "-B", rev("one")],
+    ["revert", "-r", rev("two"), "-A", rev("two"), "-B", rev("one")],
+    ["split", "-r", rev("two"), "-A", rev("two"), "-B", rev("one"),
+     "-m", "sel", "two.txt"],
+    ["squash", "--from", "@", "-A", rev("two"), "-B", rev("one"), "-m", "s"],
+], ids=lambda a: a[0])
+def test_a_placement_that_loops_is_refused(pair: RepoPair, argv) -> None:
+    chain(pair)
+    assert pair.op(jj=argv, may_fail=True) == 1
+    assert all("Refusing to create a loop" in side for side in pair.stderr)
+    pair.assert_parity()
+
+
+@pytest.mark.parametrize("argv", [
+    ["new", rev("one"), rev("one"), "-m", "again"],
+    ["rebase", "-r", rev("two"), "-d", rev("base"), "-d", rev("base")],
+], ids=lambda a: a[0])
+def test_a_parent_named_twice_counts_once(pair: RepoPair, argv) -> None:
+    chain(pair)
+    pair.op(jj=argv)
+    pair.assert_parity()
+
+
 @pytest.mark.covers("new", "-m")
 def test_split_parallel_with_a_descendant(pair: RepoPair) -> None:
     """A commit below the split point ends up on both halves."""
