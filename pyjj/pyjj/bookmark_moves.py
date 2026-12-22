@@ -8,11 +8,10 @@ back as a `Notice`; the CLI prints it, `pyjj.Transaction` warns with it.
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
-from .push import matches
+from .ref_names import select, symbol
 from .session import PyjjError
 
 if TYPE_CHECKING:
@@ -27,8 +26,6 @@ __all__ = ["Notice", "advance_description", "advancing", "rename", "rename_descr
 #: leaves it out of tracking decisions.
 GIT_REMOTE: Final = "git"
 
-_PLAIN = re.compile(r"[\w/]+(?:[.\-+][\w/]+)*")
-
 
 @dataclass(frozen=True, slots=True)
 class Notice:
@@ -36,14 +33,6 @@ class Notice:
 
     warning: str
     hint: str | None = None
-
-
-def symbol(name: str) -> str:
-    """A bookmark name as jj writes it in a message: quoted unless it
-    reads as a plain revset symbol."""
-    if _PLAIN.fullmatch(name):
-        return name
-    return '"' + name.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
 def rename_description(old: str, new: str) -> str:
@@ -132,9 +121,8 @@ def advancing(local: Sequence[Bookmark], evaluate: Callable[[UserSettings, str],
     """
     unmatched: list[str] = []
     if names is not None:
-        chosen = [b for b in local if any(matches(b.name, p) for p in names)]
-        unmatched = [_exact(p) for p in names
-                     if _is_exact(p) and not any(matches(b.name, p) for b in local)]
+        matched, unmatched = select(names, (b.name for b in local))
+        chosen = [b for b in local if b.name in matched]
     else:
         source = settings.get_string("revsets.bookmark-advance-from") or "heads(::to & bookmarks())"
         bound = settings.with_command_args([("config", f'revset-aliases.to="{target_hex}"')])
@@ -149,13 +137,3 @@ def advancing(local: Sequence[Bookmark], evaluate: Callable[[UserSettings, str],
             raise PyjjError("Refusing to advance bookmark backwards or sideways: "
                             f"{symbol(bookmark.name)}")
     return [b.name for b in moving], unmatched
-
-
-def _is_exact(pattern: str) -> bool:
-    if pattern.startswith("exact:"):
-        return True
-    return ":" not in pattern and not any(c in pattern for c in "*?[")
-
-
-def _exact(pattern: str) -> str:
-    return pattern.removeprefix("exact:").strip("\"'")

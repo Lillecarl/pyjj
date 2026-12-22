@@ -10,7 +10,7 @@ import pyjj
 from ..common import (
     CommandError,
     _finish,
-    _name_matches,
+    _select_refs,
     command,
     write_tx,
 )
@@ -57,16 +57,7 @@ def _remotes(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, args:
         else:
             patterns = [_DEFAULT_REMOTE]
 
-    matching = [name for name in known
-                if any(_name_matches(name, pattern) for pattern in patterns)]
-    # A pattern that names one remote and finds nothing is worth saying
-    # out loud. A glob that matches nothing is not: it asks for whatever
-    # is there.
-    missing = [pattern for pattern in patterns
-               if "*" not in pattern and pattern not in known]
-    if missing:
-        print(f"Warning: No matching remotes for names: {', '.join(missing)}",
-              file=sys.stderr)
+    matching = _select_refs(patterns, known, "remote")
     return matching if matching else _no_remotes()
 
 

@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Literal
 import pyjj_bindings as _bindings
 
 from .config_files import config_path, read_config, set_key, write_config
+from .ref_names import symbol as ref_symbol
 from .session import PyjjError
 from .workspaces import ignore_jj_dir
 
@@ -28,8 +29,6 @@ if TYPE_CHECKING:
 
 #: A Git object format: jj's ``--object-hash``.
 ObjectHash = Literal["sha1", "sha256"]
-
-_BARE_SYMBOL = re.compile(r"[\w*/+-]+(?:\.[\w*/+-]+)*")
 
 
 class CreateRefused(PyjjError):
@@ -59,13 +58,6 @@ class Created:
     retried_hash: ObjectHash | None = None
 
 
-def quote_symbol(name: str) -> str:
-    """A name as a revset symbol: bare when jj's grammar allows it."""
-    if _BARE_SYMBOL.fullmatch(name):
-        return name
-    return '"' + name.replace("\\", "\\\\").replace('"', '\\"') + '"'
-
-
 def write_repo_presets(
     workspace: Workspace,
     remote: str,
@@ -90,7 +82,7 @@ def write_repo_presets(
         set_key(data, f"{remote_key}.fetch-bookmarks", " | ".join(fetch_bookmarks) or "~*")
     if fetch_tags is not None:
         set_key(data, f"{remote_key}.fetch-tags", " | ".join(fetch_tags) or "~*")
-    symbol = None if trunk is None else f"{quote_symbol(trunk)}@{quote_symbol(remote)}"
+    symbol = None if trunk is None else ref_symbol(trunk, remote)
     if symbol is not None:
         set_key(data, 'revset-aliases."trunk()"', symbol)
     write_config(path, data)

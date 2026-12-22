@@ -499,7 +499,7 @@ impl PyWorkspace {
                 // for at all.
                 let is_specific = branches.is_some() || tags.is_some();
                 let bookmark = match &branches {
-                    Some(patterns) => crate::git::bookmark_expression(Some(patterns.clone()))?,
+                    Some(patterns) => crate::name_pattern::parse_union(patterns)?,
                     None if is_specific => jj_lib::str_util::StringExpression::none(),
                     None => jj_lib::str_util::StringExpression::all(),
                 };
@@ -507,7 +507,7 @@ impl PyWorkspace {
                 // narrows the whole clone, tags included -- same
                 // `is_specific` rule jj applies to `--branch`/`--tag`.
                 let tag = match &tags {
-                    Some(patterns) => crate::git::bookmark_expression(Some(patterns.clone()))?,
+                    Some(patterns) => crate::name_pattern::parse_union(patterns)?,
                     None if is_specific => jj_lib::str_util::StringExpression::none(),
                     None => jj_lib::str_util::StringExpression::all(),
                 };

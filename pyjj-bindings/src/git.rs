@@ -318,7 +318,7 @@ fn fetch_expressions(
             .transpose()
     };
     let bookmark = match branches {
-        Some(patterns) => bookmark_expression(Some(patterns))?,
+        Some(patterns) => crate::name_pattern::parse_union(&patterns)?,
         None if is_specific => StringExpression::none(),
         None => {
             if let Some(expr) = configured(
@@ -339,7 +339,7 @@ fn fetch_expressions(
         }
     };
     let tag = match tags {
-        Some(patterns) => bookmark_expression(Some(patterns))?,
+        Some(patterns) => crate::name_pattern::parse_union(&patterns)?,
         None if is_specific => StringExpression::none(),
         None => configured(
             remote.as_ref().and_then(|r| r.fetch_tags.as_ref()),
@@ -386,31 +386,6 @@ pub fn fetch(
     let stats = pollster::block_on(git_fetch.import_refs()).map_err(map_git_import_err)?;
 
     Ok(PyGitImportStats::new(&stats, None))
-}
-
-/// The bookmark patterns `jj git clone -b` accepts, as one expression.
-///
-/// jj documents the pattern as glob syntax with only `*` expanded. A
-/// pattern with no `*` is an exact name, which is also what makes it
-/// eligible to become the working-copy parent. jj's own parser accepts
-/// `|` and `~` between patterns too; this takes them one an argument
-/// instead, which is the shape the flag is repeated in.
-pub fn bookmark_expression(patterns: Option<Vec<String>>) -> PyResult<StringExpression> {
-    let Some(patterns) = patterns else {
-        return Ok(StringExpression::all());
-    };
-    let mut parts = Vec::new();
-    for pattern in patterns {
-        let part = if pattern.contains('*') {
-            jj_lib::str_util::StringPattern::glob(&pattern).map_err(|err| {
-                crate::errors::JjError::new_err(format!("invalid branch pattern: {err}"))
-            })?
-        } else {
-            jj_lib::str_util::StringPattern::exact(pattern)
-        };
-        parts.push(StringExpression::pattern(part));
-    }
-    Ok(StringExpression::union_all(parts))
 }
 
 /// What a Git import did: `git_import_refs`, `git_fetch` and

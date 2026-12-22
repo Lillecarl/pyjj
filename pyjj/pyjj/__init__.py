@@ -47,6 +47,7 @@ from . import oplog as oplog
 from . import parallelize as parallelize
 from . import push as push
 from . import raw as raw
+from . import ref_names as ref_names
 from . import run as run
 from . import session as session
 from . import signing as signing
@@ -170,6 +171,6 @@ __all__ = [
     "bookmark_moves", "clone", "clone_async", "colocation", "config_files", "converge",
     "create", "extensions", "fast_forward", "fix", "hunk", "identity", "init", "init_async",
     "metaedit", "movement", "open", "open_async", "oplog", "parallelize", "post_push",
-    "pre_push", "push", "quote", "raw", "run", "session", "signing", "simplify", "symbol",
-    "view_diff", "workspace_added", "workspace_clean", "workspaces", "wscopy",
+    "pre_push", "push", "quote", "raw", "ref_names", "run", "session", "signing", "simplify",
+    "symbol", "view_diff", "workspace_added", "workspace_clean", "workspaces", "wscopy",
 ]

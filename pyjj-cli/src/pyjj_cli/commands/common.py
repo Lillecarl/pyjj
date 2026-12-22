@@ -1097,16 +1097,19 @@ def _ref_list_items(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings
     include_synced = tracked_only or all_remotes or patterns is not None
     include_untracked = not tracked_only and (all_remotes or patterns is not None)
 
+    wanted_remotes = None if patterns is None else pyjj.raw.NamePatterns(patterns)
+    wanted_names = pyjj.raw.NamePatterns(names)
+
     def matches(remote: str) -> bool:
-        if patterns is not None:
-            return any(_name_matches(remote, p) for p in patterns)
+        if wanted_remotes is not None:
+            return wanted_remotes.matches(remote)
         # `--tracked` on its own means `--remote=~git`: the local
         # Git-tracking remote is noise in a listing about remotes.
         return not (tracked_only and remote == "git")
 
     def selected(name: str, local: LocalRef | None) -> bool:
         if names:
-            if any(_name_matches(name, pattern) for pattern in names):
+            if wanted_names.matches(name):
                 return True
         elif targets is None:
             # Neither names nor revisions: every ref.
@@ -1231,122 +1234,38 @@ def _sort_value(repo: pyjj.raw.ReadonlyRepo, ref: ListedRef, key: str) -> tuple[
     return (1, (stamp.millis_since_epoch, stamp.tz_offset_minutes))
 
 
-def _name_matches(name: str, pattern: str) -> bool:
-    """jj's string patterns, as far as a name needs them: a bare pattern
-    is a glob, and the three prefixes name the rest.
-
-    A bookmark, a tag and a remote all take a pattern in the same
-    places, so they all read it the same way.
-    """
-    import fnmatch
-
-    tests: tuple[tuple[str, Callable[[str, str], bool]], ...] = (
-        ("exact:", lambda n, p: n == p),
-        ("glob:", fnmatch.fnmatchcase),
-        ("substring:", lambda n, p: p in n),
-    )
-    for prefix, test in tests:
-        if pattern.startswith(prefix):
-            return test(name, pattern[len(prefix):].strip("\"'"))
-    return fnmatch.fnmatchcase(name, pattern)
+def _select_refs(patterns: Sequence[str], names: Iterable[str], kind: str) -> list[str]:
+    """The `names` the patterns select, with jj's warning for each exact
+    name that finds none."""
+    matched, unmatched = pyjj.ref_names.select(patterns, names)
+    if unmatched:
+        print(f"Warning: No matching {kind}s for names: "
+              f"{pyjj.ref_names.symbols(unmatched)}", file=sys.stderr)
+    return matched
 
 
-_GLOB_CHARS = frozenset("?*[]{}\\")
-
-
-def _exact_literal(pattern: str) -> str | None:
-    """The literal a pattern names exactly, or None for a real pattern.
-
-    jj reads a bare or `glob:` pattern with no glob character as an
-    exact name (`StringPattern::glob`), and only exact names earn the
-    "No matching ... for names" warning.
-    """
-    if pattern.startswith("exact:"):
-        return pattern.removeprefix("exact:").strip("\"'")
-    if pattern.startswith("substring:"):
-        return None
-    body = pattern.removeprefix("glob:").strip("\"'")
-    return None if _GLOB_CHARS.intersection(body) else body
-
-
-def _match_names(
-        patterns: Sequence[str], names: Iterable[str],
-) -> tuple[list[str], list[str]]:
-    """`(matched, unmatched)` for jj's union of name patterns.
-
-    `matched` is every name any pattern matches, sorted as jj's view
-    iterates them. `unmatched` holds the exact names that match
-    nothing, in argument order, for the caller's warning.
-    """
-    pool = set(names)
-    matched = sorted(n for n in pool if any(_name_matches(n, p) for p in patterns))
-    unmatched = []
-    for pattern in patterns:
-        literal = _exact_literal(pattern)
-        if literal is not None and literal not in pool and literal not in unmatched:
-            unmatched.append(literal)
-    return matched, unmatched
-
-
-def _resolve_remote_refs(
-        names: Iterable[str], default_remote: str | None, *, kind: str,
-        fan_out: Callable[[], Sequence[RemoteRef]] | None = None,
-) -> list[tuple[str, str]]:
-    """`(ref, remote)` pairs for `track`/`untrack` names.
-
-    `NAME@REMOTE` resolves exactly; `--remote` supplies the remote for
-    bare names. A bare name with no `--remote` fans out to every remote
-    carrying that ref when `fan_out` (a zero-arg callable returning refs
-    with `.name`/`.remote`, e.g. `repo.remote_tags`) is given -- which is
-    what jj does for tags -- and is an error otherwise (jj's bookmark
-    behavior: no guessing at `origin`).
-    """
-    pairs: list[tuple[str, str]] = []
-    for name in names:
-        ref, sep, remote = name.rpartition("@")
-        if sep:
-            pairs.append((ref, remote))
-        elif default_remote:
-            pairs.append((name, default_remote))
-        elif fan_out is None:
-            raise CommandError(
-                f"{kind.capitalize()} {name} has no remote; use NAME@REMOTE or --remote"
-            )
-        else:
-            matched = sorted({t.remote for t in fan_out() if t.name == name})
-            if not matched:
-                raise CommandError(
-                    f"{kind.capitalize()} {name} has no remote; use NAME@REMOTE or --remote"
-                )
-            pairs.extend((name, remote) for remote in matched)
-    return pairs
-
-
-def _track_remote(args: argparse.Namespace, kind: str, verb: str) -> int:
-    """Shared `track`/`untrack` body for bookmarks and tags.
-
-    `kind` is `"bookmark"`/`"tag"`, `verb` `"track"`/`"untrack"`. Tags fan
-    out bare names across remotes; bookmarks refuse them -- see
-    `_resolve_remote_refs`. The transaction call is the matching
-    `git_<verb>_remote_<kind>` binding.
+def _track_remote(args: argparse.Namespace, kind: Literal["bookmark", "tag"],
+                  verb: Literal["track", "untrack"]) -> int:
+    """Shared `track`/`untrack` body for bookmarks and tags. The
+    transaction call is the matching `git_<verb>_remote_<kind>` binding.
     """
     with write_tx(args) as (settings, ws, repo, tx):
-        names = getattr(args, "names", [])
-        pairs = _resolve_remote_refs(
-            names, getattr(args, "remote", None), kind=kind,
-            fan_out=repo.remote_tags if kind == "tag" else None)
-        listed = repo.remote_tags() if kind == "tag" else repo.remote_bookmarks()
-        tracked = {(r.name, r.remote): r.tracked for r in listed}
+        try:
+            found = pyjj.ref_names.remote_refs(repo, args.names, args.remotes, kind)
+        except pyjj.PyjjError as e:
+            print_error(e)
+            return 2
+        for warning in found.warnings:
+            print(f"Warning: {warning}", file=sys.stderr)
         apply = getattr(tx, f"git_{verb}_remote_{kind}")
         symbols = []
-        for ref, remote in pairs:
-            symbol = f"{ref}@{remote}"
-            state = tracked.get((ref, remote))
-            if verb == "untrack" and remote == "git":
+        for ref, remote, tracked in found.refs:
+            symbol = pyjj.ref_names.symbol(ref, remote)
+            if verb == "untrack" and remote == pyjj.ref_names.GIT_REMOTE:
                 print(f"Warning: Git-tracking {kind} cannot be untracked: {symbol}", file=sys.stderr)
-            elif verb == "track" and state:
+            elif verb == "track" and tracked:
                 print(f"Warning: Remote {kind} already tracked: {symbol}", file=sys.stderr)
-            elif verb == "untrack" and state is False:
+            elif verb == "untrack" and not tracked:
                 print(f"Warning: Remote {kind} not tracked yet: {symbol}", file=sys.stderr)
             else:
                 apply(remote, ref)

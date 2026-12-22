@@ -11,6 +11,12 @@ def _bm_help(args: argparse.Namespace):
     return 2
 
 
+def _add_remotes(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--remote", dest="remotes", action="append", default=None,
+                   metavar="REMOTE",
+                   help="Remotes to look in (repeatable, a pattern; default: all)")
+
+
 def add_parsers(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     p_bm = sub.add_parser("bookmark", aliases=["b"], help="Manage bookmarks")
     p_bm.set_defaults(_handler="pyjj_cli.cli.bookmark:_bm_help")
@@ -83,12 +89,12 @@ def add_parsers(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> Non
 
     p_bmt = bm_sub.add_parser("track", help="Start tracking given remote bookmarks")
     p_bmt.add_argument("names", nargs="+", help="Bookmarks to track")
-    add_flags(p_bmt, [Flag.REMOTE])
+    _add_remotes(p_bmt)
     p_bmt.set_defaults(_handler="pyjj_cli.commands.bookmark.bookmark_track:bookmark_track")
 
     p_bmut = bm_sub.add_parser("untrack", help="Stop tracking given remote bookmarks")
     p_bmut.add_argument("names", nargs="+", help="Bookmarks to untrack")
-    add_flags(p_bmut, [Flag.REMOTE])
+    _add_remotes(p_bmut)
     p_bmut.set_defaults(_handler="pyjj_cli.commands.bookmark.bookmark_untrack:bookmark_untrack")
 
     p_bma = bm_sub.add_parser("advance", help="Advance the closest bookmarks to a target revision")

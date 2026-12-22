@@ -8,13 +8,13 @@ caller pushes.
 
 from __future__ import annotations
 
-import fnmatch
 import os
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
+from .ref_names import select, symbols
 from .session import PyjjError
 
 if TYPE_CHECKING:
@@ -186,18 +186,14 @@ def plan(repo: ReadonlyRepo, settings: UserSettings, remote: str, request: Reque
         for name, target in result.created.items():
             local[name] = _Created(name, target)
             take(name, True, False, strict=True)
-        unmatched = [name for name in dict.fromkeys(
-                         n for n in map(exact_name, request.bookmarks) if n is not None)
-                     if name not in local and not (name in remotes and remotes[name].tracked)]
+        # A name with no local bookmark and an untracked remote one is not
+        # a deleted bookmark, so it is not pushed at all.
+        matched, unmatched = select(request.bookmarks, (
+            name for name in names
+            if name in local or (name in remotes and remotes[name].tracked)))
         if unmatched:
-            warn(f"No matching bookmarks for names: {', '.join(unmatched)}")
-        for name in names:
-            if not any(matches(name, pattern) for pattern in request.bookmarks):
-                continue
-            # A name with no local bookmark and an untracked remote one
-            # is not a deleted bookmark, so it is not pushed at all.
-            if name not in local and not (name in remotes and remotes[name].tracked):
-                continue
+            warn(f"No matching bookmarks for names: {symbols(unmatched)}")
+        for name in matched:
             take(name, not _has_tracked_remote(repo, name), True, strict=True)
         for name in _by_revisions(request, repo, settings, remote, local, warn):
             take(name, False, False, strict=False)
@@ -350,38 +346,6 @@ def _parse_named(spec: str, repo: ReadonlyRepo, settings: UserSettings) -> tuple
     if len(commits) != 1:
         raise PushRefused(f"Revset '{revision}' resolved to {len(commits)} revisions")
     return name, commits[0].id
-
-
-def matches(name: str, pattern: str) -> bool:
-    """jj's string patterns, as far as a bookmark name needs them: a
-    bare pattern is a glob, and the three prefixes name the rest."""
-    tests: tuple[tuple[str, Callable[[str, str], bool]], ...] = (
-        ("exact:", lambda n, p: n == p),
-        ("glob:", fnmatch.fnmatchcase),
-        ("substring:", lambda n, p: p in n),
-    )
-    for prefix, test in tests:
-        if pattern.startswith(prefix):
-            return test(name, _unquote(pattern[len(prefix):]))
-    return fnmatch.fnmatchcase(name, pattern)
-
-
-def exact_name(pattern: str) -> str | None:
-    """The one name `pattern` can match, or `None` when it can match
-    several. jj warns about these when they match nothing."""
-    for prefix in ("exact:", "glob:"):
-        if pattern.startswith(prefix):
-            text = _unquote(pattern[len(prefix):])
-            return text if prefix == "exact:" or not any(c in text for c in "*?[") else None
-    if pattern.startswith("substring:") or any(c in pattern for c in "*?["):
-        return None
-    return pattern
-
-
-def _unquote(text: str) -> str:
-    if len(text) >= 2 and text[0] == text[-1] and text[0] in "\"'":
-        return text[1:-1]
-    return text
 
 
 def _has_tracked_remote(repo: ReadonlyRepo, name: str) -> bool:

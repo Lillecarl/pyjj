@@ -336,6 +336,16 @@ impl PyReadonlyRepo {
         })
     }
 
+    /// The remotes the view holds refs of, `git` included. A remote added
+    /// to the Git config and never fetched is not one of them.
+    fn remote_views(&self) -> Vec<&str> {
+        self.inner
+            .view()
+            .remote_views()
+            .map(|(name, _)| name.as_str())
+            .collect()
+    }
+
     /// All remote-tracking bookmarks, in lexicographical order.
     ///
     /// A colocated repository has a `git` remote, so a bookmark that

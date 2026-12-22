@@ -3561,6 +3561,67 @@ def test_bookmark_track_and_untrack_a_remote_bookmark(pair: RepoPair) -> None:
         shutil.rmtree(str(base), ignore_errors=True)
 
 
+#: Name arguments jj's string expressions select with, over the
+#: bookmarks `main`, `feat-a`, `feat-b` and `old`.
+NAME_PATTERNS = (
+    ["feat-a"], ["feat-*"], ["glob:FEAT-*"], ["glob-i:FEAT-*"], ["exact:old"],
+    ["substring:eat"], ['regex:"^feat-[ab]$"'], ["feat-* | old"],
+    ["feat-* ~ feat-b"], ["~main"], ["missing", "old"], ['"feat-a"'],
+)
+
+
+def _named_bookmarks(pair: RepoPair) -> None:
+    chain(pair)
+    pair.op(jj=["bookmark", "create", "feat-a", "feat-b", "old", "-r", rev("one")])
+
+
+@pytest.mark.parametrize("names", NAME_PATTERNS, ids=" ".join)
+@pytest.mark.parametrize("argv", [
+    ["bookmark", "delete"], ["bookmark", "forget"],
+    ["bookmark", "move", "--to", rev("two")],
+    ["bookmark", "advance", "--to", rev("two")],
+], ids=lambda a: a[1])
+def test_name_patterns_select_as_jj_does(pair: RepoPair, argv, names) -> None:
+    _named_bookmarks(pair)
+    pair.op(jj=[*argv, *names])
+    assert ("No matching" in pair.stderr[0]) == ("No matching" in pair.stderr[1])
+    pair.assert_parity()
+
+
+@pytest.mark.parametrize("names", NAME_PATTERNS, ids=" ".join)
+def test_a_listing_reads_the_same_patterns(pair: RepoPair, names) -> None:
+    _named_bookmarks(pair)
+    pair.assert_output(["bookmark", "list", *names])
+
+
+@pytest.mark.parametrize("argv", [
+    ["bookmark", "delete", "a |"], ["bookmark", "list", "nope:x"],
+    ["bookmark", "track", "main", "main@origin"],
+    ["bookmark", "track", "main@origin", "--remote", "origin"],
+], ids=" ".join)
+def test_a_bad_name_pattern_is_refused(pair: RepoPair, argv) -> None:
+    chain(pair)
+    assert pair.op(jj=argv, may_fail=True) in (1, 2)
+    first = [side.splitlines()[0] for side in pair.stderr]
+    assert first[0] == first[1]
+    pair.assert_parity()
+
+
+@pytest.mark.parametrize("argv", [
+    ["untrack", "main"], ["untrack", "m*"], ["untrack", "main", "--remote", "ori*"],
+    ["untrack", "missing"], ["untrack", "main", "--remote", "nowhere"],
+    ["untrack", "main@origin", "gone@origin"], ["track", "local"], ["track", "*"],
+], ids=" ".join)
+def test_track_selects_remote_refs_by_pattern(pair: RepoPair, deep_remote, argv) -> None:
+    pair.init()
+    pair.op(jj=["git", "remote", "add", "origin", str(deep_remote)])
+    pair.op(jj=["git", "fetch"])
+    pair.op(jj=["bookmark", "create", "local"])
+    pair.op(jj=["bookmark", *argv])
+    assert pair.stderr[0].replace("`jj ", "`pyjj ") == pair.stderr[1]
+    pair.assert_parity()
+
+
 @pytest.mark.covers("bookmark advance")
 def test_bookmark_advance_moves_to_the_working_copy_parent(pair: RepoPair) -> None:
     chain(pair)

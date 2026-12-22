@@ -13,13 +13,12 @@ from ..common import (
     _finish,
     _formatter,
     _is_empty,
-    _match_names,
-    _name_matches,
     _print_ref,
     _ref_list_items,
     _resolve_all,
     _resolve_one,
     _resolve_template,
+    _select_refs,
     _sort_ref_items,
     _summary_bookmarks,
     print_error,
@@ -120,11 +119,8 @@ def bookmark(args: argparse.Namespace) -> int:
                     forgotten_remote = 0
                     # jj forgets a name with only remote refs too.
                     local = {b.name for b in repo.bookmarks()}
-                    matched, unmatched = _match_names(
-                        args.names, local | set(remotes_by_name))
-                    if unmatched:
-                        print("Warning: No matching bookmarks for names: "
-                              + ", ".join(unmatched), file=sys.stderr)
+                    matched = _select_refs(
+                        args.names, local | set(remotes_by_name), "bookmark")
                     for name in matched:
                         if name in local:
                             tx.delete_bookmark(name)
@@ -149,11 +145,8 @@ def bookmark(args: argparse.Namespace) -> int:
                         print(f"Forgot {forgotten_remote} remote bookmarks.",
                               file=sys.stderr)
                     return 0
-                matched, unmatched = _match_names(
-                    args.names, (b.name for b in repo.bookmarks()))
-                if unmatched:
-                    print("Warning: No matching bookmarks for names: "
-                          + ", ".join(unmatched), file=sys.stderr)
+                matched = _select_refs(
+                    args.names, (b.name for b in repo.bookmarks()), "bookmark")
                 if not matched:
                     print("No bookmarks to delete.", file=sys.stderr)
                     return 0
@@ -203,10 +196,8 @@ def bookmark(args: argparse.Namespace) -> int:
                 bookmarks = repo.bookmarks()
                 if names:
                     # A name is a pattern, so one argument can move a set.
-                    matched, unmatched = _match_names(names, (b.name for b in bookmarks))
-                    if unmatched:
-                        print("Warning: No matching bookmarks for names: "
-                              + ", ".join(unmatched), file=sys.stderr)
+                    matched = _select_refs(
+                        names, (b.name for b in bookmarks), "bookmark")
                     bookmarks = [b for b in bookmarks if b.name in set(matched)]
                 to_move = []
                 for bookmark in bookmarks:

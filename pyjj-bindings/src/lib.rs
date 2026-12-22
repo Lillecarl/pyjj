@@ -19,6 +19,7 @@ mod git;
 mod graph;
 mod hunks;
 mod ids;
+mod name_pattern;
 mod opdiff;
 mod operation;
 mod oplog;
@@ -205,6 +206,12 @@ mod _native {
     use crate::ids::PyTimestamp;
     #[pymodule_export]
     use crate::ids::PyTreeId;
+    #[pymodule_export]
+    use crate::name_pattern::PyNamePatterns;
+    #[pymodule_export]
+    use crate::name_pattern::format_ref_symbol;
+    #[pymodule_export]
+    use crate::name_pattern::parse_names_or_remote_symbols;
     #[pymodule_export]
     use crate::opdiff::PyModifiedChange;
     #[pymodule_export]

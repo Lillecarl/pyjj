@@ -39,8 +39,8 @@ def bookmark_advance(args: argparse.Namespace) -> int:
                 repo.bookmarks(), lambda s, e: [c.id.hex() for c in repo.revset(s, e)],
                 settings, target.id.hex(), names)
             if unmatched:
-                print("Warning: No matching bookmarks for names: " + ", ".join(unmatched),
-                      file=sys.stderr)
+                print("Warning: No matching bookmarks for names: "
+                      + pyjj.ref_names.symbols(unmatched), file=sys.stderr)
             if not moving:
                 print("No bookmarks to update.", file=sys.stderr)
                 return 0
