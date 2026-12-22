@@ -123,14 +123,16 @@ impl PyUserSettings {
     }
 
     /// Settings from `config`, with `warnings` from loading it plus one per
+    /// deprecated setting, which is read under its new name, and one per
     /// alias declaration that does not load.
     pub(crate) fn from_config(
-        config: jj_lib::config::StackedConfig,
+        mut config: jj_lib::config::StackedConfig,
         mut warnings: Vec<String>,
     ) -> PyResult<Self> {
         // `with_command_args` passes the warnings it already holds, and
         // the alias check sees the same base layers again.
-        for warning in crate::revset::alias_warnings(&config)? {
+        let migrated = crate::config::migrate(&mut config)?;
+        for warning in migrated.into_iter().chain(crate::revset::alias_warnings(&config)?) {
             if !warnings.contains(&warning) {
                 warnings.push(warning);
             }

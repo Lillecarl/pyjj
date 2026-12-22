@@ -10,8 +10,7 @@ Shared by `pyjj fix` and `pyjj.Transaction.fix`. Ported from jj 0.48's
   and the chain goes on with the content it had; jj only warns.
 - Empty files go to no tool.
 - A tool with ``line-range-args`` gets the lines that changed against
-  the base, unless every line is asked for. ``line-range-arg``, a single
-  string, is the deprecated spelling jj still reads.
+  the base, unless every line is asked for.
 
 Nothing here prints. Each function returns what happened, and the CLI
 words it as jj does.
@@ -54,11 +53,9 @@ class Tool:
 
 @dataclass(frozen=True, slots=True)
 class Configured:
-    """The enabled tools, in the order jj runs them (by name), and the
-    names of tools that still use the deprecated ``line-range-arg``."""
+    """The enabled tools, in the order jj runs them (by name)."""
 
     tools: tuple[Tool, ...]
-    deprecated: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,18 +98,12 @@ def configured(settings: UserSettings) -> Configured:
     """Read `fix.tools`. Raises `ConfigError` with jj's message when no
     tool is configured, none is enabled, or one is set up wrongly."""
     tools: list[Tool] = []
-    deprecated: list[str] = []
     for name in sorted(settings.table_keys("fix.tools")):
         key = f"fix.tools.{name}"
         command = _strings(settings, f"{key}.command")
         if not command:
             raise ConfigError(f"`{key}.command` is not set")
         ranges = settings.get_string_list(f"{key}.line-range-args")
-        if ranges is None:
-            single = settings.get_string(f"{key}.line-range-arg")
-            if single is not None:
-                ranges = [single]
-                deprecated.append(name)
         run_if_zero = bool(settings.get_bool(f"{key}.run-tool-if-zero-line-ranges"))
         if run_if_zero and not ranges:
             raise ConfigError("run-tool-if-zero-line-ranges can only be "
@@ -126,7 +117,7 @@ def configured(settings: UserSettings) -> Configured:
         raise ConfigError("No `fix.tools` are configured")
     if not tools:
         raise ConfigError("At least one entry of `fix.tools` must be enabled.")
-    return Configured(tuple(tools), tuple(deprecated))
+    return Configured(tuple(tools))
 
 
 def matched_paths(tool: Tool, settings: UserSettings, root: str,

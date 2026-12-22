@@ -32,7 +32,10 @@ use std::env;
 use std::path::{Path, PathBuf};
 
 use etcetera::BaseStrategy as _;
-use jj_lib::config::{ConfigLayer, ConfigLoadError, ConfigSource, StackedConfig};
+use jj_lib::config::{
+    ConfigLayer, ConfigLoadError, ConfigMigrateLayerError, ConfigMigrationRule, ConfigNamePathBuf,
+    ConfigSource, ConfigValue, StackedConfig,
+};
 use pyo3::prelude::*;
 
 const OP_HOSTNAME: &str = "operation.hostname";
@@ -309,4 +312,87 @@ pub fn load_config_for_repo(
     }
     config.add_layer(env_overrides_layer());
     Ok((config, warnings))
+}
+
+/// Applies jj's `default_config_migrations` to every layer of `config`,
+/// and words a warning for each as jj does.
+pub(crate) fn migrate(config: &mut StackedConfig) -> PyResult<Vec<String>> {
+    let applied = jj_lib::config::migrate(config, &migrations())
+        .map_err(crate::errors::map_config_err)?;
+    Ok(applied
+        .into_iter()
+        .map(|(source, change)| {
+            let level = match source {
+                ConfigSource::Default => "default-provided",
+                ConfigSource::System => "system-level",
+                ConfigSource::EnvBase | ConfigSource::EnvOverrides => "environment-provided",
+                ConfigSource::User => "user-level",
+                ConfigSource::Repo => "repo-level",
+                ConfigSource::Workspace => "workspace-level",
+                ConfigSource::CommandArg => "CLI-provided",
+            };
+            format!("Deprecated {level} config: {change}")
+        })
+        .collect())
+}
+
+/// The names of the `fix.tools` entries in `layer` with a `line-range-arg`.
+fn tools_with_line_range_arg(layer: &ConfigLayer) -> Vec<String> {
+    let Ok(Some(tools)) = layer.look_up_table("fix.tools") else {
+        return Vec::new();
+    };
+    tools
+        .iter()
+        .filter(|(_, tool)| {
+            tool.as_table_like()
+                .is_some_and(|tool| tool.contains_key("line-range-arg"))
+        })
+        .map(|(name, _)| name.to_owned())
+        .collect()
+}
+
+/// `default_config_migrations` in jj's `cli/src/config.rs`.
+fn migrations() -> Vec<ConfigMigrationRule> {
+    vec![
+        ConfigMigrationRule::custom(
+            |layer| !tools_with_line_range_arg(layer).is_empty(),
+            |layer| {
+                let mut changes = Vec::new();
+                for tool in tools_with_line_range_arg(layer) {
+                    let key = |name| ConfigNamePathBuf::from_iter(["fix", "tools", &tool, name]);
+                    let (old, new) = (key("line-range-arg"), key("line-range-args"));
+                    let Ok(Some(value)) = layer.delete_value(&old) else {
+                        continue;
+                    };
+                    if matches!(layer.look_up_item(&new), Ok(Some(_))) {
+                        changes.push(format!("remove {old} (ignored because {new} is set)"));
+                        continue;
+                    }
+                    let Some(text) = value.as_str() else {
+                        return Err(ConfigMigrateLayerError::Type {
+                            name: old.to_string(),
+                            error: format!(
+                                "Failed to migrate {old}, which was expected to be a string"
+                            )
+                            .into(),
+                        });
+                    };
+                    layer.set_value(&new, ConfigValue::from_iter([text]))?;
+                    changes.push(format!(
+                        "replace {old} with {new} = [{}]",
+                        value.decorated("", "")
+                    ));
+                }
+                Ok(changes.join(", "))
+            },
+        ),
+        ConfigMigrationRule::rename_update_value(
+            "git.sign-on-push",
+            "revsets.git-sign-on-push",
+            |value| {
+                let sign = value.as_bool().ok_or("expected a boolean")?;
+                Ok(if sign { "~signed() & mine()" } else { "none()" }.into())
+            },
+        ),
+    ]
 }

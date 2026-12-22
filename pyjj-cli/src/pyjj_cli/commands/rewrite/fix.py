@@ -40,10 +40,6 @@ def fix(args: argparse.Namespace) -> int:
             print(f"Config error: {e}\nFor help, see https://docs.jj-vcs.dev/latest/config/ "
                   "or use `jj help -k config`.", file=sys.stderr)
             return 1
-        for name in configured.deprecated:
-            print(f"Warning: Deprecated user-level config: replace "
-                  f"fix.tools.{name}.line-range-arg with fix.tools.{name}.line-range-args",
-                  file=sys.stderr)
         source = getattr(args, "source", None)
         revset = ("|".join(f"({s})" for s in source) if source
                   else settings.get_string("revsets.fix") or "reachable(@, mutable())")
