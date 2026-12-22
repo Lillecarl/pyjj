@@ -599,6 +599,48 @@ script runs.
 own dest, and a run without `-c` then overwrote the subcommand name
 with None, so the CLI printed usage instead of dispatching.
 
+### The command line
+
+`cli/command_line.py` is the one reader of argv before argparse; `main`,
+aliases, extension loading and completion all ask it. Never search argv
+for a word or a flag elsewhere.
+
+- `scan(parser, argv) -> CommandLine` walks the argparse tree, so it
+  knows option values from operands. It lifts the globals out from
+  either side of the command (`GLOBALS`, the only place one is
+  declared), puts a command's options before its operands (argparse
+  cannot intermix with subparsers), and stops at `--`. `path` holds
+  command names, never argparse aliases.
+- `run`, `util exec` and `bisect run` need `--` before a command that
+  has flags of its own, as in jj.
+- `commands/aliases.py` expands `[aliases]` and `ui.default-command`
+  from the cwd workspace's config; jj warns when `-R`/`--config` would
+  give another answer, and so does pyjj. `b`, `ci`, `desc`, `st` exist
+  only as jj's default `[aliases]`.
+- `cli/completion.py` runs argcomplete on the scanned line, so a flag
+  after a global or an alias completes.
+- A command group without a subcommand prints that parser's help to
+  stderr and exits 2, from `main`. No per-group handler.
+- `cli/conflicts.py` holds which flags refuse each other, from clap's
+  `conflicts_with`; `test_cli_conflicts` compares it with jj.
+
+### Loading a workspace and finishing a write
+
+`_open` in `common.py` is jj's `workspace_helper` as a list of steps,
+and `_finish`/`_finish_locked` are `finish_transaction`: each step is
+named after the jj function it ports. A new step goes there, never into
+a command. Git's lock (`Workspace.git_import_export_lock`) covers the
+import on load and the export on finish.
+
+`--no-integrate-operation` is the same two places: every operation this
+run writes stays out of the op log and its id goes to stderr. A command
+that cannot honour a global refuses it first: `refuse_no_integrate`,
+`refuse_past_operation`, `refuse_ignored_working_copy`,
+`check_working_copy_writable`. Which one: read jj's command.
+
+A command fails by raising `CommandError(message, hints=, exit_code=)`;
+`main` prints `Error:` and each `Hint:`.
+
 ### Extensions
 
 `pyjj/pyjj/extensions.py`: files listed in config `pyjj.extensions`,
@@ -613,9 +655,9 @@ imported once per process. Three registries:
   The hooks see settings with `--config` applied, so `--config
   pyjj.extensions=...` works. A raising hook is `ConfigArgsError`.
 - **Workflows** (`pyjj.Workflow` subclasses). `cli/workflow.py` adds
-  `workflow`/`wf` and loads extensions only when argv (or `COMP_LINE`
-  during completion) names the command; every other run and Tab pays
-  nothing. Handler builds `pyjj.Repo.from_raw(ws, settings)` from `_load`.
+  `workflow`/`wf` and loads extensions only when the scanned command
+  line (or the line being completed) names the command; every other run
+  and Tab pays nothing. Handler builds `pyjj.Repo.from_raw(ws, settings)` from `_load`.
 
 - **Hook points** (`HookPoint`; decorators `before_write`,
   `after_write`, `pre_push`, `post_push`, `workspace_added`).
@@ -657,9 +699,9 @@ imported once per process. Three registries:
   (`_run_git_pre_push`, before the extension `pre_push`): path from
   `git rev-parse --git-path hooks/pre-push`, git's argv and stdin
   lines, cwd the workspace root.
-  Not covered (no `_finish`): the load snapshot, `workspace add/forget/
-  rename` transactions in the binding, `op abandon`, `sparse`, `git
-  init`.
+  Not covered (no `_finish`): the load snapshot, `workspace add/rename`
+  transactions in the binding, `op abandon`, `op integrate`, `sparse`,
+  `git init`.
 
 `git init`/`git clone` build settings with no workspace, so no
 identity hook runs there.
@@ -762,7 +804,6 @@ Deliberately excluded, with the reason:
 | `config edit` | opens the editor on both sides |
 | `debug` | hidden developer command, not part of the CLI surface |
 | `hunk`, `templates` | pyjj-cli's own commands; `jj` has no such subcommand, so there is no other side to compare against. Covered by unit tests instead |
-| `op integrate` | needs an operation created concurrently elsewhere; the harness runs one operation at a time |
 | `workspace update-stale` | has to run inside the stale workspace, and `op()` runs with the primary repo as cwd and prepends its own `-R`, which jj rejects a second one of |
 
 When adding a command or a flag, add its scenario in the same commit.
@@ -1392,11 +1433,9 @@ Current state:
   inspection.
 - **Operation log**: `ReadonlyRepo.operation` (current op), `.operation_log()`
   (full ancestor walk via `jj_lib::op_walk::walk_ancestors`, newest first --
-  same order as `jj op log`), `.load_operation(op_id_hex)` (load an
-  arbitrary past operation by id -- full hex only; the CLI's
-  `_resolve_operation` in `common.py` adds `@`/`@-` walking and unique
-  short-prefix matching on top, so `op restore`/`op show`/`--at-op`
-  take what `jj` takes). `ReadonlyRepo.load_at_operation(op) ->
+  same order as `jj op log`), `.resolve_operation(name)` (jj's
+  own resolver: `@`, `@-`, `@+`, a unique id prefix; every command and
+  `pyjj.Repo` name operations through it). `ReadonlyRepo.load_at_operation(op) ->
   ReadonlyRepo` is `jj --at-op=<id>` -- loads a full, independent read-only
   repo view as it was at `op` (`jj_lib::repo::RepoLoader::load_at`), purely
   for historical inspection; doesn't affect the repo it was called on or
@@ -1443,6 +1482,9 @@ Current state:
   changed." case). Raises if `operation` resolves to (or its range
   includes) a current head operation, or (single-operation form) the root
   or a merge operation -- same restrictions the CLI enforces.
+- **Op integrate**: `Workspace.op_integrate(operation, args)` is `jj op
+  integrate`: merges an operation that is no ancestor of the head (one
+  `--no-integrate-operation` wrote) into the operation log.
 - **Diffs**: `Commit.diff(other)` returns path-level added/removed/modified
   entries; no copy/rename detection — a rename shows up as a "removed" +
   "added" pair at the two paths. `Commit.diff_with_copies(other)` is the

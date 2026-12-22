@@ -133,5 +133,5 @@ def no_wip_on_main(ctx):
 - `refusable` false (fetch, import, pull, track, push's own record): a
   refusal only warns, since the remote already moved.
 - Hooks do not fire for pyjj commands a hook itself runs.
-- Not hooked: the working-copy snapshot, `workspace forget/rename`,
-  `op abandon`, `sparse`, `git init`/`clone`.
+- Not hooked: the working-copy snapshot, `workspace add/rename`,
+  `op abandon`, `op integrate`, `sparse`, `git init`/`clone`.
