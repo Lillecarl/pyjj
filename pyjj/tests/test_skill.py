@@ -7,21 +7,12 @@ fallback for checkouts). These tests hold both resolutions.
 """
 
 import os
-import subprocess
-import sys
 
-
-def _env(home):
-    environment = os.environ.copy()
-    environment["XDG_CONFIG_HOME"] = str(home)
-    return environment
+from helpers import pinned_env, run_pyjj
 
 
 def _run(*args, home):
-    return subprocess.run(
-        [sys.executable, "-m", "pyjj_cli", *args],
-        capture_output=True, text=True, env=_env(home),
-    )
+    return run_pyjj(*args, env=pinned_env(home))
 
 
 def test_skill_path_prints_an_existing_file(tmp_path):

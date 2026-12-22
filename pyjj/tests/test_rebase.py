@@ -9,7 +9,6 @@ from pathlib import Path
 import pytest
 
 
-
 @pytest.fixture
 def two_branches(repo, settings, wc_commit):
     """wc_commit is the root; build a `dest` commit and an independent

@@ -1,13 +1,12 @@
 """Agent-oriented hunk specs (hunk- and line-level) via pyjj.hunk and the CLI."""
 
 import json
-import subprocess
-import sys
 from pathlib import Path
 
 import pyjj.hunk as hunk_mod
 import pyjj_bindings
 import pytest
+from helpers import run_pyjj
 
 
 def _selected(before, after, file_spec, default="reset"):
@@ -147,9 +146,8 @@ def test_action_with_hunks_is_refused():
 
 
 def _cli(workspace, *args, stdin=None):
-    return subprocess.run(
-        [sys.executable, "-m", "pyjj_cli", "-R", str(workspace.workspace_root), *args],
-        capture_output=True, text=True, input=stdin, cwd=workspace.workspace_root)
+    return run_pyjj(
+        "-R", str(workspace.workspace_root), *args, input=stdin, cwd=workspace.workspace_root)
 
 
 @pytest.fixture

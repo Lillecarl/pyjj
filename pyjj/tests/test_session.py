@@ -10,14 +10,13 @@ whole point of that subcommand.
 """
 
 import os
-import subprocess
-import sys
 import time
 import traceback
 from pathlib import Path
 
 import anyio
 import pytest
+from helpers import pinned_env, run_pyjj
 
 import pyjj
 
@@ -44,14 +43,10 @@ def session(tmp_path, monkeypatch):
     monkeypatch.setenv("JJ_EMAIL", "tester@example.com")
 
     env = os.environ.copy()
-    subprocess.run([sys.executable, "-m", "pyjj_cli", "git", "init"],
-                   cwd=str(root), env=env, capture_output=True, check=True)
+    run_pyjj("git", "init", cwd=root, env=env, check=True)
     for name, text in (("first", "one\n"), ("second", "two\n")):
         (root / f"{name}.txt").write_text(text)
-        subprocess.run(
-            [sys.executable, "-m", "pyjj_cli", "-R", str(root),
-             "commit", "-m", name],
-            env=env, capture_output=True, check=True)
+        run_pyjj("-R", str(root), "commit", "-m", name, env=env, check=True)
     return pyjj.session.open(str(root))
 
 
@@ -257,17 +252,12 @@ def test_cli_python_binds_pyjj_and_repo(tmp_path):
     root.mkdir()
     home = tmp_path / "config"
     home.mkdir()
-    env = os.environ.copy()
-    env.update(JJ_USER="tester", JJ_EMAIL="tester@example.com",
-               XDG_CONFIG_HOME=str(home))
-    subprocess.run([sys.executable, "-m", "pyjj_cli", "git", "init"],
-                   cwd=str(root), env=env, capture_output=True, check=True)
+    env = pinned_env(home)
+    run_pyjj("git", "init", cwd=root, env=env, check=True)
 
-    result = subprocess.run(
-        [sys.executable, "-m", "pyjj_cli", "-R", str(root), "python", "-"],
-        input="print(pyjj.__name__, repo.root, pyjj_bindings.__name__)\n",
-        capture_output=True, text=True, env=env,
-    )
+    result = run_pyjj(
+        "-R", str(root), "python", "-",
+        input="print(pyjj.__name__, repo.root, pyjj_bindings.__name__)\n", env=env)
     assert result.returncode == 0, result.stderr
     assert "pyjj" in result.stdout
     assert str(root) in result.stdout
@@ -275,14 +265,9 @@ def test_cli_python_binds_pyjj_and_repo(tmp_path):
 
 def test_cli_python_still_binds_pyjj_without_a_repo(tmp_path):
     """`--no-repo` drops the repository, never the modules."""
-    env = os.environ.copy()
-    env.update(JJ_USER="tester", JJ_EMAIL="tester@example.com",
-               XDG_CONFIG_HOME=str(tmp_path))
-    result = subprocess.run(
-        [sys.executable, "-m", "pyjj_cli", "python", "--no-repo", "-c",
-         "print(pyjj.__name__, repo)"],
-        capture_output=True, text=True, env=env, cwd=str(tmp_path),
-    )
+    env = pinned_env(tmp_path)
+    result = run_pyjj(
+        "python", "--no-repo", "-c", "print(pyjj.__name__, repo)", env=env, cwd=tmp_path)
     assert result.returncode == 0, result.stderr
     assert "pyjj None" in result.stdout
 
@@ -293,11 +278,8 @@ def test_cli_python_passes_option_arguments_to_the_script(tmp_path):
     script.write_text("import sys; print(sys.argv[1:])\n")
     env = os.environ.copy()
     env.update(XDG_CONFIG_HOME=str(tmp_path))
-    result = subprocess.run(
-        [sys.executable, "-m", "pyjj_cli", "python", "--no-repo", str(script),
-         "check", "--json", "-x"],
-        capture_output=True, text=True, env=env, cwd=str(tmp_path),
-    )
+    result = run_pyjj(
+        "python", "--no-repo", str(script), "check", "--json", "-x", env=env, cwd=tmp_path)
     assert result.returncode == 0, result.stderr
     assert "['check', '--json', '-x']" in result.stdout
 
@@ -316,9 +298,7 @@ def colliding(tmp_path, monkeypatch):
     env = os.environ.copy()
 
     def run(*args, cwd=None):
-        result = subprocess.run(
-            [sys.executable, "-m", "pyjj_cli", *args],
-            cwd=cwd or str(root), env=env, capture_output=True, text=True)
+        result = run_pyjj(*args, cwd=cwd or str(root), env=env)
         assert result.returncode == 0, result.stderr
         return result
 
@@ -358,10 +338,9 @@ def test_an_immutable_commit_is_refused(colliding):
     """jj's own guard, reachable because settings carry the repo layer."""
     session, root, _home = colliding
     env = os.environ.copy()
-    subprocess.run(
-        [sys.executable, "-m", "pyjj_cli", "-R", str(root), "config", "set",
-         "--repo", 'revset-aliases."immutable_heads()"', "a"],
-        env=env, capture_output=True, check=True)
+    run_pyjj(
+        "-R", str(root), "config", "set", "--repo", 'revset-aliases."immutable_heads()"', "a",
+        env=env, check=True)
 
     session = pyjj.session.open(str(root))
     before = _state(session)
@@ -374,10 +353,9 @@ def test_an_immutable_commit_is_refused(colliding):
 def test_allow_immutable_lets_it_through(colliding):
     session, root, _home = colliding
     env = os.environ.copy()
-    subprocess.run(
-        [sys.executable, "-m", "pyjj_cli", "-R", str(root), "config", "set",
-         "--repo", 'revset-aliases."immutable_heads()"', "a"],
-        env=env, capture_output=True, check=True)
+    run_pyjj(
+        "-R", str(root), "config", "set", "--repo", 'revset-aliases."immutable_heads()"', "a",
+        env=env, check=True)
 
     session = pyjj.session.open(str(root))
     with session.atomic("rewrite a", allow_immutable=True) as tx:

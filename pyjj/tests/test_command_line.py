@@ -99,7 +99,7 @@ def test_a_global_option_goes_on_either_side(sandbox, option):
         for argv in ([*given, "root"], ["root", *given]):
             jj, py = sandbox.both(*argv)
             assert py.status == 0, py.stderr
-            if option.dest == "allow_nonff":  # pyjj's own
+            if option.dest in ("allow_nonff", "format"):  # pyjj's own
                 continue
             assert (py.status, py.stdout) == (jj.status, jj.stdout)
 

@@ -6,32 +6,16 @@ log itself. Found by a blind CTF solver: `op show <12-char>` failed
 with "operation not found".
 """
 
-import os
-import subprocess
-import sys
 
-JJ_ENV = dict(JJ_USER="tester", JJ_EMAIL="tester@example.com", NO_COLOR="1")
-
-
-def _env(home):
-    environment = os.environ.copy()
-    environment.update(JJ_ENV)
-    environment["XDG_CONFIG_HOME"] = str(home)
-    return environment
+from helpers import pinned_env, run_pyjj
 
 
 def _run(root, *args, home):
-    return subprocess.run(
-        [sys.executable, "-m", "pyjj_cli", "-R", str(root), *args],
-        capture_output=True, text=True, env=_env(home),
-    )
+    return run_pyjj("-R", str(root), *args, env=pinned_env(home))
 
 
 def _init(root, home):
-    result = subprocess.run(
-        [sys.executable, "-m", "pyjj_cli", "git", "init"],
-        capture_output=True, text=True, env=_env(home), cwd=str(root),
-    )
+    result = run_pyjj("git", "init", env=pinned_env(home), cwd=root)
     assert result.returncode == 0, result.stderr
 
 

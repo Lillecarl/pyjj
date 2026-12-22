@@ -16,12 +16,10 @@ import pyjj
 
 
 @pytest.fixture
-def live(tmp_path):
+def live(tmp_path, real_settings):
     """A repo whose settings see jj's bundled revset aliases."""
-    settings = pyjj.raw.UserSettings()
-    root_dir = tmp_path / "repo"
-    root_dir.mkdir()
-    _ws, repo = pyjj.raw.Workspace.init_internal_git(settings, str(root_dir))
+    settings = real_settings
+    _ws, repo = pyjj.raw.Workspace.init_internal_git(settings, str(tmp_path))
     wc = repo.get_commit(pyjj.raw.CommitId(next(iter(repo.view().values()))))
     return settings, repo, wc
 
@@ -89,42 +87,29 @@ def test_a_mixed_set_reports_the_immutable_one(live):
         tx.check_rewritable(settings, [wc.id, root.id])
 
 
-def test_without_bundled_config_it_says_so(tmp_path):
+def test_without_bundled_config_it_says_so(repo, settings, wc_commit):
     """`immutable()` is jj's own alias, so the check needs the config
     layer that defines it. Opting out must not surface as a bare
     "function doesn't exist" parse error."""
-    settings = pyjj.raw.UserSettings(load_config=False)
-    root_dir = tmp_path / "repo"
-    root_dir.mkdir()
-    _ws, repo = pyjj.raw.Workspace.init_internal_git(settings, str(root_dir))
-    wc = repo.get_commit(pyjj.raw.CommitId(next(iter(repo.view().values()))))
     tx = repo.start_transaction(settings)
     with pytest.raises(pyjj.JjError, match="load_config=False"):
-        tx.check_rewritable(settings, [wc.id])
+        tx.check_rewritable(settings, [wc_commit.id])
 
 
-def test_fix_enumerate_does_not_check_by_default(tmp_path):
+def test_fix_enumerate_does_not_check_by_default(tmp_path, workspace, settings):
     """The check is policy, so the primitives keep it off. `fix_enumerate`
     must still run on settings that never loaded jj's config."""
-    settings = pyjj.raw.UserSettings(load_config=False)
-    root_dir = tmp_path / "repo"
-    root_dir.mkdir()
-    ws, repo = pyjj.raw.Workspace.init_internal_git(settings, str(root_dir))
-    (root_dir / "a.txt").write_bytes(b"a\n")
-    repo, _ = ws.snapshot(settings)
+    (tmp_path / "a.txt").write_bytes(b"a\n")
+    repo, _ = workspace.snapshot(settings)
     tx = repo.start_transaction(settings)
     assert [f.path for f in tx.fix_enumerate(settings, revset="@")] == ["a.txt"]
 
 
-def test_fix_enumerate_checks_when_asked(tmp_path):
+def test_fix_enumerate_checks_when_asked(tmp_path, workspace, settings):
     """`check_immutable=True` is what pyjj-cli passes, and it needs the
     alias the same way `check_rewritable` does."""
-    settings = pyjj.raw.UserSettings(load_config=False)
-    root_dir = tmp_path / "repo"
-    root_dir.mkdir()
-    ws, repo = pyjj.raw.Workspace.init_internal_git(settings, str(root_dir))
-    (root_dir / "a.txt").write_bytes(b"a\n")
-    repo, _ = ws.snapshot(settings)
+    (tmp_path / "a.txt").write_bytes(b"a\n")
+    repo, _ = workspace.snapshot(settings)
     tx = repo.start_transaction(settings)
     with pytest.raises(pyjj.JjError, match="load_config=False"):
         tx.fix_enumerate(settings, revset="@", check_immutable=True)

@@ -6,12 +6,10 @@ first. Each refusal also checks that no operation was written.
 
 import os
 import subprocess
-import sys
 import textwrap
 
 import pytest
-
-JJ_ENV = dict(JJ_USER="tester", JJ_EMAIL="tester@example.com", NO_COLOR="1")
+from helpers import pinned_env, run_pyjj
 
 
 @pytest.fixture
@@ -22,19 +20,14 @@ def repo(tmp_path):
     root.mkdir()
     bare = tmp_path / "remote.git"
     subprocess.run(["git", "init", "--bare", "-q", str(bare)], check=True)
-    env = os.environ.copy()
-    env.update(JJ_ENV)
-    env["XDG_CONFIG_HOME"] = str(home)
+    env = pinned_env(home)
 
     class Repo:
         path = root
         remote = bare
 
         def run(self, *args):
-            return subprocess.run(
-                [sys.executable, "-m", "pyjj_cli", "-R", str(root), *args],
-                capture_output=True, text=True, env=env, cwd=str(root),
-            )
+            return run_pyjj("-R", str(root), *args, env=env, cwd=root)
 
         def ok(self, *args):
             result = self.run(*args)

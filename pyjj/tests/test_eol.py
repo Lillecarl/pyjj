@@ -16,20 +16,11 @@ MIXED_CONTENT = b"aaa\nbbbb\r\nccccc\n"
 BINARY_CONTENT = b"\0"
 
 
-def _workspace_with_eol_mode(tmp_path, monkeypatch, mode):
-    config_file = tmp_path / "config.toml"
-    config_file.write_text(f"""
-[user]
-name = "Test User"
-email = "test@example.com"
-
+def _workspace_with_eol_mode(tmp_path, config_settings, mode):
+    settings = config_settings(f"""
 [working-copy]
 eol-conversion = "{mode}"
 """)
-    monkeypatch.setenv("JJ_CONFIG", str(config_file))
-    monkeypatch.delenv("JJ_USER", raising=False)
-    monkeypatch.delenv("JJ_EMAIL", raising=False)
-    settings = pyjj.raw.UserSettings()
     workspace_root = tmp_path / "repo"
     workspace_root.mkdir()
     ws, repo = pyjj.raw.Workspace.init_internal_git(settings, str(workspace_root))
@@ -53,8 +44,8 @@ eol-conversion = "{mode}"
         ("none", BINARY_CONTENT, BINARY_CONTENT),
     ],
 )
-def test_eol_conversion_on_snapshot(tmp_path, monkeypatch, mode, file_content, expected_stored):
-    ws, repo, settings, workspace_root = _workspace_with_eol_mode(tmp_path, monkeypatch, mode)
+def test_eol_conversion_on_snapshot(tmp_path, config_settings, mode, file_content, expected_stored):
+    ws, repo, settings, workspace_root = _workspace_with_eol_mode(tmp_path, config_settings, mode)
     (workspace_root / "f.txt").write_bytes(file_content)
 
     repo, _stats = ws.snapshot(settings)
@@ -63,9 +54,9 @@ def test_eol_conversion_on_snapshot(tmp_path, monkeypatch, mode, file_content, e
     assert commit.read_file("f.txt") == expected_stored
 
 
-def test_input_output_mode_restores_crlf_on_checkout(tmp_path, monkeypatch):
+def test_input_output_mode_restores_crlf_on_checkout(tmp_path, config_settings):
     ws, repo, settings, workspace_root = _workspace_with_eol_mode(
-        tmp_path, monkeypatch, "input-output"
+        tmp_path, config_settings, "input-output"
     )
     path = workspace_root / "f.txt"
     path.write_bytes(CRLF_CONTENT)
@@ -82,11 +73,11 @@ def test_input_output_mode_restores_crlf_on_checkout(tmp_path, monkeypatch):
     assert path.read_bytes() == CRLF_CONTENT
 
 
-def test_input_only_mode_does_not_restore_crlf_on_checkout(tmp_path, monkeypatch):
+def test_input_only_mode_does_not_restore_crlf_on_checkout(tmp_path, config_settings):
     """`"input"` normalizes CRLF -> LF going into the store, but does *not*
     convert back on checkout -- distinct from `"input-output"`.
     """
-    ws, repo, settings, workspace_root = _workspace_with_eol_mode(tmp_path, monkeypatch, "input")
+    ws, repo, settings, workspace_root = _workspace_with_eol_mode(tmp_path, config_settings, "input")
     path = workspace_root / "f.txt"
     path.write_bytes(CRLF_CONTENT)
     repo, _stats = ws.snapshot(settings)
@@ -101,8 +92,8 @@ def test_input_only_mode_does_not_restore_crlf_on_checkout(tmp_path, monkeypatch
     assert path.read_bytes() == LF_CONTENT
 
 
-def test_none_mode_round_trips_crlf_untouched(tmp_path, monkeypatch):
-    ws, repo, settings, workspace_root = _workspace_with_eol_mode(tmp_path, monkeypatch, "none")
+def test_none_mode_round_trips_crlf_untouched(tmp_path, config_settings):
+    ws, repo, settings, workspace_root = _workspace_with_eol_mode(tmp_path, config_settings, "none")
     path = workspace_root / "f.txt"
     path.write_bytes(CRLF_CONTENT)
     repo, _stats = ws.snapshot(settings)

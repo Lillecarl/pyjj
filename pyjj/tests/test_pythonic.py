@@ -13,6 +13,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "docs" / "examples"))
 
 import fixtures
+from helpers import run_pyjj
 
 import pyjj
 
@@ -1065,8 +1066,7 @@ def add_origin(repo: pyjj.Repo, tmp_path: Path) -> None:
     """A bare clone of `repo`, added as its `origin`."""
     bare = tmp_path / "origin.git"
     subprocess.run(["git", "clone", "--quiet", "--bare", str(repo.root), str(bare)], check=True)
-    subprocess.run([sys.executable, "-m", "pyjj_cli", "-R", str(repo.root),
-                    "git", "remote", "add", "origin", str(bare)], check=True)
+    run_pyjj("-R", str(repo.root), "git", "remote", "add", "origin", str(bare), check=True)
     repo.reload()
 
 
@@ -1436,8 +1436,7 @@ def test_operation_diff_names_rewrites_and_ref_moves(repo) -> None:
 def test_config_reads_typed_values(repo) -> None:
     for key, value in [("test.flag", "true"), ("test.count", "7"),
                        ("test.names", '["a", "b"]'), ("test.word", '"w"')]:
-        subprocess.run([sys.executable, "-m", "pyjj_cli", "-R", str(repo.root),
-                        "config", "set", "--repo", key, value], check=True)
+        run_pyjj("-R", str(repo.root), "config", "set", "--repo", key, value, check=True)
     repo = pyjj.open(repo.root)
     assert repo.config("test.flag", bool) is True
     assert repo.config("test.count", int) == 7

@@ -8,40 +8,21 @@ The immutable set is written with `config set --repo`, the way a user
 would. `test_repo_config.py` covers that path itself.
 """
 
-import os
 import re
-import subprocess
-import sys
 from pathlib import Path
 
 import pytest
-
-JJ_ENV = dict(JJ_USER="tester", JJ_EMAIL="tester@example.com", NO_COLOR="1")
-
-
-def _env(home):
-    """A config home of the test's own, so the machine's real jj config
-    cannot decide whether a commit is immutable."""
-    environment = os.environ.copy()
-    environment.update(JJ_ENV)
-    environment["XDG_CONFIG_HOME"] = str(home)
-    return environment
+from helpers import pinned_env, run_pyjj
 
 
 def _run(root, *args, home):
-    return subprocess.run(
-        [sys.executable, "-m", "pyjj_cli", "-R", str(root), *args],
-        capture_output=True, text=True, env=_env(home),
-    )
+    return run_pyjj("-R", str(root), *args, env=pinned_env(home))
 
 
 def _init(root, home):
     """`git init` cannot take `-R`: the repository it names does not
     exist yet."""
-    result = subprocess.run(
-        [sys.executable, "-m", "pyjj_cli", "git", "init"],
-        capture_output=True, text=True, env=_env(home), cwd=str(root),
-    )
+    result = run_pyjj("git", "init", env=pinned_env(home), cwd=root)
     assert result.returncode == 0, result.stderr
 
 

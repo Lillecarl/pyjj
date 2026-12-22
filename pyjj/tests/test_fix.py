@@ -10,14 +10,19 @@ descendant-propagated) files that might need fixing as plain data, and
 does the actual multi-commit rewrite/propagation. Same idiom `diff_hunks()`
 + `squash(hunks=...)` already use for interactive hunk selection.
 
-Uses `pyjj.raw.UserSettings()` (real config loaded) since the default revset
+Uses `real_settings` since the default revset
 (`"reachable(@, mutable())"`) is one of jj's bundled `revsets.toml` values --
 same constraint as test_absorb.py.
 """
 
 from pathlib import Path
 
-import pyjj
+import pytest
+
+
+@pytest.fixture
+def settings(real_settings):
+    return real_settings
 
 
 def _new_child(repo, settings, ws, parent):
@@ -41,11 +46,9 @@ def _describe(repo, settings, commit, description):
     return tx.commit(description), commit
 
 
-def test_fix_enumerate_returns_current_content_for_matching_files(tmp_path):
-    settings = pyjj.raw.UserSettings()
-    workspace_root = tmp_path / "repo"
-    workspace_root.mkdir()
-    ws, repo = pyjj.raw.Workspace.init_internal_git(settings, str(workspace_root))
+def test_fix_enumerate_returns_current_content_for_matching_files(workspace_and_repo, settings):
+    ws, repo = workspace_and_repo
+    workspace_root = Path(ws.workspace_root)
 
     path = Path(workspace_root, "a.txt")
     path.write_text("line1\nline2\n")
@@ -62,11 +65,9 @@ def test_fix_enumerate_returns_current_content_for_matching_files(tmp_path):
     assert files[0].content == b"line1\nline2\n"
 
 
-def test_fix_apply_rewrites_the_commit_and_reports_it_in_rewrites(tmp_path):
-    settings = pyjj.raw.UserSettings()
-    workspace_root = tmp_path / "repo"
-    workspace_root.mkdir()
-    ws, repo = pyjj.raw.Workspace.init_internal_git(settings, str(workspace_root))
+def test_fix_apply_rewrites_the_commit_and_reports_it_in_rewrites(workspace_and_repo, settings):
+    ws, repo = workspace_and_repo
+    workspace_root = Path(ws.workspace_root)
 
     path = Path(workspace_root, "a.txt")
     path.write_text("line1\nline2\n")
@@ -90,11 +91,9 @@ def test_fix_apply_rewrites_the_commit_and_reports_it_in_rewrites(tmp_path):
     assert fixed.read_file("a.txt") == b"LINE1\nLINE2\n"
 
 
-def test_fix_apply_leaves_files_missing_from_the_mapping_unchanged(tmp_path):
-    settings = pyjj.raw.UserSettings()
-    workspace_root = tmp_path / "repo"
-    workspace_root.mkdir()
-    ws, repo = pyjj.raw.Workspace.init_internal_git(settings, str(workspace_root))
+def test_fix_apply_leaves_files_missing_from_the_mapping_unchanged(workspace_and_repo, settings):
+    ws, repo = workspace_and_repo
+    workspace_root = Path(ws.workspace_root)
 
     Path(workspace_root, "a.txt").write_text("a\n")
     Path(workspace_root, "b.txt").write_text("b\n")
@@ -116,11 +115,9 @@ def test_fix_apply_leaves_files_missing_from_the_mapping_unchanged(tmp_path):
     assert fixed.read_file("b.txt") == b"b\n"
 
 
-def test_fix_propagates_to_a_descendant_that_did_not_touch_the_fixed_file(tmp_path):
-    settings = pyjj.raw.UserSettings()
-    workspace_root = tmp_path / "repo"
-    workspace_root.mkdir()
-    ws, repo = pyjj.raw.Workspace.init_internal_git(settings, str(workspace_root))
+def test_fix_propagates_to_a_descendant_that_did_not_touch_the_fixed_file(workspace_and_repo, settings):
+    ws, repo = workspace_and_repo
+    workspace_root = Path(ws.workspace_root)
 
     a_path = Path(workspace_root, "a.txt")
     b_path = Path(workspace_root, "b.txt")
@@ -154,11 +151,9 @@ def test_fix_propagates_to_a_descendant_that_did_not_touch_the_fixed_file(tmp_pa
     assert by_description["child"].read_file("b.txt") == b"unrelated-changed\n"
 
 
-def test_fix_enumerate_respects_a_paths_filter(tmp_path):
-    settings = pyjj.raw.UserSettings()
-    workspace_root = tmp_path / "repo"
-    workspace_root.mkdir()
-    ws, repo = pyjj.raw.Workspace.init_internal_git(settings, str(workspace_root))
+def test_fix_enumerate_respects_a_paths_filter(workspace_and_repo, settings):
+    ws, repo = workspace_and_repo
+    workspace_root = Path(ws.workspace_root)
 
     Path(workspace_root, "a.txt").write_text("a\n")
     Path(workspace_root, "b.txt").write_text("b\n")
@@ -173,11 +168,9 @@ def test_fix_enumerate_respects_a_paths_filter(tmp_path):
     assert [f.path for f in files] == ["a.txt"]
 
 
-def test_fix_enumerate_defaults_to_reachable_from_working_copy_and_mutable(tmp_path):
-    settings = pyjj.raw.UserSettings()
-    workspace_root = tmp_path / "repo"
-    workspace_root.mkdir()
-    ws, repo = pyjj.raw.Workspace.init_internal_git(settings, str(workspace_root))
+def test_fix_enumerate_defaults_to_reachable_from_working_copy_and_mutable(workspace_and_repo, settings):
+    ws, repo = workspace_and_repo
+    workspace_root = Path(ws.workspace_root)
 
     Path(workspace_root, "a.txt").write_text("a\n")
     repo, _ = ws.snapshot(settings)
@@ -191,11 +184,9 @@ def test_fix_enumerate_defaults_to_reachable_from_working_copy_and_mutable(tmp_p
     assert [f.path for f in files] == ["a.txt"]
 
 
-def test_fix_result_lands_only_on_the_path_it_was_given_for(tmp_path):
-    settings = pyjj.raw.UserSettings()
-    workspace_root = tmp_path / "repo"
-    workspace_root.mkdir()
-    ws, repo = pyjj.raw.Workspace.init_internal_git(settings, str(workspace_root))
+def test_fix_result_lands_only_on_the_path_it_was_given_for(workspace_and_repo, settings):
+    ws, repo = workspace_and_repo
+    workspace_root = Path(ws.workspace_root)
     Path(workspace_root, "x.rs").write_text("same\n")
     Path(workspace_root, "x.txt").write_text("same\n")
     repo, _ = ws.snapshot(settings)

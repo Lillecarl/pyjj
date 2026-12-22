@@ -55,7 +55,8 @@ def test_commit_id_prefix_resolves(repo, settings, wc_commit):
     assert commits == [wc_commit]
 
 
-def test_immutable_and_mutable_via_bundled_revset_aliases(tmp_path):
+def test_immutable_and_mutable_via_bundled_revset_aliases(
+        repo, real_settings, wc_commit):
     """pyjj has no bespoke "is this commit immutable" API -- jj's CLI-layer
     rewrite guard (`check_rewritable` in cli/src/cli_util.rs) is itself just
     policy built on the `immutable()`/`mutable()` revset aliases from jj's
@@ -66,15 +67,9 @@ def test_immutable_and_mutable_via_bundled_revset_aliases(tmp_path):
     `test_check_rewritable.py`; it exists to intersect lazily and to name
     the offending commit, not because the aliases were out of reach.
     """
-    settings = pyjj.raw.UserSettings()  # load_config=True (default) loads revsets.toml
-    workspace_root = tmp_path / "repo"
-    workspace_root.mkdir()
-    _ws, repo = pyjj.raw.Workspace.init_internal_git(settings, str(workspace_root))
-    wc = repo.get_commit(pyjj.raw.CommitId(next(iter(repo.view().values()))))
-
-    assert repo.revset(settings, "root() & immutable()") != []
-    assert repo.revset(settings, f"{wc.id.hex()} & immutable()") == []
-    assert repo.revset(settings, f"{wc.id.hex()} & mutable()") == [wc]
+    assert repo.revset(real_settings, "root() & immutable()") != []
+    assert repo.revset(real_settings, f"{wc_commit.id.hex()} & immutable()") == []
+    assert repo.revset(real_settings, f"{wc_commit.id.hex()} & mutable()") == [wc_commit]
 
 
 def test_parents_and_descendants_functions(repo, settings, wc_commit):

@@ -5,7 +5,6 @@ from pathlib import Path
 import pytest
 
 
-
 @pytest.fixture
 def commit_with_three_files(workspace, repo, settings):
     """A single commit touching a.txt, b.txt, c.txt, built from a real

@@ -1,22 +1,18 @@
 """`git init` in a directory that already holds a git repo, where jj
 backs the new repo with it rather than refusing."""
 
-import os
 import subprocess
-import sys
 
 import pytest
-
-JJ_ENV = dict(JJ_USER="tester", JJ_EMAIL="tester@example.com", NO_COLOR="1")
+from helpers import pinned_env, run_pyjj
 
 
 @pytest.fixture
 def clone(tmp_path):
     home = tmp_path / "home"
     (home / "jj").mkdir(parents=True)
-    env = {**os.environ, **JJ_ENV, "XDG_CONFIG_HOME": str(home),
-           "GIT_AUTHOR_NAME": "A", "GIT_AUTHOR_EMAIL": "a@b.c",
-           "GIT_COMMITTER_NAME": "A", "GIT_COMMITTER_EMAIL": "a@b.c"}
+    env = pinned_env(home, GIT_AUTHOR_NAME="A", GIT_AUTHOR_EMAIL="a@b.c",
+                     GIT_COMMITTER_NAME="A", GIT_COMMITTER_EMAIL="a@b.c")
     seed = tmp_path / "seed"
     subprocess.run(["git", "init", "-q", "-b", "main", str(seed)], check=True)
     (seed / "f.txt").write_text("f\n")
@@ -27,8 +23,7 @@ def clone(tmp_path):
     subprocess.run(["git", "clone", "-q", str(seed), str(root)], check=True, env=env)
 
     def run(*args, at=root):
-        return subprocess.run([sys.executable, "-m", "pyjj_cli", *args],
-                              capture_output=True, text=True, env=env, cwd=str(at))
+        return run_pyjj(*args, env=env, cwd=at)
 
     return root, run
 

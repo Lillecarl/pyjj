@@ -3,7 +3,6 @@
 from pathlib import Path
 
 
-
 def test_duplicate_single_commit_keeps_tree_and_parents(workspace, repo, settings, wc_commit):
     Path(workspace.workspace_root, "a.txt").write_text("hi\n")
     repo, _ = workspace.snapshot(settings)

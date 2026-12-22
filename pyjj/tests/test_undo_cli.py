@@ -8,35 +8,16 @@ cannot produce a cross-workspace operation at all. These drive the
 real CLI as a subprocess instead, like test_bisect_cli.py does.
 """
 
-import os
-import subprocess
-import sys
 
 import pytest
+from helpers import CLOCK, pinned_env, run_pyjj
 
 
 @pytest.fixture
 def cli_env(tmp_path_factory):
     """Scratch HOME plus author identity, like the parity harness sets."""
     home = tmp_path_factory.mktemp("home")
-    (home / ".config").mkdir(parents=True)
-    env = os.environ.copy()
-    env.update(
-        HOME=str(home),
-        XDG_CONFIG_HOME=str(home / ".config"),
-        JJ_USER="tester",
-        JJ_EMAIL="tester@example.com",
-        # Pinned clocks and randomness, like the parity harness: no
-        # assertion reads them today, but nothing may depend on the wall
-        # clock or an unseeded draw tomorrow.
-        JJ_TIMESTAMP="2001-02-03T04:05:06+00:00",
-        JJ_OP_TIMESTAMP="2001-02-03T04:05:06+00:00",
-        JJ_TZ_OFFSET_MINS="330",
-        # No JJ_RANDOMNESS_SEED: one fixed seed mints the same change
-        # id for every new commit, turning the repo divergent.
-        NO_COLOR="1",
-    )
-    return env
+    return pinned_env(home, **CLOCK)
 
 
 @pytest.fixture
@@ -46,10 +27,7 @@ def two_workspace_repo(tmp_path_factory, cli_env):
     second = root / "second"
 
     def run(*args, cwd=root):
-        result = subprocess.run(
-            [sys.executable, "-m", "pyjj_cli", *args],
-            cwd=cwd, env=cli_env, capture_output=True, text=True,
-        )
+        result = run_pyjj(*args, cwd=cwd, env=cli_env)
         return result
 
     assert run("git", "init", ".").returncode == 0

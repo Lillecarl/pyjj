@@ -5,24 +5,19 @@ cannot run a command from a second workspace's own directory. These
 drive the CLI as a subprocess instead, as test_undo_cli.py does.
 """
 
-import os
-import subprocess
-import sys
 
 import pytest
+from helpers import pinned_env, run_pyjj
 
 
 @pytest.fixture
 def run(tmp_path_factory):
     home = tmp_path_factory.mktemp("home")
-    (home / ".config").mkdir(parents=True)
-    env = {**os.environ, "HOME": str(home), "XDG_CONFIG_HOME": str(home / ".config"),
-           "JJ_USER": "tester", "JJ_EMAIL": "tester@example.com", "NO_COLOR": "1"}
+    env = pinned_env(home)
     root = tmp_path_factory.mktemp("repo")
 
     def run(*args, cwd=root):
-        return subprocess.run([sys.executable, "-m", "pyjj_cli", *args],
-                              cwd=cwd, env=env, capture_output=True, text=True)
+        return run_pyjj(*args, cwd=cwd, env=env)
 
     assert run("git", "init", ".").returncode == 0
     (root / "base.txt").write_text("base\n")

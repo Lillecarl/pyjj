@@ -1,15 +1,13 @@
 """User extensions: identity hooks and workflows, loaded from the files
 the `pyjj.extensions` config key lists."""
 
-import os
 import shutil
 import subprocess
 import sys
 import textwrap
 
 import pytest
-
-JJ_ENV = dict(JJ_USER="tester", JJ_EMAIL="tester@example.com", NO_COLOR="1")
+from helpers import pinned_env, run_pyjj
 
 
 @pytest.fixture
@@ -18,19 +16,13 @@ def repo(tmp_path):
     (home / "jj").mkdir(parents=True)
     root = tmp_path / "repo"
     root.mkdir()
-    env = os.environ.copy()
-    env.update(JJ_ENV)
-    env["XDG_CONFIG_HOME"] = str(home)
+    env = pinned_env(home)
 
     class Repo:
         path = root
 
         def run(self, *args, cwd=None, extra_env=None):
-            return subprocess.run(
-                [sys.executable, "-m", "pyjj_cli", "-R", str(root), *args],
-                capture_output=True, text=True, env={**env, **(extra_env or {})},
-                cwd=cwd,
-            )
+            return run_pyjj("-R", str(root), *args, env={**env, **(extra_env or {})}, cwd=cwd)
 
         def extension(self, source: str):
             ext = tmp_path / "ext.py"
@@ -162,8 +154,7 @@ def test_workflow_arguments_complete(repo):
     line = "pyjj workflow ship -r "
     answer = repo.path.parent / "completion-answer"
     environment = {
-        **os.environ, **JJ_ENV,
-        "XDG_CONFIG_HOME": str(repo.path.parent / "home"),
+        **pinned_env(repo.path.parent / "home"),
         "_ARGCOMPLETE": "1",
         "_ARGCOMPLETE_IFS": "\013",
         "_ARGCOMPLETE_SHELL": "bash",

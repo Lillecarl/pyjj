@@ -4,27 +4,21 @@ The editor helpers own the message, so a description editor started by
 `squash` is not reported as a diff editor.
 """
 
-import os
-import subprocess
-import sys
 
 import pytest
+from helpers import pinned_env, run_pyjj
 
 
 @pytest.fixture
 def run(tmp_path_factory):
     home = tmp_path_factory.mktemp("home")
-    (home / ".config").mkdir(parents=True)
-    env = {**os.environ, "HOME": str(home), "XDG_CONFIG_HOME": str(home / ".config"),
-           "JJ_USER": "tester", "JJ_EMAIL": "tester@example.com", "NO_COLOR": "1",
-           "JJ_EDITOR": "false"}
+    env = pinned_env(home, JJ_EDITOR="false")
     env.pop("VISUAL", None)
     env.pop("EDITOR", None)
     root = tmp_path_factory.mktemp("repo")
 
     def run(*args):
-        return subprocess.run([sys.executable, "-m", "pyjj_cli", *args],
-                              cwd=root, env=env, capture_output=True, text=True)
+        return run_pyjj(*args, cwd=root, env=env)
 
     assert run("git", "init", ".").returncode == 0
     (root / "a.txt").write_text("a\n")

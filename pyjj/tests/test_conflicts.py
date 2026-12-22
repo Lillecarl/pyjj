@@ -181,7 +181,7 @@ def test_resolve_conflict_three_sides_fully(three_way_conflicted_commit, setting
 
 
 @pytest.fixture
-def _conflicted_commit_with_marker_style(tmp_path, monkeypatch):
+def _conflicted_commit_with_marker_style(tmp_path, config_settings):
     """Same conflict scenario as `conflicted_commit`, but parameterized by
     `ui.conflict-marker-style`, which `materialize_conflict()` reads from
     `settings` -- mirrors jj_lib's own ConflictMarkerStyle-parametrized
@@ -189,19 +189,10 @@ def _conflicted_commit_with_marker_style(tmp_path, monkeypatch):
     """
 
     def make(style):
-        config_file = tmp_path / "config.toml"
-        config_file.write_text(f"""
-[user]
-name = "Test User"
-email = "test@example.com"
-
+        settings = config_settings(f"""
 [ui]
 conflict-marker-style = "{style}"
 """)
-        monkeypatch.setenv("JJ_CONFIG", str(config_file))
-        monkeypatch.delenv("JJ_USER", raising=False)
-        monkeypatch.delenv("JJ_EMAIL", raising=False)
-        settings = pyjj.raw.UserSettings()
 
         workspace_root = tmp_path / f"repo-{style}"
         workspace_root.mkdir()

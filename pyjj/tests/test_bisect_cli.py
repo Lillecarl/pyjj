@@ -17,7 +17,7 @@ import sys
 from pathlib import Path
 
 import pytest
-
+from helpers import CLOCK, pinned_env, run_pyjj
 
 CUTOFF = 6
 TOTAL = 10
@@ -37,21 +37,7 @@ def bisect_repo(tmp_path_factory):
     """
     root = tmp_path_factory.mktemp("repo")
     home = tmp_path_factory.mktemp("home")
-    (home / ".config").mkdir(parents=True)
-    env = os.environ.copy()
-    env.update(
-        HOME=str(home),
-        XDG_CONFIG_HOME=str(home / ".config"),
-        JJ_USER="tester",
-        JJ_EMAIL="tester@example.com",
-        JJ_TIMESTAMP="2001-02-03T04:05:06+00:00",
-        JJ_OP_TIMESTAMP="2001-02-03T04:05:06+00:00",
-        JJ_TZ_OFFSET_MINS="330",
-        # No JJ_RANDOMNESS_SEED: one fixed seed mints the same change
-        # id for every new commit, turning the repo divergent (the
-        # parity harness bumps it per step for exactly this reason).
-        NO_COLOR="1",
-    )
+    env = pinned_env(home, **CLOCK)
     jj = os.environ.get("PYJJ_PARITY_JJ") or "jj"
     if os.environ.get("PYJJ_PARITY_JJ"):
         env["PATH"] = os.pathsep.join([str(Path(jj).parent), env.get("PATH", "")])
@@ -96,11 +82,8 @@ def write_script(scripts, name, body):
     return str(path)
 
 
-def run_pyjj(root, env, *args):
-    return subprocess.run(
-        [sys.executable, "-m", "pyjj_cli", *args],
-        cwd=root, env=env, capture_output=True, text=True,
-    )
+def _pyjj(root, env, *args):
+    return run_pyjj(*args, cwd=root, env=env)
 
 
 def test_bisect_run_finds_the_first_bad_revision(bisect_repo, scripts):
@@ -110,7 +93,7 @@ def test_bisect_run_finds_the_first_bad_revision(bisect_repo, scripts):
                           "n = int(pathlib.Path('n.txt').read_text())\n"
                           f"sys.exit(1 if n >= {CUTOFF} else 0)\n")
 
-    result = run_pyjj(root, env, "bisect", "run", "--trust-endpoints", "--range", "root()..@",
+    result = _pyjj(root, env, "bisect", "run", "--trust-endpoints", "--range", "root()..@",
                       sys.executable, script)
     assert result.returncode == 0, result.stderr + result.stdout
     # The exact revision, not just the message -- otherwise a broken
@@ -137,7 +120,7 @@ def test_bisect_run_sets_the_target_env_var(bisect_repo, scripts, tmp_path_facto
         "n = int(pathlib.Path('n.txt').read_text())\n"
         f"sys.exit(1 if n >= {CUTOFF} else 0)\n",
     )
-    result = run_pyjj(root, env, "bisect", "run", "--trust-endpoints", "--range", "root()..@",
+    result = _pyjj(root, env, "bisect", "run", "--trust-endpoints", "--range", "root()..@",
                       sys.executable, script)
     assert result.returncode == 0, result.stderr + result.stdout
     recorded = log.read_text().split()
@@ -149,7 +132,7 @@ def test_bisect_run_sets_the_target_env_var(bisect_repo, scripts, tmp_path_facto
 
 def test_bisect_run_requires_a_command(bisect_repo):
     root, env, _ids = bisect_repo
-    result = run_pyjj(root, env, "bisect", "run", "--range", "root()..@")
+    result = _pyjj(root, env, "bisect", "run", "--range", "root()..@")
     assert result.returncode != 0
     assert "Command argument is required" in result.stderr
 
@@ -158,7 +141,7 @@ def test_bisect_run_aborts_on_127(bisect_repo, scripts):
     """Exit 127 means 'command not found' and stops the bisection."""
     root, env, _ids = bisect_repo
     script = write_script(scripts, "abort.py", "import sys\nsys.exit(127)\n")
-    result = run_pyjj(root, env, "bisect", "run", "--trust-endpoints", "--range", "root()..@",
+    result = _pyjj(root, env, "bisect", "run", "--trust-endpoints", "--range", "root()..@",
                       sys.executable, script)
     assert result.returncode != 0
     assert "aborting bisection" in result.stdout
@@ -169,7 +152,7 @@ def test_bisect_run_skip_is_not_bad(bisect_repo, scripts):
     """Exit 125 skips rather than marking the revision bad."""
     root, env, _ids = bisect_repo
     script = write_script(scripts, "skip.py", "import sys\nsys.exit(125)\n")
-    result = run_pyjj(root, env, "bisect", "run", "--trust-endpoints", "--range", "root()..@",
+    result = _pyjj(root, env, "bisect", "run", "--trust-endpoints", "--range", "root()..@",
                       sys.executable, script)
     assert result.returncode == 0, result.stderr + result.stdout
     assert "could not be determined" in result.stdout
@@ -183,7 +166,7 @@ def test_bisect_run_find_good_inverts(bisect_repo, scripts):
                           "import pathlib, sys\n"
                           "n = int(pathlib.Path('n.txt').read_text())\n"
                           f"sys.exit(0 if n >= {CUTOFF} else 1)\n")
-    result = run_pyjj(root, env, "bisect", "run", "--find-good",
+    result = _pyjj(root, env, "bisect", "run", "--find-good",
                       "--range", "root()..@", sys.executable, script)
     assert result.returncode == 0, result.stderr + result.stdout
     assert "The first good revision is:" in result.stdout
@@ -202,7 +185,7 @@ def test_bisect_run_verifies_endpoints_by_default(bisect_repo, scripts):
                           "import pathlib, sys\n"
                           "n = int(pathlib.Path('n.txt').read_text())\n"
                           f"sys.exit(1 if n >= {CUTOFF} else 0)\n")
-    result = run_pyjj(root, env, "bisect", "run", "--range", "root()..@",
+    result = _pyjj(root, env, "bisect", "run", "--range", "root()..@",
                       sys.executable, script)
     assert result.returncode != 0
     assert "Pre-bisection check: ensuring this revision is bad:" in result.stdout
@@ -217,7 +200,7 @@ def test_bisect_run_verifies_endpoints_by_default(bisect_repo, scripts):
 
 
 def _head_op(root, env):
-    return run_pyjj(root, env, "op", "log", "--ignore-working-copy", "--no-graph", "-n", "1",
+    return _pyjj(root, env, "op", "log", "--ignore-working-copy", "--no-graph", "-n", "1",
                     "-T", "{{ id }}").stdout
 
 
@@ -238,9 +221,9 @@ with open({str(seen)!r}, "a") as out:
     print(os.getcwd(), os.path.exists(".jj"), file=out)
 sys.exit(int(pathlib.Path("n.txt").read_text()) >= 3)
 """)
-    assert run_pyjj(root, env, "status").returncode == 0
+    assert _pyjj(root, env, "status").returncode == 0
     before = _head_op(root, env)
-    result = run_pyjj(root, env, "bisect", "run", "--range", f"{ids[0]}..{ids[-1]}", flag,
+    result = _pyjj(root, env, "bisect", "run", "--range", f"{ids[0]}..{ids[-1]}", flag,
                       "--", sys.executable, script)
     assert result.returncode == 0, result.stderr
     assert "The first bad revision is: " in result.stdout
@@ -261,7 +244,7 @@ def test_a_sandboxed_command_that_does_not_exist_is_not_a_bad_revision(
     root, env, ids = bisect_repo
     if not sandbox_works:
         pytest.skip("bubblewrap cannot make a sandbox here")
-    result = run_pyjj(root, env, "bisect", "run", "--range", f"{ids[0]}..{ids[-1]}",
+    result = _pyjj(root, env, "bisect", "run", "--range", f"{ids[0]}..{ids[-1]}",
                       "--sandbox", "./no-such-program")
     assert result.returncode == 1
     assert "no program `./no-such-program` to run" in result.stderr
@@ -269,7 +252,7 @@ def test_a_sandboxed_command_that_does_not_exist_is_not_a_bad_revision(
 
 def test_sandbox_without_bwrap_refuses(bisect_repo, tmp_path):
     root, env, ids = bisect_repo
-    result = run_pyjj(root, {**env, "PATH": str(tmp_path)}, "run", "-r", ids[1], "--sandbox",
+    result = _pyjj(root, {**env, "PATH": str(tmp_path)}, "run", "-r", ids[1], "--sandbox",
                       sys.executable)
     assert result.returncode == 1
     assert "needs `bwrap`" in result.stderr

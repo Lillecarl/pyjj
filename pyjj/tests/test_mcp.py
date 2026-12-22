@@ -1,10 +1,9 @@
 """`pyjj mcp`: pyjj's commands as MCP tools, through argparse2mcp."""
 
-import os
-import subprocess
 import sys
 
 import pytest
+from helpers import pinned_env, run_pyjj
 from mcp.client.client import Client
 from mcp.client.stdio import StdioServerParameters
 
@@ -14,29 +13,15 @@ def anyio_backend():
     return "asyncio"
 
 
-def _env(home):
-    environment = os.environ.copy()
-    environment.update(
-        XDG_CONFIG_HOME=str(home / "config"),
-        HOME=str(home),
-        JJ_USER="Test",
-        JJ_EMAIL="test@example.com",
-    )
-    return environment
-
-
 @pytest.fixture
 def server(tmp_path):
     repo = tmp_path / "repo"
-    subprocess.run(
-        [sys.executable, "-m", "pyjj_cli", "git", "init", str(repo)],
-        check=True, capture_output=True, env=_env(tmp_path),
-    )
+    run_pyjj("git", "init", str(repo), check=True, env=pinned_env(tmp_path))
 
     def params(*args):
         return StdioServerParameters(
             command=sys.executable, args=["-m", "pyjj_cli", "mcp", *args],
-            env=_env(tmp_path), cwd=str(repo),
+            env=pinned_env(tmp_path), cwd=str(repo),
         )
 
     return params, repo

@@ -4,7 +4,7 @@ Splits an undescribed (or described) commit's changes and moves each hunk
 into the closest ancestor where the corresponding lines were last modified,
 based on the same annotate/blame machinery Commit.annotate() uses.
 
-Uses `pyjj.raw.UserSettings()` (real config loaded) rather than the usual
+Uses `real_settings` rather than the usual
 `load_config=False` `settings` fixture, since the default `destinations`
 ("mutable()") is one of jj's bundled `revsets.toml` aliases -- same
 constraint as test_revset.py's
@@ -13,7 +13,12 @@ test_immutable_and_mutable_via_bundled_revset_aliases.
 
 from pathlib import Path
 
-import pyjj
+import pytest
+
+
+@pytest.fixture
+def settings(real_settings):
+    return real_settings
 
 
 def _new_child(repo, settings, ws, parent):
@@ -30,11 +35,9 @@ def _new_child(repo, settings, ws, parent):
     return repo
 
 
-def _setup(tmp_path):
-    settings = pyjj.raw.UserSettings()
-    workspace_root = tmp_path / "repo"
-    workspace_root.mkdir()
-    ws, repo = pyjj.raw.Workspace.init_internal_git(settings, str(workspace_root))
+def _setup(workspace_and_repo, settings):
+    ws, repo = workspace_and_repo
+    workspace_root = Path(ws.workspace_root)
 
     path = Path(workspace_root, "a.txt")
     path.write_text("line1\nline2\nline3\n")
@@ -53,8 +56,8 @@ def _setup(tmp_path):
     return settings, ws, repo, base, path
 
 
-def test_absorb_moves_the_hunk_into_the_commit_that_last_touched_the_line(tmp_path):
-    settings, ws, repo, base, path = _setup(tmp_path)
+def test_absorb_moves_the_hunk_into_the_commit_that_last_touched_the_line(workspace_and_repo, settings):
+    settings, ws, repo, base, path = _setup(workspace_and_repo, settings)
     repo = _new_child(repo, settings, ws, base)
 
     path.write_text("line1\nLINE2-MODIFIED\nline3\n")
@@ -74,8 +77,8 @@ def test_absorb_moves_the_hunk_into_the_commit_that_last_touched_the_line(tmp_pa
     assert absorbed.read_file("a.txt") == b"line1\nLINE2-MODIFIED\nline3\n"
 
 
-def test_absorb_keeps_a_described_source_even_when_fully_absorbed(tmp_path):
-    settings, ws, repo, base, path = _setup(tmp_path)
+def test_absorb_keeps_a_described_source_even_when_fully_absorbed(workspace_and_repo, settings):
+    settings, ws, repo, base, path = _setup(workspace_and_repo, settings)
     repo = _new_child(repo, settings, ws, base)
 
     path.write_text("line1\nLINE2-MODIFIED\nline3\n")
@@ -103,11 +106,9 @@ def test_absorb_keeps_a_described_source_even_when_fully_absorbed(tmp_path):
     assert parent.diff(kept_source) == []
 
 
-def test_absorb_respects_a_paths_filter(tmp_path):
-    settings = pyjj.raw.UserSettings()
-    workspace_root = tmp_path / "repo"
-    workspace_root.mkdir()
-    ws, repo = pyjj.raw.Workspace.init_internal_git(settings, str(workspace_root))
+def test_absorb_respects_a_paths_filter(workspace_and_repo, settings):
+    ws, repo = workspace_and_repo
+    workspace_root = Path(ws.workspace_root)
 
     (workspace_root / "a.txt").write_text("a1\n")
     (workspace_root / "b.txt").write_text("b1\n")

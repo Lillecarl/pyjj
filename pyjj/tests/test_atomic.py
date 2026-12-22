@@ -8,11 +8,10 @@ Each test below pins one of those to the tree, not to a message.
 """
 
 import os
-import subprocess
-import sys
 from pathlib import Path
 
 import pytest
+from helpers import run_pyjj
 
 import pyjj
 
@@ -29,14 +28,10 @@ def session(tmp_path, monkeypatch):
     monkeypatch.setenv("JJ_EMAIL", "tester@example.com")
 
     env = os.environ.copy()
-    subprocess.run([sys.executable, "-m", "pyjj_cli", "git", "init"],
-                   cwd=str(root), env=env, capture_output=True, check=True)
+    run_pyjj("git", "init", cwd=root, env=env, check=True)
     for name, text in (("first", "one\n"), ("second", "two\n")):
         (root / f"{name}.txt").write_text(text)
-        subprocess.run(
-            [sys.executable, "-m", "pyjj_cli", "-R", str(root),
-             "commit", "-m", name],
-            env=env, capture_output=True, check=True)
+        run_pyjj("-R", str(root), "commit", "-m", name, env=env, check=True)
     return pyjj.session.open(str(root))
 
 

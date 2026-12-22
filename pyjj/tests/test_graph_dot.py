@@ -10,13 +10,11 @@ business, and pinning it here would only break when graphviz changes
 its mind about whitespace.
 """
 
-import subprocess
-import sys
 from pathlib import Path
 
 import pygraphviz
 import pytest
-
+from helpers import run_pyjj
 from pyjj.graph_dot import DotError, parse_dot, parse_dot_graph, render_dot
 from pyjj_cli.commands.common import (
     CommandError,
@@ -286,11 +284,7 @@ def test_cli_log_dot_names_every_commit_and_edge(workspace, repo, settings):
     repo = tx.commit("child")
     workspace.check_out(repo, child)
 
-    result = subprocess.run(
-        [sys.executable, "-m", "pyjj_cli", "-R", str(root), "log",
-         "-r", "all()", "--dot"],
-        capture_output=True, text=True,
-    )
+    result = run_pyjj("-R", str(root), "log", "-r", "all()", "--dot")
     assert result.returncode == 0, result.stderr
     nodes, edges = parse_dot(result.stdout)
     assert child.id.hex() in nodes
@@ -300,21 +294,13 @@ def test_cli_log_dot_names_every_commit_and_edge(workspace, repo, settings):
 
 
 def test_cli_log_dot_refuses_flags_that_shape_rows(workspace, repo, settings):
-    result = subprocess.run(
-        [sys.executable, "-m", "pyjj_cli", "-R",
-         str(workspace.workspace_root), "log", "--dot", "--no-graph"],
-        capture_output=True, text=True,
-    )
+    result = run_pyjj("-R", str(workspace.workspace_root), "log", "--dot", "--no-graph")
     assert result.returncode == 2
     assert "-G/--no-graph: not allowed with argument --dot" in result.stderr
 
 
 def test_cli_op_log_dot_draws_the_operation_graph(workspace, repo, settings):
-    result = subprocess.run(
-        [sys.executable, "-m", "pyjj_cli", "-R",
-         str(workspace.workspace_root), "op", "log", "--dot"],
-        capture_output=True, text=True,
-    )
+    result = run_pyjj("-R", str(workspace.workspace_root), "op", "log", "--dot")
     assert result.returncode == 0, result.stderr
     assert pygraphviz.AGraph(string=result.stdout).name == "op_log"
     # The operation log is a line, so every row but the oldest points
@@ -336,10 +322,7 @@ def test_cli_evolog_dot_draws_the_evolution_graph(workspace, repo, settings):
     tx.rebase_descendants()
     tx.commit("rewrite")
 
-    result = subprocess.run(
-        [sys.executable, "-m", "pyjj_cli", "-R", str(root), "evolog", "--dot"],
-        capture_output=True, text=True,
-    )
+    result = run_pyjj("-R", str(root), "evolog", "--dot")
     assert result.returncode == 0, result.stderr
     assert pygraphviz.AGraph(string=result.stdout).name == "evolog"
     assert "rewritten" in result.stdout
@@ -352,11 +335,7 @@ def test_cli_log_dot_writes_the_default_fields_as_attributes(
     repo, _ = workspace.snapshot(settings)
     commit = repo.resolve_single(settings, "@")
 
-    result = subprocess.run(
-        [sys.executable, "-m", "pyjj_cli", "-R", str(root), "log",
-         "-r", "@", "--dot"],
-        capture_output=True, text=True,
-    )
+    result = run_pyjj("-R", str(root), "log", "-r", "@", "--dot")
     assert result.returncode == 0, result.stderr
     attrs = _attrs(result.stdout, commit.id.hex())
     assert attrs["commit_id"] == commit.id.hex()
@@ -383,11 +362,7 @@ def test_cli_log_dot_fields_selects_and_adds(workspace, repo, settings):
     (root / "a.txt").write_text("one\n")
     repo, _ = workspace.snapshot(settings)
 
-    exact = subprocess.run(
-        [sys.executable, "-m", "pyjj_cli", "-R", str(root), "log",
-         "-r", "@", "--dot", "--dot-fields", "commit_id"],
-        capture_output=True, text=True,
-    )
+    exact = run_pyjj("-R", str(root), "log", "-r", "@", "--dot", "--dot-fields", "commit_id")
     assert exact.returncode == 0, exact.stderr
     only, _edges = parse_dot(exact.stdout)
     exact_attrs = _attrs(exact.stdout, only[0])
@@ -395,11 +370,7 @@ def test_cli_log_dot_fields_selects_and_adds(workspace, repo, settings):
     assert "change_id" not in exact_attrs
     assert "description" not in exact_attrs
 
-    added = subprocess.run(
-        [sys.executable, "-m", "pyjj_cli", "-R", str(root), "log",
-         "-r", "@", "--dot", "--dot-fields", "+files"],
-        capture_output=True, text=True,
-    )
+    added = run_pyjj("-R", str(root), "log", "-r", "@", "--dot", "--dot-fields", "+files")
     assert added.returncode == 0, added.stderr
     names, _edges = parse_dot(added.stdout)
     added_attrs = _attrs(added.stdout, names[0])
@@ -410,10 +381,8 @@ def test_cli_log_dot_fields_selects_and_adds(workspace, repo, settings):
 @pytest.mark.parametrize("command", ["log", "evolog"])
 def test_cli_dot_fields_carry_the_diff(workspace, repo, settings, command):
     (Path(workspace.workspace_root) / "added.txt").write_text("content\n")
-    result = subprocess.run(
-        [sys.executable, "-m", "pyjj_cli", "-R", workspace.workspace_root, command,
-         "-r", "@", "--dot", "--dot-fields", "diff"],
-        capture_output=True, text=True)
+    result = run_pyjj(
+        "-R", workspace.workspace_root, command, "-r", "@", "--dot", "--dot-fields", "diff")
     assert result.returncode == 0, result.stderr
     assert "+++ b/added.txt" in result.stdout
 
@@ -421,20 +390,12 @@ def test_cli_dot_fields_carry_the_diff(workspace, repo, settings, command):
 def test_cli_log_dot_fields_rejects_a_typo_and_a_stray_flag(
         workspace, repo, settings):
     root = str(workspace.workspace_root)
-    typo = subprocess.run(
-        [sys.executable, "-m", "pyjj_cli", "-R", root, "log", "--dot",
-         "--dot-fields", "authr"],
-        capture_output=True, text=True,
-    )
+    typo = run_pyjj("-R", root, "log", "--dot", "--dot-fields", "authr")
     assert typo.returncode == 2
     assert "unknown --dot-fields name 'authr'" in typo.stderr
     assert "author" in typo.stderr
 
-    stray = subprocess.run(
-        [sys.executable, "-m", "pyjj_cli", "-R", root, "log",
-         "--dot-fields", "author"],
-        capture_output=True, text=True,
-    )
+    stray = run_pyjj("-R", root, "log", "--dot-fields", "author")
     assert stray.returncode == 2
     assert "--dot-fields requires --dot" in stray.stderr
 
@@ -447,16 +408,9 @@ def test_cli_log_dot_reports_a_bookmark_with_no_remote_as_unpushed(
     (root / "a.txt").write_text("one\n")
     repo, _ = workspace.snapshot(settings)
 
-    subprocess.run(
-        [sys.executable, "-m", "pyjj_cli", "-R", str(root), "bookmark",
-         "create", "topic", "-r", "@"],
-        capture_output=True, text=True, check=True,
-    )
-    result = subprocess.run(
-        [sys.executable, "-m", "pyjj_cli", "-R", str(root), "log", "-r", "@",
-         "--dot", "--dot-fields", "bookmarks,unpushed_bookmarks"],
-        capture_output=True, text=True,
-    )
+    run_pyjj("-R", str(root), "bookmark", "create", "topic", "-r", "@", check=True)
+    result = run_pyjj(
+        "-R", str(root), "log", "-r", "@", "--dot", "--dot-fields", "bookmarks,unpushed_bookmarks")
     assert result.returncode == 0, result.stderr
     nodes, _edges = parse_dot(result.stdout)
     attrs = _attrs(result.stdout, nodes[0])
@@ -469,18 +423,12 @@ def test_cli_bookmark_list_template_can_name_the_remote_state(
     root = Path(workspace.workspace_root)
     (root / "a.txt").write_text("one\n")
     repo, _ = workspace.snapshot(settings)
-    subprocess.run(
-        [sys.executable, "-m", "pyjj_cli", "-R", str(root), "bookmark",
-         "create", "topic", "-r", "@"],
-        capture_output=True, text=True, check=True,
-    )
+    run_pyjj("-R", str(root), "bookmark", "create", "topic", "-r", "@", check=True)
 
-    result = subprocess.run(
-        [sys.executable, "-m", "pyjj_cli", "-R", str(root), "bookmark",
-         "list", "-T", "{{ name }} unpushed={{ unpushed }} "
-                       "{{ remotes | tojson }}"],
-        capture_output=True, text=True,
-    )
+    result = run_pyjj(
+        "-R", str(root), "bookmark", "list", "-T",
+        "{{ name }} unpushed={{ unpushed }} "
+                       "{{ remotes | tojson }}")
     assert result.returncode == 0, result.stderr
     assert "topic unpushed=True" in result.stdout
     # The listing still renders, whether or not a remote exists.
@@ -494,11 +442,7 @@ def test_cli_log_dot_key_change_id_names_nodes_by_change(
     repo, _ = workspace.snapshot(settings)
     commit = repo.resolve_single(settings, "@")
 
-    result = subprocess.run(
-        [sys.executable, "-m", "pyjj_cli", "-R", str(root), "log", "-r", "@",
-         "--dot", "--dot-key", "change_id"],
-        capture_output=True, text=True,
-    )
+    result = run_pyjj("-R", str(root), "log", "-r", "@", "--dot", "--dot-key", "change_id")
     assert result.returncode == 0, result.stderr
     nodes, _edges = parse_dot(result.stdout)
     assert nodes == [commit.change_id.reverse_hex()]
@@ -527,33 +471,21 @@ def test_cli_log_dot_key_survives_a_rewrite(workspace, repo, settings):
             == before.change_id.reverse_hex()), "the change id stayed put"
 
     key = before.change_id.reverse_hex()
-    result = subprocess.run(
-        [sys.executable, "-m", "pyjj_cli", "-R", str(root), "log",
-         "-r", key, "--no-graph", "-T", "{{ commit_id }}"],
-        capture_output=True, text=True,
-    )
+    result = run_pyjj("-R", str(root), "log", "-r", key, "--no-graph", "-T", "{{ commit_id }}")
     assert result.returncode == 0, result.stderr
     assert rewritten.id.hex() in result.stdout
     assert before.id.hex() not in result.stdout
 
 
 def test_cli_log_dot_key_requires_dot(workspace, repo, settings):
-    result = subprocess.run(
-        [sys.executable, "-m", "pyjj_cli", "-R",
-         str(workspace.workspace_root), "log", "--dot-key", "change_id"],
-        capture_output=True, text=True,
-    )
+    result = run_pyjj("-R", str(workspace.workspace_root), "log", "--dot-key", "change_id")
     assert result.returncode == 2
     assert "--dot-key requires --dot" in result.stderr
 
 
 def test_cli_op_log_dot_refuses_the_op_diff_flag(workspace, repo, settings):
     """A node label holding a whole operation diff is not a label."""
-    result = subprocess.run(
-        [sys.executable, "-m", "pyjj_cli", "-R",
-         str(workspace.workspace_root), "op", "log", "--dot", "--op-diff"],
-        capture_output=True, text=True,
-    )
+    result = run_pyjj("-R", str(workspace.workspace_root), "op", "log", "--dot", "--op-diff")
     assert result.returncode == 2
     assert "--op-diff: not allowed with argument --dot" in result.stderr
 

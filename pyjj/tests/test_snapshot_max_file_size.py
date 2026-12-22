@@ -10,24 +10,15 @@ from pathlib import Path
 import pyjj
 
 
-def _settings_with_max_size(tmp_path, monkeypatch, max_size):
-    config_file = tmp_path / "config.toml"
-    config_file.write_text(f"""
-[user]
-name = "Test User"
-email = "test@example.com"
-
+def _settings_with_max_size(config_settings, max_size):
+    return config_settings(f"""
 [snapshot]
 max-new-file-size = "{max_size}"
 """)
-    monkeypatch.setenv("JJ_CONFIG", str(config_file))
-    monkeypatch.delenv("JJ_USER", raising=False)
-    monkeypatch.delenv("JJ_EMAIL", raising=False)
-    return pyjj.raw.UserSettings()
 
 
-def test_files_over_the_configured_limit_are_not_tracked(tmp_path, monkeypatch):
-    settings = _settings_with_max_size(tmp_path, monkeypatch, "10B")
+def test_files_over_the_configured_limit_are_not_tracked(tmp_path, config_settings):
+    settings = _settings_with_max_size(config_settings, "10B")
     workspace_root = tmp_path / "repo"
     workspace_root.mkdir()
     ws, repo = pyjj.raw.Workspace.init_internal_git(settings, str(workspace_root))
@@ -42,8 +33,8 @@ def test_files_over_the_configured_limit_are_not_tracked(tmp_path, monkeypatch):
     assert commit.file_exists("small.txt")
 
 
-def test_zero_means_unlimited(tmp_path, monkeypatch):
-    settings = _settings_with_max_size(tmp_path, monkeypatch, "0B")
+def test_zero_means_unlimited(tmp_path, config_settings):
+    settings = _settings_with_max_size(config_settings, "0B")
     workspace_root = tmp_path / "repo"
     workspace_root.mkdir()
     ws, repo = pyjj.raw.Workspace.init_internal_git(settings, str(workspace_root))

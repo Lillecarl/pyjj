@@ -7,13 +7,9 @@ the reading ones print, which a state comparison cannot see. Expected
 text is what jj 0.47.1 prints for the same repository.
 """
 
-import os
-import subprocess
-import sys
 
 import pytest
-
-JJ_ENV = dict(JJ_USER="tester", JJ_EMAIL="tester@example.com", NO_COLOR="1")
+from helpers import pinned_env, run_pyjj
 
 
 @pytest.fixture
@@ -22,13 +18,10 @@ def repo(tmp_path):
     (home / "jj").mkdir(parents=True)
     root = tmp_path / "repo"
     (root / "sub").mkdir(parents=True)
-    env = os.environ.copy()
-    env.update(JJ_ENV)
-    env["XDG_CONFIG_HOME"] = str(home)
+    env = pinned_env(home)
 
     def run(*args, cwd=root / "sub"):
-        return subprocess.run([sys.executable, "-m", "pyjj_cli", *args],
-                              capture_output=True, text=True, env=env, cwd=str(cwd))
+        return run_pyjj(*args, env=env, cwd=cwd)
 
     assert run("git", "init", cwd=root).returncode == 0
     (root / "sub" / "a.txt").write_text("a\n")

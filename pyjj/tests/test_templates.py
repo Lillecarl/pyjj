@@ -6,14 +6,11 @@ HOME and XDG_CONFIG_HOME: without that the tests write to the developer's
 real config. `PATH` holds no `jj`, since no pyjj command may need one.
 """
 
-import os
 import shutil
-import subprocess
-import sys
 from pathlib import Path
 
 import pytest
-
+from helpers import pinned_env, run_pyjj
 from pyjj_cli.commands.templates.templates_set import _validate_template
 
 
@@ -26,30 +23,13 @@ def cli(tmp_path_factory, workspace):
     working-copy change and force a re-snapshot on the next command.
     """
     home = tmp_path_factory.mktemp("home")
-    (home / ".config").mkdir(parents=True)
 
-    env = os.environ.copy()
-    env.update(
-        HOME=str(home),
-        XDG_CONFIG_HOME=str(home / ".config"),
-        JJ_USER="tester",
-        JJ_EMAIL="tester@example.com",
-        # _use_color() checks NO_COLOR first, so this wins over any
-        # FORCE_COLOR the developer's shell exports.
-        NO_COLOR="1",
-    )
-    env["PATH"] = str(home / "bin")
+    env = pinned_env(home, PATH=str(home / "bin"))
 
     root = Path(workspace.workspace_root)
 
     def run(*args, **overrides):
-        return subprocess.run(
-            [sys.executable, "-m", "pyjj_cli", *args],
-            cwd=str(root),
-            capture_output=True,
-            text=True,
-            env={**env, **overrides},
-        )
+        return run_pyjj(*args, cwd=root, env={**env, **overrides})
 
     return run
 

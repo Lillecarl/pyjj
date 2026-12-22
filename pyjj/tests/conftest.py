@@ -21,6 +21,30 @@ def settings():
 
 
 @pytest.fixture
+def config_settings(tmp_path_factory, monkeypatch):
+    """Settings with jj's built-in config, a fixed user and the TOML given
+    on top. `JJ_CONFIG` stands in for the system and user files, so the
+    machine's own config cannot decide a test."""
+    def load(body=""):
+        config = tmp_path_factory.mktemp("config") / "config.toml"
+        config.write_text(
+            f'{body}\n[user]\nname = "Test User"\nemail = "test@example.com"\n')
+        monkeypatch.setenv("JJ_CONFIG", str(config))
+        monkeypatch.delenv("JJ_USER", raising=False)
+        monkeypatch.delenv("JJ_EMAIL", raising=False)
+        return pyjj.raw.UserSettings()
+
+    return load
+
+
+@pytest.fixture
+def real_settings(config_settings):
+    """`settings` with jj's built-in config, for what its bundled revset
+    aliases decide: `mutable()`, `immutable()`, `revsets.fix`."""
+    return config_settings()
+
+
+@pytest.fixture
 def workspace_and_repo(tmp_path, settings):
     """A freshly-initialized internal-git workspace and its repo."""
     return pyjj.raw.Workspace.init_internal_git(settings, str(tmp_path))

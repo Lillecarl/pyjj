@@ -8,9 +8,9 @@ jj config in production. Skipped if `ssh-keygen` isn't on PATH.
 
 import shutil
 import subprocess
-import sys
 
 import pytest
+from helpers import run_pyjj
 
 import pyjj
 
@@ -20,7 +20,7 @@ pytestmark = pytest.mark.skipif(
 
 
 @pytest.fixture
-def ssh_signing_settings(tmp_path, monkeypatch):
+def ssh_signing_settings(tmp_path, config_settings):
     """`UserSettings(load_config=True)` configured to sign with a fresh,
     throwaway SSH key -- default behavior "own" (sign own commits).
     """
@@ -35,12 +35,7 @@ def ssh_signing_settings(tmp_path, monkeypatch):
     allowed_signers = tmp_path / "allowed_signers"
     allowed_signers.write_text(f"pyjj-test {pub_key}")
 
-    config_file = tmp_path / "config.toml"
-    config_file.write_text(f"""
-[user]
-name = "Test User"
-email = "test@example.com"
-
+    return config_settings(f"""
 [signing]
 backend = "ssh"
 key = "{key_path}"
@@ -49,10 +44,6 @@ behavior = "own"
 [signing.backends.ssh]
 allowed-signers = "{allowed_signers}"
 """)
-    monkeypatch.setenv("JJ_CONFIG", str(config_file))
-    monkeypatch.delenv("JJ_USER", raising=False)
-    monkeypatch.delenv("JJ_EMAIL", raising=False)
-    return pyjj.raw.UserSettings()
 
 
 @pytest.fixture
@@ -131,8 +122,7 @@ def test_cli_sign_and_unsign_default_to_what_jj_does(
     root = tmp_path / "repo"
 
     def cli(*args: str) -> subprocess.CompletedProcess[str]:
-        return subprocess.run([sys.executable, "-m", "pyjj_cli", "-R", str(root), *args],
-                              capture_output=True, text=True, check=True)
+        return run_pyjj("-R", str(root), *args, check=True)
 
     def signed() -> list[bool]:
         return [c.is_signed for c in pyjj.open(root, snapshot=False).revs("mutable()")]

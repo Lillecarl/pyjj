@@ -3,13 +3,11 @@
 from __future__ import annotations
 
 import json
-import os
 import subprocess
-import sys
 from typing import TYPE_CHECKING, Any, Final
 
 import pytest
-
+from helpers import pinned_env, run_pyjj
 from pyjj_cli import report
 from pyjj_cli.__main__ import build_parser
 from pyjj_cli.cli.command_line import subcommands
@@ -113,15 +111,10 @@ def test_every_command_is_accounted_for() -> None:
 class Cli:
     def __init__(self, root: Path, home: Path) -> None:
         self.root = root
-        self.env = {
-            **{k: v for k, v in os.environ.items() if not k.startswith("JJ_")},
-            "HOME": str(home), "XDG_CONFIG_HOME": str(home / "config"),
-            "JJ_USER": "Test User", "JJ_EMAIL": "test@example.com",
-        }
+        self.env = pinned_env(home)
 
     def run(self, *args: str) -> subprocess.CompletedProcess[str]:
-        return subprocess.run([sys.executable, "-m", "pyjj_cli", *args], cwd=self.root,
-                              env=self.env, capture_output=True, text=True, check=False)
+        return run_pyjj(*args, cwd=self.root, env=self.env)
 
     def ok(self, *args: str) -> str:
         done = self.run(*args)

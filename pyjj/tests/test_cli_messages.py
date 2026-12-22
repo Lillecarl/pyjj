@@ -11,31 +11,19 @@ import shutil
 import subprocess
 import sys
 
-JJ_ENV = dict(JJ_USER="tester", JJ_EMAIL="tester@example.com", NO_COLOR="1",
-              JJ_TIMESTAMP="2001-02-03T04:05:06+00:00",
-              JJ_OP_TIMESTAMP="2001-02-03T04:05:06+00:00",
-              JJ_TZ_OFFSET_MINS="330")
+from helpers import CLOCK, pinned_env, run_pyjj
 
 
 def _env(home):
-    environment = os.environ.copy()
-    environment.update(JJ_ENV)
-    environment["XDG_CONFIG_HOME"] = str(home)
-    return environment
+    return pinned_env(home, **CLOCK)
 
 
 def _run(root, *args, home):
-    return subprocess.run(
-        [sys.executable, "-m", "pyjj_cli", "-R", str(root), *args],
-        capture_output=True, text=True, env=_env(home),
-    )
+    return run_pyjj("-R", str(root), *args, env=_env(home))
 
 
 def _init(root, home):
-    result = subprocess.run(
-        [sys.executable, "-m", "pyjj_cli", "git", "init"],
-        capture_output=True, text=True, env=_env(home), cwd=str(root),
-    )
+    result = run_pyjj("git", "init", env=_env(home), cwd=root)
     assert result.returncode == 0, result.stderr
 
 
@@ -260,10 +248,7 @@ def test_file_edit_unchanged_reports_nothing_changed(tmp_path, monkeypatch):
     # `true` leaves the editor buffer untouched: the no-op path. It
     # wins over any machine VISUAL/EDITOR leaking through the env.
     monkeypatch.setenv("JJ_EDITOR", shutil.which("true"))
-    result = subprocess.run(
-        [sys.executable, "-m", "pyjj_cli", "file", "edit", "base.txt"],
-        capture_output=True, text=True, env=_env(home), cwd=str(root),
-    )
+    result = run_pyjj("file", "edit", "base.txt", env=_env(home), cwd=root)
     assert result.returncode == 0, result.stderr
     assert result.stdout == ""
     assert result.stderr == "Nothing changed.\n"
@@ -276,10 +261,7 @@ def test_file_delete_unmatched_warns(tmp_path):
     root.mkdir()
     home.mkdir()
     _file_repo(root, home)
-    result = subprocess.run(
-        [sys.executable, "-m", "pyjj_cli", "file", "delete", "nope.txt"],
-        capture_output=True, text=True, env=_env(home), cwd=str(root),
-    )
+    result = run_pyjj("file", "delete", "nope.txt", env=_env(home), cwd=root)
     assert result.returncode == 0, result.stderr
     assert result.stdout == ""
     assert result.stderr == (
@@ -328,10 +310,7 @@ def test_version_flag_prints_what_the_version_command_prints(tmp_path):
     """`jj --version` and `jj -V` work, so a jj habit must not hit a
     usage error. No repository is needed."""
     def run(*args):
-        return subprocess.run(
-            [sys.executable, "-m", "pyjj_cli", *args],
-            capture_output=True, text=True, env=_env(tmp_path), cwd=str(tmp_path),
-        )
+        return run_pyjj(*args, env=_env(tmp_path), cwd=tmp_path)
     expected = run("version")
     assert expected.returncode == 0, expected.stderr
     assert expected.stdout.startswith("pyjj-cli v0.1.0")

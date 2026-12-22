@@ -8,7 +8,6 @@ commits.
 import pytest
 
 
-
 @pytest.fixture
 def rewritten(repo, settings, wc_commit):
     """One change described three times, so it has three versions."""

@@ -100,20 +100,8 @@ def _line(repo, settings, wc_commit, count):
     return repo, parents
 
 
-def _settings_with(tmp_path, monkeypatch, body):
-    """A `UserSettings` that loads exactly `body` and nothing else.
-
-    `JJ_CONFIG` suppresses the system and user config paths too, so the
-    machine's real config cannot leak in.
-    """
-    config_file = tmp_path / "config.toml"
-    config_file.write_text(body)
-    monkeypatch.setenv("JJ_CONFIG", str(config_file))
-    return pyjj.raw.UserSettings()
-
-
 def test_short_prefixes_narrows_the_disambiguation_set(
-    repo, settings, wc_commit, tmp_path, monkeypatch
+    repo, settings, wc_commit, config_settings
 ):
     """`revsets.short-prefixes` shortens ids within a smaller set.
 
@@ -132,9 +120,7 @@ def test_short_prefixes_narrows_the_disambiguation_set(
     wide = repo.shortest_commit_id_prefix_len(ambiguous.id)
 
     # Narrow to exactly that commit, so one character must be enough.
-    narrowed = _settings_with(
-        tmp_path,
-        monkeypatch,
+    narrowed = config_settings(
         f'revsets.short-prefixes = "{ambiguous.id.hex()}"\n',
     )
     narrow = repo.shortest_commit_id_prefix_len(ambiguous.id, narrowed)
@@ -146,9 +132,7 @@ def test_short_prefixes_narrows_the_disambiguation_set(
         if repo.shortest_change_id_prefix_len(c.change_id) > 1
     )
     wide_change = repo.shortest_change_id_prefix_len(ambiguous_change.change_id)
-    narrowed_change = _settings_with(
-        tmp_path,
-        monkeypatch,
+    narrowed_change = config_settings(
         f'revsets.short-prefixes = "{ambiguous_change.id.hex()}"\n',
     )
     narrow_change = repo.shortest_change_id_prefix_len(
@@ -159,26 +143,26 @@ def test_short_prefixes_narrows_the_disambiguation_set(
 
 
 def test_short_prefixes_falls_back_to_revsets_log(
-    repo, settings, wc_commit, tmp_path, monkeypatch
+    repo, settings, wc_commit, config_settings
 ):
     """With no `short-prefixes`, `jj` narrows within `revsets.log`."""
     repo, commits = _line(repo, settings, wc_commit, 60)
     tip = commits[-1]
 
-    via_log = _settings_with(tmp_path, monkeypatch, 'revsets.log = "@"\n')
-    via_short = _settings_with(
-        tmp_path, monkeypatch, 'revsets.short-prefixes = "@"\n'
+    via_log = config_settings('revsets.log = "@"\n')
+    via_short = config_settings(
+        'revsets.short-prefixes = "@"\n'
     )
     assert repo.shortest_commit_id_prefix_len(tip.id, via_log) == \
         repo.shortest_commit_id_prefix_len(tip.id, via_short)
 
 
 def test_empty_short_prefixes_disables_narrowing(
-    repo, settings, wc_commit, tmp_path, monkeypatch
+    repo, settings, wc_commit, config_settings
 ):
     repo, commits = _line(repo, settings, wc_commit, 20)
     tip = commits[-1]
-    empty = _settings_with(tmp_path, monkeypatch, 'revsets.short-prefixes = ""\n')
+    empty = config_settings('revsets.short-prefixes = ""\n')
     assert repo.shortest_commit_id_prefix_len(tip.id, empty) == \
         repo.shortest_commit_id_prefix_len(tip.id)
 

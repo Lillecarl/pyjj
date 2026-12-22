@@ -13,9 +13,9 @@ from pathlib import Path
 
 import anyio
 import pytest
+from pyjj_bindings._async import SYNC_ONLY
 
 import pyjj
-from pyjj_bindings._async import SYNC_ONLY
 
 
 @pytest.fixture

@@ -21,11 +21,13 @@ import pyjj
 SEARCH = "mutable() & divergent()"
 
 
-def _setup(tmp_path):
-    settings = pyjj.raw.UserSettings()
-    workspace_root = tmp_path / "repo"
-    workspace_root.mkdir()
-    ws, repo = pyjj.raw.Workspace.init_internal_git(settings, str(workspace_root))
+@pytest.fixture
+def settings(real_settings):
+    return real_settings
+
+
+def _setup(workspace_and_repo, settings):
+    ws, repo = workspace_and_repo
     return settings, ws, repo
 
 
@@ -59,16 +61,16 @@ def _twin(repo, settings, source, description=None):
     return tx.commit("create divergent twin")
 
 
-def test_no_divergence_finds_nothing(tmp_path):
-    settings, ws, repo = _setup(tmp_path)
+def test_no_divergence_finds_nothing(workspace_and_repo, settings):
+    settings, ws, repo = _setup(workspace_and_repo, settings)
     wc = repo.view()["default"]
     _commit_with_file(repo, settings, ws, pyjj.raw.CommitId(wc),
                       "a.txt", "a\n", "one")
     assert repo.find_divergent_changes(settings, SEARCH) == []
 
 
-def test_finds_one_group_of_two(tmp_path):
-    settings, ws, repo = _setup(tmp_path)
+def test_finds_one_group_of_two(workspace_and_repo, settings):
+    settings, ws, repo = _setup(workspace_and_repo, settings)
     wc = repo.view()["default"]
     repo = _commit_with_file(repo, settings, ws, pyjj.raw.CommitId(wc),
                              "a.txt", "a\n", "original")
@@ -82,11 +84,11 @@ def test_finds_one_group_of_two(tmp_path):
     assert len(hexes) == 2 and original.id.hex() in hexes
 
 
-def test_identical_twins_solve_everything(tmp_path):
+def test_identical_twins_solve_everything(workspace_and_repo, settings):
     """Same author, description, parents and tree: every attribute
     solves on the heuristics alone, and the tree is ready immediately
     (parents solved means the tree is computable in the first pass)."""
-    settings, ws, repo = _setup(tmp_path)
+    settings, ws, repo = _setup(workspace_and_repo, settings)
     wc = repo.view()["default"]
     repo = _commit_with_file(repo, settings, ws, pyjj.raw.CommitId(wc),
                              "a.txt", "a\n", "original")
@@ -110,11 +112,11 @@ def test_identical_twins_solve_everything(tmp_path):
     assert result.tree is not None
 
 
-def test_apply_writes_the_solution_and_rebases_children(tmp_path):
+def test_apply_writes_the_solution_and_rebases_children(workspace_and_repo, settings):
     """The solution keeps the change id, supersedes both twins, and the
     twins' child is rebased onto it -- `apply_solution`'s contract, the
     same one `jj converge` relies on for bookmark following."""
-    settings, ws, repo = _setup(tmp_path)
+    settings, ws, repo = _setup(workspace_and_repo, settings)
     wc = repo.view()["default"]
     repo = _commit_with_file(repo, settings, ws, pyjj.raw.CommitId(wc),
                              "a.txt", "a\n", "original")
@@ -147,12 +149,12 @@ def test_apply_writes_the_solution_and_rebases_children(tmp_path):
     assert rebased_child.read_file("a.txt") == b"a\n"
 
 
-def test_three_way_description_split_is_unsolved(tmp_path):
+def test_three_way_description_split_is_unsolved(workspace_and_repo, settings):
     """Three distinct descriptions cannot merge trivially: the
     description comes back unsolved, carrying the base commit to merge
     from. Author and parents still solve, so the tree is ready -- only
     the description blocks the apply."""
-    settings, ws, repo = _setup(tmp_path)
+    settings, ws, repo = _setup(workspace_and_repo, settings)
     wc = repo.view()["default"]
     repo = _commit_with_file(repo, settings, ws, pyjj.raw.CommitId(wc),
                              "a.txt", "a\n", "v1")
@@ -173,12 +175,12 @@ def test_three_way_description_split_is_unsolved(tmp_path):
     assert description.excluded == []
 
 
-def test_distinct_parents_are_unsolved_but_overridable(tmp_path):
+def test_distinct_parents_are_unsolved_but_overridable(workspace_and_repo, settings):
     """Twins on different parents cannot agree on parents: unsolved,
     with the descendant-side twin excluded -- and no tree yet, since
     the tree needs settled parents. Passing the parents explicitly
     (what the CLI's second pass does once it knows them) computes it."""
-    settings, ws, repo = _setup(tmp_path)
+    settings, ws, repo = _setup(workspace_and_repo, settings)
     wc = repo.view()["default"]
     repo = _commit_with_file(repo, settings, ws, pyjj.raw.CommitId(wc),
                              "a.txt", "a\n", "original")
@@ -216,10 +218,10 @@ def test_distinct_parents_are_unsolved_but_overridable(tmp_path):
     assert explicit.tree is not None
 
 
-def test_graph_needs_multiple_commits_for_one_change(tmp_path):
+def test_graph_needs_multiple_commits_for_one_change(workspace_and_repo, settings):
     """The graph constructor enforces `jj_lib`'s own preconditions: more
     than one commit, all sharing a change id."""
-    settings, ws, repo = _setup(tmp_path)
+    settings, ws, repo = _setup(workspace_and_repo, settings)
     wc = repo.view()["default"]
     repo = _commit_with_file(repo, settings, ws, pyjj.raw.CommitId(wc),
                              "a.txt", "a\n", "original")

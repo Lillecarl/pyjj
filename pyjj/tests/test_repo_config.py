@@ -14,21 +14,16 @@ protected.
 import os
 import shutil
 import subprocess
-import sys
 
 import pytest
+from helpers import pinned_env, run_pyjj
 
 
 def _run(root, *args, home, check=False):
-    env = os.environ.copy()
-    env.update(JJ_USER="tester", JJ_EMAIL="tester@example.com",
-               NO_COLOR="1", XDG_CONFIG_HOME=str(home))
+    env = pinned_env(home)
     # A config directory of its own, so the machine's real jj config
     # cannot decide the answer either way.
-    result = subprocess.run(
-        [sys.executable, "-m", "pyjj_cli", "-R", str(root), *args],
-        capture_output=True, text=True, env=env,
-    )
+    result = run_pyjj("-R", str(root), *args, env=env)
     if check:
         assert result.returncode == 0, result.stderr
     return result
@@ -41,11 +36,8 @@ def repo_with_topics(tmp_path):
     root.mkdir()
     home = tmp_path / "config"
     home.mkdir()
-    env = os.environ.copy()
-    env.update(JJ_USER="tester", JJ_EMAIL="tester@example.com",
-               XDG_CONFIG_HOME=str(home))
-    subprocess.run([sys.executable, "-m", "pyjj_cli", "git", "init"],
-                   cwd=str(root), env=env, capture_output=True, check=True)
+    env = pinned_env(home)
+    run_pyjj("git", "init", cwd=root, env=env, check=True)
     (root / "base.txt").write_text("base\n")
     _run(root, "commit", "-m", "base", home=home, check=True)
     _run(root, "bookmark", "create", "main", "-r", "@-", home=home, check=True)
@@ -136,9 +128,7 @@ def test_jj_reads_what_pyjj_wrote_and_the_other_way(repo_with_topics):
     root, home = repo_with_topics
 
     def run_jj(*args):
-        env = os.environ.copy()
-        env.update(JJ_USER="tester", JJ_EMAIL="tester@example.com",
-                   XDG_CONFIG_HOME=str(home))
+        env = pinned_env(home)
         return subprocess.run([jj, "--no-pager", "-R", str(root), *args],
                               capture_output=True, text=True, env=env)
 
@@ -212,11 +202,8 @@ def test_the_repo_layer_does_not_leak_between_repositories(tmp_path):
     for name in ("one", "two"):
         root = tmp_path / name
         root.mkdir()
-        env = os.environ.copy()
-        env.update(JJ_USER="tester", JJ_EMAIL="tester@example.com",
-                   XDG_CONFIG_HOME=str(home))
-        subprocess.run([sys.executable, "-m", "pyjj_cli", "git", "init"],
-                       cwd=str(root), env=env, capture_output=True, check=True)
+        env = pinned_env(home)
+        run_pyjj("git", "init", cwd=root, env=env, check=True)
         (root / "f.txt").write_text(name + "\n")
         _run(root, "commit", "-m", name, home=home, check=True)
         roots.append(root)

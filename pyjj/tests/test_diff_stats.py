@@ -8,7 +8,6 @@ therefore counts once on each side, not as a single change.
 from pathlib import Path
 
 
-
 def _commit(workspace, settings, files, message):
     for name, content in files.items():
         Path(workspace.workspace_root, name).write_bytes(content)

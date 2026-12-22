@@ -2,9 +2,9 @@
 
 import os
 import subprocess
-import sys
 
 import pytest
+from helpers import run_pyjj
 
 ENV = {**os.environ, "JJ_USER": "tester", "JJ_EMAIL": "tester@example.com",
        "NO_COLOR": "1", "GIT_EDITOR": "true"}
@@ -18,8 +18,7 @@ def _git(cwd, *args):
 
 
 def _pyjj(cwd, *args):
-    return subprocess.run([sys.executable, "-m", "pyjj_cli", *args], cwd=cwd,
-                          capture_output=True, text=True, env=ENV)
+    return run_pyjj(*args, cwd=cwd, env=ENV)
 
 
 @pytest.fixture

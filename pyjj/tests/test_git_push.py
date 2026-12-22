@@ -6,13 +6,10 @@ jj writes its whole push report to stderr; pyjj wrote the
 through `tail` looked like a successful push.
 """
 
-import os
 import subprocess
-import sys
 
 import pytest
-
-JJ_ENV = dict(JJ_USER="tester", JJ_EMAIL="tester@example.com", NO_COLOR="1")
+from helpers import pinned_env, run_pyjj
 
 
 @pytest.fixture
@@ -22,13 +19,10 @@ def clones(tmp_path):
     (home / "jj").mkdir(parents=True)
     bare = tmp_path / "remote.git"
     subprocess.run(["git", "init", "--bare", "-q", str(bare)], check=True)
-    env = os.environ.copy()
-    env.update(JJ_ENV)
-    env["XDG_CONFIG_HOME"] = str(home)
+    env = pinned_env(home)
 
     def run(cwd, *args):
-        return subprocess.run([sys.executable, "-m", "pyjj_cli", *args],
-                              capture_output=True, text=True, env=env, cwd=str(cwd))
+        return run_pyjj(*args, env=env, cwd=cwd)
 
     def ok(cwd, *args):
         result = run(cwd, *args)

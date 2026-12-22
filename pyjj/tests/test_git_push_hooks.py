@@ -1,13 +1,11 @@
 """`pyjj.git-push-hooks`: `pyjj git push` runs the repository's git
 pre-push hook, which jj skips (it pushes with --no-verify)."""
 
-import os
 import subprocess
-import sys
 
 import pytest
+from helpers import pinned_env, run_pyjj
 
-JJ_ENV = dict(JJ_USER="tester", JJ_EMAIL="tester@example.com", NO_COLOR="1")
 
 HOOK = """#!/bin/sh
 printf '%s %s\\n' "$1" "$2" > "$HOOK_LOG"
@@ -26,17 +24,14 @@ def repo(tmp_path):
     bare = tmp_path / "remote.git"
     subprocess.run(["git", "init", "--bare", "-q", str(bare)], check=True)
     log = tmp_path / "hook.log"
-    env = {**os.environ, **JJ_ENV, "XDG_CONFIG_HOME": str(home), "HOOK_LOG": str(log)}
+    env = pinned_env(home, HOOK_LOG=str(log))
 
     class Repo:
         path = root
         hook_log = log
 
         def run(self, *args, extra_env=None):
-            return subprocess.run(
-                [sys.executable, "-m", "pyjj_cli", "-R", str(root), *args],
-                capture_output=True, text=True, env={**env, **(extra_env or {})}, cwd=str(root),
-            )
+            return run_pyjj("-R", str(root), *args, env={**env, **(extra_env or {})}, cwd=root)
 
         def ok(self, *args):
             result = self.run(*args)

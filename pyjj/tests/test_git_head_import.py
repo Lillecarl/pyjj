@@ -2,13 +2,10 @@
 command imports the new HEAD before it snapshots, as jj's
 `import_git_head` does, instead of failing to update HEAD later."""
 
-import os
 import subprocess
-import sys
 
 import pytest
-
-JJ_ENV = dict(JJ_USER="tester", JJ_EMAIL="tester@example.com", NO_COLOR="1")
+from helpers import pinned_env, run_pyjj
 
 
 @pytest.fixture
@@ -17,16 +14,13 @@ def repo(tmp_path):
     (home / "jj").mkdir(parents=True)
     root = tmp_path / "repo"
     root.mkdir()
-    env = {**os.environ, **JJ_ENV, "XDG_CONFIG_HOME": str(home)}
+    env = pinned_env(home)
 
     class Repo:
         path = root
 
         def run(self, *args, at=root):
-            return subprocess.run(
-                [sys.executable, "-m", "pyjj_cli", "-R", str(at), *args],
-                capture_output=True, text=True, env=env, cwd=str(at),
-            )
+            return run_pyjj("-R", str(at), *args, env=env, cwd=at)
 
         def ok(self, *args):
             result = self.run(*args)
