@@ -77,14 +77,18 @@ def rebase(args: argparse.Namespace) -> int:
             # with identical contents, unless this asks it not to.
             keep_divergent=getattr(args, "keep_divergent", False),
             simplify_parents=getattr(args, "simplify_parents", False))
-        if not getattr(args, "dry_run", False):
+
+        def report(rebased: int) -> None:
+            status = Status(repo, settings)
             if stats.abandoned_divergent:
-                status = Status(repo, settings)
                 status.line(f"Abandoned {len(stats.abandoned_divergent)} divergent commits "
                             "that were already present in the destination:")
                 status.commits(stats.abandoned_divergent)
             _print_move_commits_stats(stats)
-        _finish(tx, _description(target_commit_ids, target_root_ids), settings, ws, repo, trial=args)
+            status.rebased(rebased)
+
+        _finish(tx, _description(target_commit_ids, target_root_ids), settings, ws, repo,
+                trial=args, report=report)
         return 0
 
 

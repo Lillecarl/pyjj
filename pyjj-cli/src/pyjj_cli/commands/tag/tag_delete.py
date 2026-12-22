@@ -5,7 +5,7 @@ from __future__ import annotations
 import sys
 from typing import TYPE_CHECKING
 
-from ..common import _finish, _select_refs, write_tx
+from ..common import _finish, _select_refs, says, write_tx
 
 if TYPE_CHECKING:
     import argparse
@@ -19,6 +19,6 @@ def tag_delete(args: argparse.Namespace) -> int:
             return 0
         for name in matched:
             tx.delete_tag(name)
-        print(f"Deleted {len(matched)} tags.", file=sys.stderr)
-        _finish(tx, f"delete tag {', '.join(matched)}", settings, ws, repo)
+        _finish(tx, f"delete tag {', '.join(matched)}", settings, ws, repo,
+                report=says(f"Deleted {len(matched)} tags."))
         return 0

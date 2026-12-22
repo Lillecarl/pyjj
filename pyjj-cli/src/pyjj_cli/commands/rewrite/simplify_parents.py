@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-import sys
 from typing import TYPE_CHECKING
 
 import pyjj
 
-from ..common import _check_rewritable, _finish, _resolve_all, write_tx
+from ..common import Status, _check_rewritable, _finish, _resolve_all, write_tx
 
 if TYPE_CHECKING:
     import argparse
@@ -36,11 +35,14 @@ def simplify_parents(args: argparse.Namespace) -> int:
         walk = (repo.revset(settings, f"descendants({' | '.join(c.id.hex() for c in targets)})")
                 if targets else [])
         outcome = pyjj.simplify.reparent(tx, settings, repo, walk, kept)
-        if outcome.simplified:
-            print(f"Removed {outcome.edges} edges from {outcome.simplified} out of "
-                  f"{len(targets)} commits.", file=sys.stderr)
-            rebased = len(outcome.written) - outcome.simplified
-            if rebased:
-                print(f"Rebased {rebased} descendant commits.", file=sys.stderr)
-        _finish(tx, pyjj.simplify.description(len(targets)), settings, ws, repo, trial=args)
+
+        def report(rebased: int) -> None:
+            status = Status(tx, settings)
+            if outcome.simplified:
+                status.line(f"Removed {outcome.edges} edges from {outcome.simplified} out of "
+                            f"{len(targets)} commits.")
+            status.rebased(len(outcome.written) - outcome.simplified + rebased)
+
+        _finish(tx, pyjj.simplify.description(len(targets)), settings, ws, repo, trial=args,
+                report=report)
         return 0

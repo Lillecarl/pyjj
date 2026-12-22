@@ -114,9 +114,12 @@ def run(args: argparse.Namespace) -> int:
     count, moved = tx.run_rewrite(
         [c.id for c in commits], new_trees,
         restore_descendants=args.restore_descendants)
-    status = Status(tx, settings)
-    status.line(f"Rewrote {count} commits.")
-    status.rebased(moved, PRESERVED if args.restore_descendants else "")
-    _finish(tx, f"run: rewrite {count} commits", settings, ws, repo)
+
+    def report(rebased: int) -> None:
+        status = Status(tx, settings)
+        status.line(f"Rewrote {count} commits.")
+        status.rebased(moved + rebased, PRESERVED if args.restore_descendants else "")
+
+    _finish(tx, f"run: rewrite {count} commits", settings, ws, repo, report=report)
     _report_failed_runs(spec, failures)
     return 0

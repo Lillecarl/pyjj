@@ -20,10 +20,10 @@ def op_revert(args: argparse.Namespace) -> int:
     with write_tx(args) as (settings, ws, repo, tx):
         target = repo.resolve_operation("@" if args.operation is None else args.operation)
         description = tx.revert_operation(target, _restore_what(args))
-        # Not `_restore_view_command`: merging an operation out records
-        # rewrites, and `Transaction.commit` asserts they have been
-        # rebased. Restoring a view records none, which is why that
-        # helper can skip the step.
-        Status(repo, settings).operation("Reverted operation: ", target)
-        _finish(tx, description, settings, ws, repo)
+        def report(rebased: int) -> None:
+            status = Status(repo, settings)
+            status.operation("Reverted operation: ", target)
+            status.rebased(rebased)
+
+        _finish(tx, description, settings, ws, repo, report=report)
         return 0

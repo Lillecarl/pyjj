@@ -1401,10 +1401,10 @@ def _track_remote(args: argparse.Namespace, kind: Literal["bookmark", "tag"],
             print("Nothing changed.", file=sys.stderr)
             return 0
         started = "Started" if verb == "track" else "Stopped"
-        print(f"{started} tracking {len(symbols)} remote {kind}s.", file=sys.stderr)
         # Tracking adopts where the remote put the bookmark.
         new_repo = _finish(tx, f"{verb} remote {kind} {', '.join(symbols)}",
-                           settings, ws, repo, fast_forward_only=False)
+                           settings, ws, repo, fast_forward_only=False,
+                           report=says(f"{started} tracking {len(symbols)} remote {kind}s."))
         if new_repo is not None and (kind, verb) == ("bookmark", "track"):
             _report_conflicted_bookmarks(new_repo, settings, chosen)
         return 0
@@ -1444,16 +1444,19 @@ def _rewrite_signatures(args: argparse.Namespace, verb: Literal["sign", "unsign"
         rewritten = pyjj.signing.rewrite(tx, targets, "force" if signing else "drop",
                                          args.key if signing else None)
         written = [commit for _old, commit in rewritten.targets]
-        status = Status(tx, settings)
-        if written:
-            status.line(f"{verb.capitalize()}ed {len(written)} commits:")
-            status.commits(written)
-        foreign = sum(c.author.email != settings.user_email for c in written)
-        if foreign:
-            print(f"Warning: {foreign} of these commits are not authored by you.",
-                  file=sys.stderr)
-        status.rebased(len(rewritten.reparented))
-        _finish(tx, pyjj.signing.description(verb, written), settings, ws, repo)
+
+        def report(_rebased: int) -> None:
+            status = Status(tx, settings)
+            if written:
+                status.line(f"{verb.capitalize()}ed {len(written)} commits:")
+                status.commits(written)
+            foreign = sum(c.author.email != settings.user_email for c in written)
+            if foreign:
+                print(f"Warning: {foreign} of these commits are not authored by you.",
+                      file=sys.stderr)
+            status.rebased(len(rewritten.reparented))
+
+        _finish(tx, pyjj.signing.description(verb, written), settings, ws, repo, report=report)
         return 0
 
 
@@ -1609,16 +1612,16 @@ def _finish(tx: pyjj.raw.Transaction, description: str, settings: pyjj.raw.UserS
     stays exactly as it was. jj calls one or the other, never both.
 
     `rebase=False` skips the descendant step entirely, for operations
-    that record no rewrites (undo/redo/op restore) -- see
-    `_restore_view_command`.
+    that record no rewrites (undo/redo/op restore).
 
     `trial` is the parsed command line of a command carrying
     `Flag.TRIAL`. Under `--dry-run` or `--abort-on-conflict` it may
     raise `TrialStop` instead of committing; see `_trial`.
 
-    `report` tells the user what the command did, once it is settled and
-    not a trial. It is given the number of descendants this rebased, and
-    replaces the line that counts them.
+    `report` tells the user what the command did. A command says so there
+    and never before: the write can still be refused, and a trial drops
+    it. It is given the number of descendants this rebased, and replaces
+    the line that counts them.
 
     A published trunk moves only forward (`pyjj.fast_forward`) unless
     `--allow-nonff` was passed. `fast_forward_only=False` is for the
@@ -1634,6 +1637,8 @@ def _finish(tx: pyjj.raw.Transaction, description: str, settings: pyjj.raw.UserS
     if refusable is None:
         refusable = fast_forward_only
     if not tx.has_changes():
+        if report is not None:
+            report(0)
         print("Nothing changed.", file=sys.stderr)
         return None
     num_rebased = 0
@@ -1671,6 +1676,15 @@ def _finish(tx: pyjj.raw.Transaction, description: str, settings: pyjj.raw.UserS
                                     base=base_repo, after=new_repo, refusable=False)
         _run_hooks(pyjj.HookPoint.AFTER_WRITE, context, written=True)
     return new_repo
+
+
+def says(*lines: str) -> Callable[[int], None]:
+    """A `report` for `_finish` that prints `lines`."""
+    def report(_rebased: int) -> None:
+        for line in lines:
+            print(line, file=sys.stderr)
+
+    return report
 
 
 class CliEvents(pyjj.lifecycle.Events):
@@ -1820,14 +1834,6 @@ def _trial(tx: pyjj.raw.Transaction, settings: pyjj.raw.UserSettings,
         raise TrialStop(1)
     if dry_run:
         raise TrialStop(0)
-
-
-def _restore_view_command(tx: pyjj.raw.Transaction, description: str, settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace, repo: pyjj.raw.ReadonlyRepo) -> None:
-    """Shared tail for view-restoring operations (undo/redo/op restore):
-    they produce no rewrites to rebase and take their operation description
-    verbatim from the binding -- for undo/redo it encodes the target op so
-    future stack jumps keep working."""
-    _finish(tx, description, settings, ws, repo, rebase=False)
 
 
 # -- commands --------------------------------------------------------------

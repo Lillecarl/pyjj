@@ -140,10 +140,13 @@ def _sign(tx: pyjj.raw.Transaction, settings: pyjj.raw.UserSettings, ws: pyjj.ra
     if not wanted.commits:
         return None
     rewritten = pyjj.signing.rewrite(tx, wanted.commits, "force")
-    status = Status(tx, settings)
-    status.line(f"Updated signatures of {len(rewritten.targets)} commits.")
-    status.rebased(len(rewritten.reparented))
-    signed = _finish(tx, "sign commits before push", settings, ws, repo)
+
+    def report(_rebased: int) -> None:
+        status = Status(tx, settings)
+        status.line(f"Updated signatures of {len(rewritten.targets)} commits.")
+        status.rebased(len(rewritten.reparented))
+
+    signed = _finish(tx, "sign commits before push", settings, ws, repo, report=report)
     return None if signed is None else (_push.after_signing(planned, rewritten), signed)
 
 

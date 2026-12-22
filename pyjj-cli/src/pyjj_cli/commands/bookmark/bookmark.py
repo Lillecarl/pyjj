@@ -22,6 +22,7 @@ from ..common import (
     _select_refs,
     _sort_ref_items,
     read_repo,
+    says,
     write_tx,
 )
 
@@ -50,10 +51,9 @@ def bookmark_create(args: argparse.Namespace) -> int:
         _warn_empty_target(repo, target)
         for name in args.names:
             _warn(pyjj.bookmark_moves.create(tx, settings, name, target.id))
-        Status(tx, settings).commit(
-            f"Created {len(args.names)} bookmarks pointing to ", target)
         _finish(tx, f"create bookmark {symbols(args.names)} pointing to commit {target.id.hex()}",
-                settings, ws, repo)
+                settings, ws, repo, report=lambda _rebased: Status(tx, settings).commit(
+                    f"Created {len(args.names)} bookmarks pointing to ", target))
         return 0
 
 
@@ -79,12 +79,15 @@ def bookmark_set(args: argparse.Namespace) -> int:
                 _warn(pyjj.bookmark_moves.create(tx, settings, name, target.id))
             else:
                 tx.set_bookmark(name, target.id)
-        status = Status(tx, settings)
-        if created:
-            status.commit(f"Created {len(created)} bookmarks pointing to ", target)
-        if moved:
-            status.commit(f"Moved {moved} bookmarks to ", target)
-        _finish(tx, _point_description(args.names, target), settings, ws, repo)
+
+        def report(_rebased: int) -> None:
+            status = Status(tx, settings)
+            if created:
+                status.commit(f"Created {len(created)} bookmarks pointing to ", target)
+            if moved:
+                status.commit(f"Moved {moved} bookmarks to ", target)
+
+        _finish(tx, _point_description(args.names, target), settings, ws, repo, report=report)
         return 0
 
 
@@ -111,11 +114,15 @@ def bookmark_move(args: argparse.Namespace) -> int:
         _warn_empty_target(repo, target)
         for bookmark in moving:
             tx.set_bookmark(bookmark.name, target.id)
-        Status(tx, settings).commit(f"Moved {len(moving)} bookmarks to ", target)
-        if len(moving) > 1 and not args.names:
-            print("Hint: Specify bookmark by name to update just one of the bookmarks.",
-                  file=sys.stderr)
-        _finish(tx, _point_description([b.name for b in moving], target), settings, ws, repo)
+
+        def report(_rebased: int) -> None:
+            Status(tx, settings).commit(f"Moved {len(moving)} bookmarks to ", target)
+            if len(moving) > 1 and not args.names:
+                print("Hint: Specify bookmark by name to update just one of the bookmarks.",
+                      file=sys.stderr)
+
+        _finish(tx, _point_description([b.name for b in moving], target), settings, ws, repo,
+                report=report)
         return 0
 
 
@@ -127,8 +134,8 @@ def bookmark_delete(args: argparse.Namespace) -> int:
             return 0
         for name in matched:
             tx.delete_bookmark(name)
-        print(f"Deleted {len(matched)} bookmarks.", file=sys.stderr)
-        _finish(tx, f"delete bookmark {symbols(matched)}", settings, ws, repo)
+        _finish(tx, f"delete bookmark {symbols(matched)}", settings, ws, repo,
+                report=says(f"Deleted {len(matched)} bookmarks."))
         return 0
 
 
@@ -157,11 +164,10 @@ def bookmark_forget(args: argparse.Namespace) -> int:
                 elif remote != GIT_REMOTE:
                     # The Git-tracking remote cannot be untracked.
                     tx.git_untrack_remote_bookmark(remote, name)
-        if forgotten := len(local.intersection(matched)):
-            print(f"Forgot {forgotten} local bookmarks.", file=sys.stderr)
-        if forgotten_remote:
-            print(f"Forgot {forgotten_remote} remote bookmarks.", file=sys.stderr)
-        _finish(tx, f"forget bookmark {symbols(matched)}", settings, ws, repo)
+        counts = ((len(local.intersection(matched)), "local"), (forgotten_remote, "remote"))
+        _finish(tx, f"forget bookmark {symbols(matched)}", settings, ws, repo,
+                report=says(*(f"Forgot {count} {where} bookmarks."
+                              for count, where in counts if count)))
         return 0
 
 

@@ -11,6 +11,7 @@ from ..common import (
     PROG,
     CommandError,
     ConfigFailure,
+    Status,
     _cli_fileset,
     _finish,
     _ignore_immutable,
@@ -67,10 +68,15 @@ def fix(args: argparse.Namespace) -> int:
 
         summary = tx.fix_apply(settings, fixes, revset=revset, paths=paths,
                                include_unchanged_files=include_unchanged)
-        print(f"Fixed {summary.num_fixed_commits} commits of "
-              f"{summary.num_checked_commits} checked.", file=sys.stderr)
+
+        def report(rebased: int) -> None:
+            status = Status(tx, settings)
+            status.line(f"Fixed {summary.num_fixed_commits} commits of "
+                        f"{summary.num_checked_commits} checked.")
+            status.rebased(rebased)
+
         _finish(tx, f"fixed {summary.num_fixed_commits} commits", settings, ws, repo,
-                trial=args)
+                trial=args, report=report)
         return 0
 
 

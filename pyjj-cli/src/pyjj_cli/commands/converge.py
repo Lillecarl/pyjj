@@ -27,6 +27,7 @@ from .common import (
     Status,
     _check_rewritable,
     _finish,
+    says,
     write_tx,
 )
 
@@ -101,12 +102,11 @@ def converge(args: argparse.Namespace) -> int:
         solution, num_rebased = tx.apply_converge_solution(
             solved.author, solved.description, solved.parents, solved.tree,
             change.change_id, [c.id for c in change.commits])
-        print(f"Successfully converged change: created commit "
-              f"{solution.id.hex()[:12]}.", file=sys.stderr)
+        lines = [f"Successfully converged change: created commit {solution.id.hex()[:12]}."]
         if num_rebased > 0:
-            print(f"Rebased {num_rebased} descendants", file=sys.stderr)
+            lines.append(f"Rebased {num_rebased} descendants")
         _finish(tx,
                 f"converge {_short_change(change)} with {len(change.commits)} predecessors",
-                settings, ws, repo)
+                settings, ws, repo, report=says(*lines))
         return 0
         return 0

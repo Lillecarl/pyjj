@@ -250,6 +250,36 @@ def test_before_write_refusal_shows_under_dry_run(repo):
     assert _op_ids(repo) == before
 
 
+@pytest.mark.parametrize("argv", [
+    "abandon @", "absorb", "bookmark create new", "bookmark set topic -r @",
+    "bookmark move topic --to @", "bookmark delete topic", "bookmark forget topic",
+    "bookmark rename topic other", "commit -m x", "describe -m x", "duplicate @",
+    "edit topic", "metaedit --update-change-id", "new", "op revert",
+    "op restore @-", "parallelize @-::@", "rebase -r @ -d topic-",
+    "restore", "revert -r @- -o @", "run -r @ -- touch made", "simplify-parents -r @",
+    "split -m x a.txt", "squash --into topic -m x", "tag delete v1", "tag set v2 -r topic", "undo",
+], ids=lambda argv: argv.split(" -")[0])
+def test_a_refused_write_does_not_claim_to_have_worked(repo, argv):
+    """The refusal is the whole answer. `Deleted 1 bookmarks.` above it
+    says the opposite of what happened."""
+    assert repo.run("commit", "-m", "base").returncode == 0
+    (repo.path / "a.txt").write_text("one\ntwo\n")
+    for step in ("commit -m one", "bookmark create topic -r @-",
+                 "tag set v1 -r topic-", "new topic topic- -m merge"):
+        done = repo.run(*step.split())
+        assert done.returncode == 0, done.stderr
+    (repo.path / "a.txt").write_text("one\nTWO\n")
+    assert repo.run("status").returncode == 0
+    repo.extension("import pyjj\npyjj.before_write(lambda ctx: 'no')\n")
+    before = _op_ids(repo)
+    result = repo.run(*argv.split(), cwd=str(repo.path))
+    assert result.returncode == 1, result.stderr
+    told = [line for line in result.stderr.splitlines()
+            if not line.startswith(("Error: Refused by extension hook", "Warning: ", "Hint: "))]
+    assert told == []
+    assert _op_ids(repo) == before
+
+
 def test_before_write_runs_inside_repo_atomic(repo):
     repo.extension(GUARD_MAIN)
     before = _op_ids(repo)

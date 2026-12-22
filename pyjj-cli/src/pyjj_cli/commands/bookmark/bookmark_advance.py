@@ -38,10 +38,13 @@ def bookmark_advance(args: argparse.Namespace) -> int:
             print("Warning: Target revision is empty.", file=sys.stderr)
         for name in moving:
             tx.set_bookmark(name, target.id)
-        Status(tx, settings).commit(f"Advanced {len(moving)} bookmarks to ", target)
-        if len(moving) > 1 and names is None:
-            print("Hint: Specify bookmark by name to update just one of the bookmarks.",
-                  file=sys.stderr)
+
+        def report(_rebased: int) -> None:
+            Status(tx, settings).commit(f"Advanced {len(moving)} bookmarks to ", target)
+            if len(moving) > 1 and names is None:
+                print("Hint: Specify bookmark by name to update just one of the bookmarks.",
+                      file=sys.stderr)
+
         _finish(tx, pyjj.bookmark_moves.advance_description(moving, target.id.hex()),
-                settings, ws, repo)
+                settings, ws, repo, report=report)
         return 0

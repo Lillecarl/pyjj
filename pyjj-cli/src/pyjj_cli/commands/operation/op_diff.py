@@ -24,7 +24,7 @@ from ..common import (
     _diff_bytes,
     _diff_files_bytes,
     _diff_formats_for_log,
-    _restore_view_command,
+    _finish,
     _summary_bookmarks,
     _write_lines,
     op_summary_spans,
@@ -58,7 +58,13 @@ def _restore_command(args: argparse.Namespace, which: str) -> int:
             e.hints = [f"Use `--allow-cross-workspace` to {which} it anyway, or use "
                        f"`jj op revert` to revert a specific {target}"]
             raise
-        status = Status(repo, settings)
+
+        def report(_rebased: int) -> None:
+            status = Status(repo, settings)
+            if which == "undo":
+                status.operation("Undid operation: ", undone)
+            status.operation("Restored to operation: ", restored_to)
+
         if which == "undo":
             if undone.description.startswith("remove workspace"):
                 print("Warning: Undoing a workspace removal restores the "
@@ -66,9 +72,8 @@ def _restore_command(args: argparse.Namespace, which: str) -> int:
                       file=sys.stderr)
                 print("Hint: Run `jj workspace forget` then `jj workspace add` "
                       "to recreate the directory.", file=sys.stderr)
-            status.operation("Undid operation: ", undone)
-        status.operation("Restored to operation: ", restored_to)
-        _restore_view_command(tx, description, settings, ws, repo)
+        # The description names the target, for the next undo to find.
+        _finish(tx, description, settings, ws, repo, rebase=False, report=report)
         return 0
 
 
