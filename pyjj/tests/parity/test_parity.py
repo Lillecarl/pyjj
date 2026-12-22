@@ -1341,13 +1341,15 @@ def test_git_init_no_colocate_refuses_an_existing_git_repo(pair: RepoPair) -> No
         shutil.rmtree(str(base), ignore_errors=True)
 
 
+def _git_out(repo: Path, *args: str) -> str:
+    """What read-only `git` prints in a colocated repo."""
+    return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True,
+                          check=False).stdout.strip()
+
+
 def _git_config(repo: Path, *args: str) -> str:
     """One `git config` value from a colocated repo's own git dir."""
-    out = subprocess.run(
-        ["git", "-C", str(repo), "config", *args],
-        capture_output=True, text=True,
-    )
-    return out.stdout.strip()
+    return _git_out(repo, "config", *args)
 
 
 def _repo_config(repo: Path, home: Path) -> dict[str, object]:
@@ -3503,6 +3505,8 @@ def test_workspace_remove_deletes_the_directory(pair: RepoPair) -> None:
     pair.op(files={"../second/late.txt": b"late\n"},
             jj=["util", "exec", "--", sys.executable, "-c", "pass"])
     pair.op(jj=["workspace", "remove", "second"])
+    worktrees = [_git_out(repo, "worktree", "list") for repo in (pair.cli_repo, pair.py_repo)]
+    assert [len(listed.splitlines()) for listed in worktrees] == [1, 1], worktrees
     out = pair.assert_output(
         ["file", "show", "-r",
          'description(substring:"SNAPSHOT OF REMOVED WORKSPACE `second`")',

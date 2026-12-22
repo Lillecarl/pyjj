@@ -37,8 +37,9 @@ def workspace_forget(args: argparse.Namespace) -> int:
             tx.remove_workspace(name)
         _finish(tx, f"forget workspace{'s' if len(known) > 1 else ''} "
                     f"{', '.join(map(symbol, known))}", settings, ws, repo)
-        for name in known:
-            _unlink_worktree(settings, ws, name)
+        paths = [workspaces.recorded_path(ws, name) for name in known]
+        report_unlinked([workspaces.unlink_worktree(ws, settings, path)
+                         for path in paths if path is not None])
         return 0
 
 
@@ -51,8 +52,3 @@ def report_unlinked(unlinked: list[workspaces.Unlinked]) -> None:
             print(f"Error: {u.error}", file=sys.stderr)
         elif u.removed:
             print(f"Removed Git worktree for \"{u.path}\".", file=sys.stderr)
-
-
-def _unlink_worktree(settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace, name: str) -> None:
-    unlinked = workspaces.unlink_worktree(ws, settings, name)
-    report_unlinked([] if unlinked is None else [unlinked])

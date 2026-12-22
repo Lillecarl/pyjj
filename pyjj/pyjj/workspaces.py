@@ -229,20 +229,21 @@ def snapshot_for_removal(settings: UserSettings, targets: Iterable[RemovalTarget
     return taken
 
 
-def unlink_worktree(workspace: Workspace, settings: UserSettings, name: str) -> Unlinked | None:
-    """Drop the Git worktree behind workspace `name`, if any. `None`
-    when the repository has no path for it."""
+def recorded_path(workspace: Workspace, name: str) -> str | None:
+    """Where the repository has workspace `name`, if it does."""
     try:
-        recorded = workspace.workspace_path(name)
+        return workspace.workspace_path(name)
     except _bindings.JjError:
         return None
-    if recorded is None:
-        return None
+
+
+def unlink_worktree(workspace: Workspace, settings: UserSettings, path: str) -> Unlinked:
+    """Drop the Git worktree at `path`, if there is one."""
     try:
-        removed = workspace.unlink_git_worktree(settings, recorded)
+        removed = workspace.unlink_git_worktree(settings, path)
     except _bindings.JjError as e:
-        return Unlinked(recorded, removed=False, error=getattr(e, "message", str(e)))
-    return Unlinked(recorded, removed=removed)
+        return Unlinked(path, removed=False, error=e.message)
+    return Unlinked(path, removed=removed)
 
 
 def forget(workspace: Workspace, settings: UserSettings, names: Sequence[str], *,
@@ -255,10 +256,11 @@ def forget(workspace: Workspace, settings: UserSettings, names: Sequence[str], *
     forget keeps it, so undoing the forget can find the directory again.
     `description` and `add_heads` are `remove`'s.
     """
+    # Before `forget_store` drops them.
+    paths = [recorded_path(workspace, name) for name in names]
     workspace.forget_workspaces(settings, list(names), description,
                                 forget_store=forget_store, add_heads=list(add_heads))
-    unlinked = [unlink_worktree(workspace, settings, name) for name in names]
-    return [u for u in unlinked if u is not None]
+    return [unlink_worktree(workspace, settings, path) for path in paths if path is not None]
 
 
 def removal_description(names: Sequence[str]) -> str:

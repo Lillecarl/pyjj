@@ -115,7 +115,7 @@ def disable(workspace: Workspace, settings: UserSettings) -> Moved | None:
     root = Path(workspace.workspace_root)
     unlinked = None
     if _is_child(workspace):
-        unlinked = _workspaces.unlink_worktree(workspace, settings, workspace.workspace_name)
+        unlinked = _workspaces.unlink_worktree(workspace, settings, str(root))
     else:
         store = Path(workspace.repo_path, "store")
         try:
