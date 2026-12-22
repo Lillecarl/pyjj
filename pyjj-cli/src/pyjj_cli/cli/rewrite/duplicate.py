@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import argparse
 
-from ..flags import Flag, add_flags
+from ..flags import Flag, add_flags, add_onto_flag
 
 
 def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
@@ -14,8 +14,6 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     # and a positional cannot share one.
     p.add_argument("-r", dest="revisions_opt", action="append", default=None,
                    metavar="REVSETS", help=argparse.SUPPRESS)
-    p.add_argument("-o", "--onto", "-d", "--destination", dest="ontos",
-                   action="append", default=None, metavar="REVSETS",
-                   help="Revisions to duplicate onto")
+    add_onto_flag(p, help="Revisions to duplicate onto")
     add_flags(p, [Flag.INSERT_AFTER, Flag.INSERT_BEFORE, Flag.TRIAL])
     p.set_defaults(_handler="pyjj_cli.commands.rewrite.duplicate:duplicate")

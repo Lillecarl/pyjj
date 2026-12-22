@@ -24,5 +24,5 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     p.add_argument("--simplify-parents", dest="simplify_parents",
                    action="store_true", default=False,
                    help="Drop a parent that is an ancestor of another parent")
-    add_flags(p, [Flag.SOURCE, Flag.BRANCH, Flag.DESTINATION, Flag.ONTO, Flag.INSERT_AFTER, Flag.INSERT_BEFORE, Flag.TRIAL])
+    add_flags(p, [Flag.SOURCE, Flag.BRANCH, Flag.ONTO, Flag.INSERT_AFTER, Flag.INSERT_BEFORE, Flag.TRIAL])
     p.set_defaults(_handler="pyjj_cli.commands.rewrite.rebase:rebase")

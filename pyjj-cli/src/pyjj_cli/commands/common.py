@@ -1480,8 +1480,7 @@ def _commit_location(
     def resolve(expressions: Sequence[str]) -> list[pyjj.raw.Commit]:
         return _resolve_in_arg_order(repo, settings, expressions)
 
-    onto = [*onto, *(getattr(args, "ontos", None) or ()),
-            *(getattr(args, "destinations", None) or ())]
+    onto = [*onto, *(getattr(args, "ontos", None) or ())]
     afters = getattr(args, "insert_afters", None) or []
     befores = getattr(args, "insert_befores", None) or []
     if not (onto or afters or befores):

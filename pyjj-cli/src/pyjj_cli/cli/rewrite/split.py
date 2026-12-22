@@ -15,7 +15,7 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     p.add_argument("-p", "--parallel", dest="parallel", action="store_true",
                    default=False,
                    help="Make the two halves siblings instead of a chain")
-    add_flags(p, [Flag.MESSAGE, Flag.EDITOR, Flag.TOOL, Flag.DESTINATION,
+    add_flags(p, [Flag.MESSAGE, Flag.EDITOR, Flag.TOOL,
                   Flag.ONTO, Flag.INSERT_AFTER, Flag.INSERT_BEFORE, Flag.TRIAL])
     p.add_argument("paths_pos", nargs="*", metavar="FILESETS",
                    help="Paths going into the first half")

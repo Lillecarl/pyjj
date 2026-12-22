@@ -2191,6 +2191,15 @@ def test_rebase_onto_itself_or_a_descendant_fails(pair: RepoPair, argv: list[str
     pair.assert_parity()
 
 
+def test_rebase_takes_parents_in_order_across_spellings(pair: RepoPair) -> None:
+    """`-d` and `-o` are one option, and a merge's parent order is part
+    of its commit id."""
+    chain(pair)
+    pair.op(jj=["new", rev("base"), "-m", "side"])
+    pair.op(jj=["rebase", "-r", rev("two"), "-d", rev("side"), "-o", rev("one")])
+    pair.assert_parity()
+
+
 def test_rebase_branch_onto_grandparent(pair: RepoPair) -> None:
     chain(pair)
     pair.op(jj=["rebase", "-b", rev("two"), "-d", rev("base")])

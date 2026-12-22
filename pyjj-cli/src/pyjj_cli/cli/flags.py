@@ -65,7 +65,6 @@ class Flag(Enum):
     # message
     MESSAGE = auto()
     MESSAGE_APPEND = auto()  # -m repeatable
-    MESSAGE_OPT = auto()  # -m optional, dest message
     # filesets positional (often nargs="*")
     FILESETS = auto()
     FILESETS_REQUIRED = auto()  # nargs="+"
@@ -78,8 +77,7 @@ class Flag(Enum):
     # rebase / move variants
     SOURCE = auto()  # -s/--source
     BRANCH = auto()  # -b/--branch
-    DESTINATION = auto()  # -d/--destination
-    ONTO = auto()  # -o/--onto
+    ONTO = auto()  # -o/--onto/-d/--destination
     INSERT_AFTER = auto()  # -A/--insert-after
     INSERT_BEFORE = auto()  # -B/--insert-before
     # squash
@@ -110,10 +108,6 @@ class Flag(Enum):
     INCLUDE_IGNORED = auto()
     INCLUDE_UNCHANGED = auto()
     SOURCE_REVSET = auto()  # -s/--source for fix
-    REVISION_POS = auto()  # positional REVISIONS
-    PARENTS_POS = auto()
-    PATHS_POS = auto()
-    NAMES = auto()  # positional NAMES
     # workspace/sparse/tag/config
     ADD = auto()
     REMOVE = auto()
@@ -123,9 +117,6 @@ class Flag(Enum):
     AUTHOR = auto()
     COMMITTER = auto()
     EDITOR = auto()
-    INTERACTIVE = auto()
-    AMOUNT = auto()
-    RANGE = auto()
 
 
 def add_list_filter_flags(parser: argparse.ArgumentParser, kind: str) -> None:
@@ -282,12 +273,11 @@ def add_branch_flag(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("-b", "--branch", dest="branches", action="append", default=None, metavar="REVSETS", help="Branch to rebase (-b mode)")
 
 
-def add_destination_flag(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("-d", "--destination", dest="destinations", action="append", default=None, metavar="REVSETS", help="New parent(s) (-d/--destination)")
-
-
-def add_onto_flag(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("-o", "--onto", dest="ontos", action="append", default=None, metavar="REVSETS", help="New parent(s) (--onto synonym for -d)")
+def add_onto_flag(parser: argparse.ArgumentParser, help: str = "New parent(s)") -> None:
+    # One option in jj with four spellings, so all of them fill one list:
+    # the order across `-d` and `-o` is the order of a merge's parents.
+    parser.add_argument("-o", "--onto", "-d", "--destination", dest="ontos", action="append",
+                        default=None, metavar="REVSETS", help=help)
 
 
 def add_insert_after_flag(parser: argparse.ArgumentParser) -> None:
@@ -472,69 +462,68 @@ def add_committer_flag(parser: argparse.ArgumentParser) -> None:
 
 # Registry for add_flags(enum set)
 _FLAG_HANDLERS: dict[Flag, Callable[[argparse.ArgumentParser], None]] = {
-    Flag.REVISION: lambda p: add_revision_flag(p),
-    Flag.REVISIONS: lambda p: add_revisions_flag(p),
+    Flag.REVISION: add_revision_flag,
+    Flag.REVISIONS: add_revisions_flag,
     Flag.REVISIONS_SINGULAR: lambda p: add_revisions_flag(p, singular=True),
-    Flag.REVISION_APPEND: lambda p: add_revision_append_flag(p),
-    Flag.LIMIT: lambda p: add_limit_flag(p),
-    Flag.TEMPLATE: lambda p: add_template_flag(p),
-    Flag.PATCH: lambda p: add_patch_flag(p),
-    Flag.NO_GRAPH: lambda p: add_no_graph_flag(p),
-    Flag.FROM: lambda p: add_from_flag(p),
-    Flag.TO: lambda p: add_to_flag(p),
-    Flag.SUMMARY: lambda p: add_summary_flag(p),
-    Flag.STAT: lambda p: add_stat_flag(p),
-    Flag.NAME_ONLY: lambda p: add_name_only_flag(p),
-    Flag.TYPES: lambda p: add_types_flag(p),
-    Flag.WHITESPACE: lambda p: add_whitespace_flags(p),
+    Flag.REVISION_APPEND: add_revision_append_flag,
+    Flag.LIMIT: add_limit_flag,
+    Flag.TEMPLATE: add_template_flag,
+    Flag.PATCH: add_patch_flag,
+    Flag.NO_GRAPH: add_no_graph_flag,
+    Flag.FROM: add_from_flag,
+    Flag.TO: add_to_flag,
+    Flag.SUMMARY: add_summary_flag,
+    Flag.STAT: add_stat_flag,
+    Flag.NAME_ONLY: add_name_only_flag,
+    Flag.TYPES: add_types_flag,
+    Flag.WHITESPACE: add_whitespace_flags,
     Flag.WHITESPACE_LONG: lambda p: add_whitespace_flags(p, short=False),
-    Flag.GIT: lambda p: add_git_flag(p),
-    Flag.CONTEXT: lambda p: add_context_flag(p),
-    Flag.NO_PATCH: lambda p: add_no_patch_flag(p),
-    Flag.MESSAGE: lambda p: add_message_flag(p),
-    Flag.MESSAGE_APPEND: lambda p: add_message_append_flag(p),
+    Flag.GIT: add_git_flag,
+    Flag.CONTEXT: add_context_flag,
+    Flag.NO_PATCH: add_no_patch_flag,
+    Flag.MESSAGE: add_message_flag,
+    Flag.MESSAGE_APPEND: add_message_append_flag,
     Flag.FILESETS: lambda p: add_filesets_flag(p, nargs="*"),
     Flag.FILESETS_REQUIRED: lambda p: add_filesets_flag(p, nargs="+"),
-    Flag.TOOL: lambda p: add_tool_flag(p),
-    Flag.EDITOR: lambda p: add_editor_flag(p),
-    Flag.DIFF_TOOL: lambda p: add_diff_tool_flag(p),
-    Flag.STDIN: lambda p: add_stdin_flag(p),
-    Flag.SOURCE: lambda p: add_source_flag(p),
-    Flag.BRANCH: lambda p: add_branch_flag(p),
-    Flag.DESTINATION: lambda p: add_destination_flag(p),
-    Flag.ONTO: lambda p: add_onto_flag(p),
-    Flag.INSERT_AFTER: lambda p: add_insert_after_flag(p),
-    Flag.INSERT_BEFORE: lambda p: add_insert_before_flag(p),
-    Flag.USE_DEST_MESSAGE: lambda p: add_use_dest_message_flag(p),
-    Flag.INTO: lambda p: add_into_flag(p),
-    Flag.REMOTE: lambda p: add_remote_flag(p),
-    Flag.BOOKMARK: lambda p: add_bookmark_flag(p),
-    Flag.TAG: lambda p: add_tag_flag(p),
-    Flag.ALL: lambda p: add_all_flag(p),
-    Flag.TRACKED: lambda p: add_tracked_flag(p),
-    Flag.DELETED: lambda p: add_deleted_flag(p),
-    Flag.ALLOW_EMPTY: lambda p: add_allow_empty_flag(p),
-    Flag.ALLOW_PRIVATE: lambda p: add_allow_private_flag(p),
-    Flag.ALLOW_CONFLICTS: lambda p: add_allow_conflicts_flag(p),
-    Flag.DRY_RUN: lambda p: add_dry_run_flag(p),
-    Flag.TRIAL: lambda p: add_trial_flags(p),
-    Flag.CHANGE: lambda p: add_change_flag(p),
-    Flag.NAMED: lambda p: add_named_flag(p),
-    Flag.DEPTH: lambda p: add_depth_flag(p),
-    Flag.COLOCATE: lambda p: add_colocate_flag(p),
-    Flag.OBJECT_HASH: lambda p: add_object_hash_flag(p),
-    Flag.ALL_REMOTES: lambda p: add_all_remotes_flag(p),
-    Flag.PATTERN: lambda p: add_pattern_flag(p),
-    Flag.INCLUDE_IGNORED: lambda p: add_include_ignored_flag(p),
-    Flag.INCLUDE_UNCHANGED: lambda p: add_include_unchanged_flag(p),
-    Flag.SOURCE_REVSET: lambda p: add_source_revset_flag(p),
-    Flag.ADD: lambda p: add_add_flag(p),
-    Flag.REMOVE: lambda p: add_remove_flag(p),
-    Flag.CLEAR: lambda p: add_clear_flag(p),
-    Flag.REPO_FLAG: lambda p: add_repo_flag(p),
-    Flag.KEY: lambda p: add_key_flag(p),
-    Flag.AUTHOR: lambda p: add_author_flag(p),
-    Flag.COMMITTER: lambda p: add_committer_flag(p),
+    Flag.TOOL: add_tool_flag,
+    Flag.EDITOR: add_editor_flag,
+    Flag.DIFF_TOOL: add_diff_tool_flag,
+    Flag.STDIN: add_stdin_flag,
+    Flag.SOURCE: add_source_flag,
+    Flag.BRANCH: add_branch_flag,
+    Flag.ONTO: add_onto_flag,
+    Flag.INSERT_AFTER: add_insert_after_flag,
+    Flag.INSERT_BEFORE: add_insert_before_flag,
+    Flag.USE_DEST_MESSAGE: add_use_dest_message_flag,
+    Flag.INTO: add_into_flag,
+    Flag.REMOTE: add_remote_flag,
+    Flag.BOOKMARK: add_bookmark_flag,
+    Flag.TAG: add_tag_flag,
+    Flag.ALL: add_all_flag,
+    Flag.TRACKED: add_tracked_flag,
+    Flag.DELETED: add_deleted_flag,
+    Flag.ALLOW_EMPTY: add_allow_empty_flag,
+    Flag.ALLOW_PRIVATE: add_allow_private_flag,
+    Flag.ALLOW_CONFLICTS: add_allow_conflicts_flag,
+    Flag.DRY_RUN: add_dry_run_flag,
+    Flag.TRIAL: add_trial_flags,
+    Flag.CHANGE: add_change_flag,
+    Flag.NAMED: add_named_flag,
+    Flag.DEPTH: add_depth_flag,
+    Flag.COLOCATE: add_colocate_flag,
+    Flag.OBJECT_HASH: add_object_hash_flag,
+    Flag.ALL_REMOTES: add_all_remotes_flag,
+    Flag.PATTERN: add_pattern_flag,
+    Flag.INCLUDE_IGNORED: add_include_ignored_flag,
+    Flag.INCLUDE_UNCHANGED: add_include_unchanged_flag,
+    Flag.SOURCE_REVSET: add_source_revset_flag,
+    Flag.ADD: add_add_flag,
+    Flag.REMOVE: add_remove_flag,
+    Flag.CLEAR: add_clear_flag,
+    Flag.REPO_FLAG: add_repo_flag,
+    Flag.KEY: add_key_flag,
+    Flag.AUTHOR: add_author_flag,
+    Flag.COMMITTER: add_committer_flag,
 }
 
 

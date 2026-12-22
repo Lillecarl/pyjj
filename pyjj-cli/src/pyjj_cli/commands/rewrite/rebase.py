@@ -65,7 +65,7 @@ def rebase(args: argparse.Namespace) -> int:
             print("No revisions to rebase.", file=sys.stderr)
             return 0
 
-        if args.ontos or args.destinations:
+        if args.ontos:
             _check_destinations(repo, settings, target_commit_ids,
                                 target_root_ids, new_parent_ids)
 
