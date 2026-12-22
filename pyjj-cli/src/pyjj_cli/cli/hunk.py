@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from pyjj_cli.cli import mcp_tags
+
 from .flags import (
     Flag,
     add_flags,
@@ -49,6 +51,7 @@ def add_parsers(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> Non
     hunk_sub = p_hunk.add_subparsers(dest="hunk_command")
 
     p_hunk_list = hunk_sub.add_parser("list", help="List a revision's hunks")
+    mcp_tags.output(p_hunk_list, "json")
     add_revision_flag(p_hunk_list, dest="revision", default="@", help="Revision to list hunks for (default: @)")
     p_hunk_list.add_argument("--format", choices=["json", "yaml", "text"], default="json",
                              help="Output format (default: json). text numbers every changed line")
@@ -82,6 +85,7 @@ def add_parsers(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> Non
     p_hunk_squash.set_defaults(_handler="pyjj_cli.commands.hunk.squash:hunk_squash")
 
     p_hunk_schema = hunk_sub.add_parser("schema", help="Dump JSON schema for LLM tool-calling")
+    mcp_tags.output(p_hunk_schema, "json")
     p_hunk_schema.add_argument("--format", choices=["json", "yaml"], default="json",
                                help="Output format (default: json)")
     p_hunk_schema.set_defaults(_handler="pyjj_cli.commands.hunk.schema:hunk_schema")

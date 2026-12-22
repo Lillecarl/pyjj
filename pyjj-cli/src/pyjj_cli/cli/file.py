@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from pyjj_cli.cli import mcp_tags
+
 from .flags import Flag, add_flags, add_revision_flag
 
 if TYPE_CHECKING:
@@ -67,6 +69,7 @@ def add_parsers(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> Non
     p_fsearch.set_defaults(_handler="pyjj_cli.commands.file.search:file_search")
 
     p_fedit = file_sub.add_parser("edit", help="Edit the contents of a file in a revision")
+    mcp_tags.hide(p_fedit)
     add_revision_flag(p_fedit, dest="revision", default="@", help="Revision to edit the file in (default: @)")
     p_fedit.add_argument("path", metavar="FILE", help="File to edit")
     p_fedit.add_argument("--restore-descendants", dest="restore_descendants",

@@ -5,6 +5,8 @@ from __future__ import annotations
 import argparse
 import sys
 
+from pyjj_cli.cli import mcp_tags
+
 from .flags import Flag, add_flags
 
 
@@ -75,11 +77,13 @@ def add_parsers(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> Non
         help="The shell to print the script for")
     p_completion.set_defaults(
         _handler="pyjj_cli.commands.util.completion:util_completion")
+    mcp_tags.hide(p_completion)
 
     p_schema = util_sub.add_parser(
         "config-schema", help="Print the JSON schema for the jj TOML config format")
     p_schema.set_defaults(
         _handler="pyjj_cli.commands.util.config_schema:util_config_schema")
+    mcp_tags.hide(p_schema)
 
     p_man = util_sub.add_parser(
         "install-man-pages", help="Install the manpages to the provided path")
@@ -88,8 +92,10 @@ def add_parsers(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> Non
         help="Where to install them; `man1` is appended")
     p_man.set_defaults(
         _handler="pyjj_cli.commands.util.man_pages:util_install_man_pages")
+    mcp_tags.hide(p_man)
 
     p_markdown = util_sub.add_parser(
         "markdown-help", help="Print the CLI help for all subcommands in Markdown")
     p_markdown.set_defaults(
         _handler="pyjj_cli.commands.util.markdown_help:util_markdown_help")
+    mcp_tags.hide(p_markdown)

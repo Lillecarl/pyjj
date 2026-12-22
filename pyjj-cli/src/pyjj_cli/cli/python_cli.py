@@ -2,10 +2,13 @@ from __future__ import annotations
 
 import argparse
 
+from pyjj_cli.cli import mcp_tags
+
 
 def add_parsers(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     p = sub.add_parser(
         "python", help="Run a Python script with pyjj importable")
+    mcp_tags.hide(p)
     p.add_argument("file", nargs="?", metavar="FILE",
                    help="Script to run, or - for standard input "
                         "(the default)")

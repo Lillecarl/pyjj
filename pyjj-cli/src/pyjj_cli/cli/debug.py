@@ -5,6 +5,8 @@ from __future__ import annotations
 import argparse
 import sys
 
+from pyjj_cli.cli import mcp_tags
+
 _H = "pyjj_cli.commands.debug"
 
 
@@ -38,6 +40,7 @@ def add_parsers(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> Non
     p = sub.add_parser("debug", help=argparse.SUPPRESS,
                        description="Low-level commands not intended for users")
     p.set_defaults(_handler=f"{__name__}:_debug_help")
+    mcp_tags.hide(p)
     debug = p.add_subparsers(dest="debug_command")
 
     def add(name: str, handler: str, help_: str | None = None) -> argparse.ArgumentParser:

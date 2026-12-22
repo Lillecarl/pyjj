@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from pyjj_cli.cli import mcp_tags
+
 if TYPE_CHECKING:
     import argparse
 def add_parsers(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
@@ -9,6 +11,7 @@ def add_parsers(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> Non
         "skill", help="Work with the bundled agent skill")
     p_skill.set_defaults(_handler="pyjj_cli.commands.skill:skill_path",
                          name="pyjj")
+    mcp_tags.hide(p_skill)
     skill_sub = p_skill.add_subparsers(dest="skill_command")
 
     p_path = skill_sub.add_parser(

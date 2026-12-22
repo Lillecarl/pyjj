@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from pyjj_cli.cli import mcp_tags
+
 from .flags import add_repo_flag
 
 if TYPE_CHECKING:
@@ -34,6 +36,7 @@ def add_parsers(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> Non
     p_set.set_defaults(_handler="pyjj_cli.commands.templates.templates_set:templates_set")
 
     p_edit = tpl_sub.add_parser("edit", help="Edit a template in $EDITOR")
+    mcp_tags.hide(p_edit)
     add_repo_flag(p_edit, help="Edit repo config")
     p_edit.add_argument("name", help="Template name")
     p_edit.set_defaults(_handler="pyjj_cli.commands.templates.templates_edit:templates_edit")

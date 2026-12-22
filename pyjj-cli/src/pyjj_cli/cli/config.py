@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from pyjj_cli.cli import mcp_tags
+
 from .flags import add_config_file_flag, add_config_scope_flags
 
 if TYPE_CHECKING:
@@ -47,6 +49,7 @@ def add_parsers(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> Non
     p_cfg_unset.add_argument("name", help="Config option name")
     p_cfg_unset.set_defaults(_handler="pyjj_cli.commands.config.config_unset:config_unset")
     p_cfg_edit = config_sub.add_parser("edit", help="Start an editor on a jj config file")
+    mcp_tags.hide(p_cfg_edit)
     add_config_scope_flags(p_cfg_edit)
     add_config_file_flag(p_cfg_edit)
     p_cfg_edit.set_defaults(_handler="pyjj_cli.commands.config.config_edit:config_edit")

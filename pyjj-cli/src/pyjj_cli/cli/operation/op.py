@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from pyjj_cli.cli import mcp_tags
+
 from ..flags import Flag, add_flags, add_no_graph_flag, add_template_flag
 
 if TYPE_CHECKING:
@@ -90,6 +92,8 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     # `operation` — long form (duplicate of `op` for compatibility)
     p_oplog = sub.add_parser("operation", help="Commands for working with the operation log")
     p_oplog.set_defaults(_handler="pyjj_cli.cli.operation:_op_help")
+    # the same commands as `op`, twice in a tool list
+    mcp_tags.hide(p_oplog)
     oplog_sub = p_oplog.add_subparsers(dest="oplog_command")
     p_oplog_log = oplog_sub.add_parser("log", help="Show the operation log")
     p_oplog_log.add_argument("-n", "--limit", type=int, default=None,

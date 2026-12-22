@@ -3,6 +3,8 @@ from __future__ import annotations
 import argparse
 import sys
 
+from pyjj_cli.cli import mcp_tags
+
 
 def _stub(message: str):
     def _h(args: argparse.Namespace):
@@ -20,12 +22,15 @@ def add_parsers(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> Non
                            action="append", metavar="REVSETS",
                            help=argparse.SUPPRESS)
     p_arrange.set_defaults(_handler="pyjj_cli.commands.rewrite.arrange:arrange")
+    mcp_tags.hide(p_arrange)
     p_gerrit = sub.add_parser("gerrit", help="Interact with Gerrit Code Review")
     p_gerrit.set_defaults(_handler="pyjj_cli.cli.stubs:_stub_gerrit")
+    mcp_tags.hide(p_gerrit)
     p_help = sub.add_parser("help", help="Print this message or the help of the given subcommand(s)")
     p_help.add_argument("topic", nargs="*", metavar="COMMAND",
                         help="Command to describe")
     p_help.set_defaults(_handler="pyjj_cli.cli.stubs:help_command")
+    mcp_tags.hide(p_help)
 
 
 def _stub_gerrit(args: argparse.Namespace):

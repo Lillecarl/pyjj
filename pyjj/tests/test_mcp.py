@@ -43,13 +43,24 @@ def server(tmp_path):
 
 
 @pytest.mark.anyio
-async def test_the_default_set_is_the_everyday_commands(server):
+async def test_tagged_commands_are_not_tools(server):
     params, _ = server
     async with Client(params()) as client:
         names = {t.name for t in (await client.list_tools()).tools}
-    assert {"status", "log", "describe", "git_push", "bookmark_set", "hunk_split"} <= names
-    assert not {"mcp", "python", "arrange", "debug_revset"} & names
-    assert len(names) < 60
+    assert {"status", "log", "describe", "git_push", "bookmark_set", "hunk_split", "op_log"} <= names
+    hidden = {"mcp", "python", "arrange", "debug_revset", "diffedit", "config_edit", "operation_log", "skill_path"}
+    assert not hidden & names
+
+
+@pytest.mark.anyio
+async def test_catalog_mode_and_json_output(server):
+    params, repo = server
+    async with Client(params("--mode", "catalog")) as client:
+        names = sorted(t.name for t in (await client.list_tools()).tools)
+        hunks = await client.call_tool("pyjj", {"command": "hunk list", "_cwd": str(repo)})
+    assert names == ["pyjj", "pyjj_describe"]
+    assert not hunks.is_error, hunks.content[0].text
+    assert "files" in hunks.structured_content["result"]
 
 
 @pytest.mark.anyio

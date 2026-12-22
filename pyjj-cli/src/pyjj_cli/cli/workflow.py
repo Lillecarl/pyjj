@@ -5,6 +5,8 @@ import os
 import sys
 from typing import TYPE_CHECKING
 
+from pyjj_cli.cli import mcp_tags
+
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
@@ -18,6 +20,7 @@ def add_parsers(sub: argparse._SubParsersAction[argparse.ArgumentParser], argv: 
         description="Run a workflow: a `pyjj.Workflow` subclass in a file "
                     "the `pyjj.extensions` config key lists. With no name, "
                     "list them.")
+    mcp_tags.hide(p)
     p.set_defaults(_handler="pyjj_cli.commands.workflow:workflow",
                    _workflow=None)
     # Finding the workflows means reading config and importing the

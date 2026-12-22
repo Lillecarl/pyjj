@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from pyjj_cli.cli import mcp_tags
+
 from ..flags import Flag, add_flags, add_from_flag, add_to_flag
 
 if TYPE_CHECKING:
@@ -11,6 +13,7 @@ if TYPE_CHECKING:
 def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     p = sub.add_parser("diffedit",
                        help="Edit the diff between two revisions in a diff editor")
+    mcp_tags.hide(p)
     # `-r` edits a revision against the merge of its parents; `--from`
     # and `--to` edit the diff between two revisions. Naming one of the
     # latter defaults the other to `@`, and naming none of the three is

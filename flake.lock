@@ -3,11 +3,11 @@
     "argparse2mcp": {
       "flake": false,
       "locked": {
-        "lastModified": 1797854914,
-        "narHash": "sha256-Eh08iije0h0URr1vf0DGfEyj6P/JJ0B2wyGEDhvmRd0=",
+        "lastModified": 1797932870,
+        "narHash": "sha256-mMSPcFqHheaVg1IY5HfwmCxSsAEnhoKSToChqyLQWmQ=",
         "owner": "Lillecarl",
         "repo": "argparse2mcp",
-        "rev": "c3661275b47e4eded65319c944df5a0e87e17a12",
+        "rev": "674fe6431db3a4540d850654a6c5d71db479166a",
         "type": "github"
       },
       "original": {
