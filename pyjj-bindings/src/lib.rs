@@ -3,7 +3,6 @@ use pyo3::prelude::*;
 mod absorb;
 mod annotate;
 mod bisect;
-mod bookmark;
 mod checkout;
 mod commit;
 mod config;
@@ -24,6 +23,7 @@ mod opdiff;
 mod parse_errors;
 mod operation;
 mod oplog;
+mod refs;
 mod repo;
 mod revert;
 mod revset;
@@ -32,7 +32,6 @@ mod run;
 mod secure_config;
 mod settings;
 mod source_symbol;
-mod tag;
 mod tree;
 mod workspace;
 
@@ -54,9 +53,9 @@ mod _native {
     #[pymodule_export]
     use crate::bisect::PyBisector;
     #[pymodule_export]
-    use crate::bookmark::PyBookmark;
+    use crate::refs::PyBookmark;
     #[pymodule_export]
-    use crate::bookmark::PyRemoteBookmark;
+    use crate::refs::PyRemoteBookmark;
     #[pymodule_export]
     use crate::checkout::PyCheckoutStats;
     #[pymodule_export]
@@ -256,9 +255,9 @@ mod _native {
     #[pymodule_export]
     use crate::settings::PyUserSettings;
     #[pymodule_export]
-    use crate::tag::PyRemoteTag;
+    use crate::refs::PyRemoteTag;
     #[pymodule_export]
-    use crate::tag::PyTag;
+    use crate::refs::PyTag;
     #[pymodule_export]
     use crate::tree::PyDiffEntry;
     #[pymodule_export]

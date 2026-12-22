@@ -3,47 +3,70 @@ use pyo3::prelude::*;
 use jj_lib::backend::{ChangeId, CommitId, FileId, Signature, Timestamp, TreeId};
 use jj_lib::object_id::ObjectId as _;
 
-/// A commit's content hash — changes when the commit is rewritten.
-#[pyclass(
-    name = "CommitId",
-    module = "pyjj_bindings",
-    frozen,
-    eq,
-    hash,
-    ord,
-    from_py_object
-)]
-#[derive(Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct PyCommitId(pub(crate) CommitId);
+/// An id type: its `pyclass`, `ord` and `hash` from jj's own, `hex()`, a
+/// constructor from hex and `repr`. `$extra` holds what one id adds.
+macro_rules! py_id {
+    ($(#[$doc:meta])* $py:ident, $inner:ident, $name:literal, { $($extra:tt)* }) => {
+        $(#[$doc])*
+        #[pyclass(
+            name = $name,
+            module = "pyjj_bindings",
+            frozen,
+            eq,
+            hash,
+            ord,
+            from_py_object
+        )]
+        #[derive(Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+        pub struct $py(pub(crate) $inner);
 
-#[pymethods]
-impl PyCommitId {
-    #[new]
-    fn new(hex: &str) -> PyResult<Self> {
-        CommitId::try_from_hex(hex)
-            .map(Self)
-            .ok_or_else(|| super::errors::JjError::new_err(format!("invalid CommitId: {hex}")))
-    }
+        #[pymethods]
+        impl $py {
+            #[new]
+            fn new(hex: &str) -> PyResult<Self> {
+                $inner::try_from_hex(hex).map(Self).ok_or_else(|| {
+                    super::errors::JjError::new_err(format!(concat!("invalid ", $name, ": {}"), hex))
+                })
+            }
 
-    fn hex(&self) -> String {
-        self.0.hex()
-    }
+            fn hex(&self) -> String {
+                self.0.hex()
+            }
 
-    /// First `n` hex characters of the full hex ID, or all of it when `n`
-    /// is longer.
-    fn short(&self, n: usize) -> String {
-        let mut hex = self.0.hex();
-        hex.truncate(n);
-        hex
-    }
+            fn __repr__(&self) -> String {
+                format!(concat!($name, "({})"), self.0.hex())
+            }
 
-    fn __repr__(&self) -> String {
-        format!("CommitId({})", self.0.hex())
-    }
+            $($extra)*
+        }
+    };
+}
 
-    fn __str__(&self) -> String {
-        self.0.hex()
+py_id! {
+    /// A commit's content hash — changes when the commit is rewritten.
+    PyCommitId, CommitId, "CommitId", {
+        /// First `n` hex characters of the full hex ID, or all of it when `n`
+        /// is longer.
+        fn short(&self, n: usize) -> String {
+            let mut hex = self.0.hex();
+            hex.truncate(n);
+            hex
+        }
+
+        fn __str__(&self) -> String {
+            self.0.hex()
+        }
     }
+}
+
+py_id! {
+    /// A tree object identifier.
+    PyTreeId, TreeId, "TreeId", {}
+}
+
+py_id! {
+    /// A file content identifier.
+    PyFileId, FileId, "FileId", {}
 }
 
 impl From<CommitId> for PyCommitId {
@@ -105,68 +128,6 @@ impl PyChangeId {
 impl From<ChangeId> for PyChangeId {
     fn from(id: ChangeId) -> Self {
         Self(id)
-    }
-}
-
-/// A tree object identifier.
-#[pyclass(
-    name = "TreeId",
-    module = "pyjj_bindings",
-    frozen,
-    eq,
-    hash,
-    ord,
-    from_py_object
-)]
-#[derive(Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct PyTreeId(pub(crate) TreeId);
-
-#[pymethods]
-impl PyTreeId {
-    #[new]
-    fn new(hex: &str) -> PyResult<Self> {
-        TreeId::try_from_hex(hex)
-            .map(Self)
-            .ok_or_else(|| super::errors::JjError::new_err(format!("invalid TreeId: {hex}")))
-    }
-
-    fn hex(&self) -> String {
-        self.0.hex()
-    }
-
-    fn __repr__(&self) -> String {
-        format!("TreeId({})", self.0.hex())
-    }
-}
-
-/// A file content identifier.
-#[pyclass(
-    name = "FileId",
-    module = "pyjj_bindings",
-    frozen,
-    eq,
-    hash,
-    ord,
-    from_py_object
-)]
-#[derive(Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct PyFileId(pub(crate) FileId);
-
-#[pymethods]
-impl PyFileId {
-    #[new]
-    fn new(hex: &str) -> PyResult<Self> {
-        FileId::try_from_hex(hex)
-            .map(Self)
-            .ok_or_else(|| super::errors::JjError::new_err(format!("invalid FileId: {hex}")))
-    }
-
-    fn hex(&self) -> String {
-        self.0.hex()
-    }
-
-    fn __repr__(&self) -> String {
-        format!("FileId({})", self.0.hex())
     }
 }
 

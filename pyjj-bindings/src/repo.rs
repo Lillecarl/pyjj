@@ -14,7 +14,7 @@ use jj_lib::ref_name::RemoteName;
 use jj_lib::repo::{MutableRepo, ReadonlyRepo, Repo};
 use jj_lib::transaction::Transaction;
 
-use crate::bookmark::PyBookmark;
+use crate::refs::{PyBookmark, PyRemoteBookmark, PyRemoteTag, PyTag};
 use crate::commit::{PyCommit, PyReadonlyRepo};
 use crate::errors::{
     map_backend_err, map_index_err, map_py_err, map_repo_load_err, map_transaction_err,
@@ -38,38 +38,27 @@ fn local_bookmark(view: &jj_lib::view::View, name: &str) -> Option<PyBookmark> {
     (!target.is_absent()).then(|| PyBookmark::from_target(name, target))
 }
 
-fn local_tags(view: &jj_lib::view::View) -> Vec<crate::tag::PyTag> {
+fn local_tags(view: &jj_lib::view::View) -> Vec<PyTag> {
     view.local_tags()
-        .map(|(name, target)| crate::tag::PyTag::from_target(name, target))
+        .map(|(name, target)| PyTag::from_target(name, target))
         .collect()
 }
 
-fn local_tag(view: &jj_lib::view::View, name: &str) -> Option<crate::tag::PyTag> {
+fn local_tag(view: &jj_lib::view::View, name: &str) -> Option<PyTag> {
     let name = RefName::new(name);
     let target = view.get_local_tag(name);
-    (!target.is_absent()).then(|| crate::tag::PyTag::from_target(name, target))
+    (!target.is_absent()).then(|| PyTag::from_target(name, target))
 }
 
-fn remote_bookmarks(view: &jj_lib::view::View) -> Vec<crate::bookmark::PyRemoteBookmark> {
+fn remote_bookmarks(view: &jj_lib::view::View) -> Vec<PyRemoteBookmark> {
     view.all_remote_bookmarks()
-        .map(|(symbol, remote_ref)| {
-            let (removed_targets, added_targets) =
-                crate::bookmark::conflict_sides(&remote_ref.target);
-            crate::bookmark::PyRemoteBookmark {
-                name: symbol.name.as_str().to_string(),
-                remote: symbol.remote.as_str().to_string(),
-                target_ids: remote_ref.target.present_adds().map(Into::into).collect(),
-                removed_ids: remote_ref
-                    .target
-                    .present_removes()
-                    .map(Into::into)
-                    .collect(),
-                removed_targets,
-                added_targets,
-                has_conflict: !remote_ref.target.is_resolved(),
-                tracked: remote_ref.is_tracked(),
-            }
-        })
+        .map(|(symbol, remote_ref)| PyRemoteBookmark::from_ref(symbol, remote_ref))
+        .collect()
+}
+
+fn remote_tags(view: &jj_lib::view::View) -> Vec<PyRemoteTag> {
+    view.all_remote_tags()
+        .map(|(symbol, remote_ref)| PyRemoteTag::from_ref(symbol, remote_ref))
         .collect()
 }
 
@@ -419,7 +408,7 @@ impl PyReadonlyRepo {
     /// A colocated repository has a `git` remote, so a bookmark that
     /// has been exported appears here as well as in `bookmarks()`. jj
     /// prints both wherever it lists a commit's refs.
-    fn remote_bookmarks(&self) -> Vec<crate::bookmark::PyRemoteBookmark> {
+    fn remote_bookmarks(&self) -> Vec<PyRemoteBookmark> {
         remote_bookmarks(self.inner.view())
     }
 
@@ -476,7 +465,7 @@ impl PyReadonlyRepo {
     /// All local tags, in lexicographical order. Tags are typically
     /// populated by `git_import_refs()` from real Git tags, though nothing
     /// prevents setting them by hand via `Transaction.set_tag()`.
-    fn tags(&self) -> Vec<crate::tag::PyTag> {
+    fn tags(&self) -> Vec<PyTag> {
         local_tags(self.inner.view())
     }
 
@@ -485,33 +474,12 @@ impl PyReadonlyRepo {
     /// The mirror of `remote_bookmarks()`: a colocated repository has a
     /// `git` remote, so a tag the repository exported appears here as
     /// well as in `tags()`. `jj tag list --all-remotes` lists both.
-    fn remote_tags(&self) -> Vec<crate::tag::PyRemoteTag> {
-        self.inner
-            .view()
-            .all_remote_tags()
-            .map(|(symbol, remote_ref)| {
-                let (removed_targets, added_targets) =
-                    crate::bookmark::conflict_sides(&remote_ref.target);
-                crate::tag::PyRemoteTag {
-                    name: symbol.name.as_str().to_string(),
-                    remote: symbol.remote.as_str().to_string(),
-                    target_ids: remote_ref.target.present_adds().map(Into::into).collect(),
-                    removed_ids: remote_ref
-                        .target
-                        .present_removes()
-                        .map(Into::into)
-                        .collect(),
-                    removed_targets,
-                    added_targets,
-                    has_conflict: !remote_ref.target.is_resolved(),
-                    tracked: remote_ref.is_tracked(),
-                }
-            })
-            .collect()
+    fn remote_tags(&self) -> Vec<PyRemoteTag> {
+        remote_tags(self.inner.view())
     }
 
     /// The named local tag, or `None` if it doesn't exist.
-    fn get_tag(&self, name: &str) -> Option<crate::tag::PyTag> {
+    fn get_tag(&self, name: &str) -> Option<PyTag> {
         local_tag(self.inner.view(), name)
     }
 
@@ -1043,8 +1011,13 @@ impl PyTransaction {
 
     /// All remote-tracking bookmarks as currently seen within this
     /// transaction.
-    fn remote_bookmarks(&self) -> PyResult<Vec<crate::bookmark::PyRemoteBookmark>> {
+    fn remote_bookmarks(&self) -> PyResult<Vec<PyRemoteBookmark>> {
         with_mut_repo(self, |mut_repo| Ok(remote_bookmarks(mut_repo.view())))
+    }
+
+    /// All remote tags as currently seen within this transaction.
+    fn remote_tags(&self) -> PyResult<Vec<PyRemoteTag>> {
+        with_mut_repo(self, |mut_repo| Ok(remote_tags(mut_repo.view())))
     }
 
     /// `ReadonlyRepo.shortest_commit_id_prefix_len()`, among the commits
@@ -1105,12 +1078,12 @@ impl PyTransaction {
 
     /// The named local tag as currently seen within this transaction, or
     /// `None` if it doesn't exist.
-    fn get_tag(&self, name: &str) -> PyResult<Option<crate::tag::PyTag>> {
+    fn get_tag(&self, name: &str) -> PyResult<Option<PyTag>> {
         with_mut_repo(self, |mut_repo| Ok(local_tag(mut_repo.view(), name)))
     }
 
     /// All local tags as currently seen within this transaction.
-    fn tags(&self) -> PyResult<Vec<crate::tag::PyTag>> {
+    fn tags(&self) -> PyResult<Vec<PyTag>> {
         with_mut_repo(self, |mut_repo| Ok(local_tags(mut_repo.view())))
     }
 
