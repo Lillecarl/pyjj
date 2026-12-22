@@ -453,6 +453,9 @@ class AsyncRepo:
                 self._sync.clean_workspaces, older_than=older_than, grace=grace,
                 dry_run=dry_run))
 
+    async def freshness(self) -> Literal["fresh", "stale", "sibling-operation"]:
+        return await self._run(self._sync.freshness)
+
     async def update_stale(self) -> AsyncCommit | None:
         with self._exclusive("update_stale"):
             fresh = await _own_thread(self._sync.update_stale)

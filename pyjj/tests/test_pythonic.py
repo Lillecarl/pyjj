@@ -1541,7 +1541,9 @@ def test_update_stale_recovers_a_working_copy_rewritten_elsewhere(repo, tmp_path
         pyjj.open(tmp_path / "second")
     assert "update_stale" in "\n".join(refused.value.__notes__)
     stale = pyjj.open(tmp_path / "second", snapshot=False)
+    assert stale.freshness() == "stale"
     fresh = stale.update_stale()
+    assert stale.freshness() == "fresh"
     assert fresh is not None
     assert stale.working_copy == fresh
     assert not (tmp_path / "second" / "edit.txt").exists()

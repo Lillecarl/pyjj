@@ -16,7 +16,8 @@ use jj_lib::repo_path::RepoPathBuf;
 use jj_lib::rewrite::merge_commit_trees;
 use jj_lib::simple_workspace_store::SimpleWorkspaceStore;
 use jj_lib::workspace::{
-    DefaultWorkspaceLoaderFactory, WorkingCopyFactories, Workspace, WorkspaceLoaderFactory as _,
+    DefaultWorkspaceLoaderFactory, LockedWorkspace, WorkingCopyFactories, WorkingCopyFreshness,
+    Workspace, WorkspaceLoaderFactory as _,
 };
 // The store *trait* moved to `jj-core` in 0.46 and is re-exported as
 // `jj_lib::workspace_store` -- this split import is correct as-is,
@@ -244,6 +245,28 @@ impl PyWorkspace {
         crate::checkout::check_out(&mut new_ws, &py_repo, &fresh_commit)?;
         Ok((Self::new(new_ws), py_repo))
     }
+}
+
+fn desired_wc_commit(ws: &Workspace, repo: &PyReadonlyRepo) -> PyResult<Commit> {
+    let id = repo
+        .inner
+        .view()
+        .get_wc_commit_id(ws.workspace_name())
+        .ok_or_else(|| JjError::new_err("workspace has no working-copy commit in this repo"))?;
+    pollster::block_on(repo.inner.store().get_commit_async(id)).map_err(map_backend_err)
+}
+
+fn check_stale(
+    locked_ws: &mut LockedWorkspace<'_>,
+    desired: &Commit,
+    repo: &PyReadonlyRepo,
+) -> PyResult<WorkingCopyFreshness> {
+    pollster::block_on(WorkingCopyFreshness::check_stale(
+        locked_ws.locked_wc(),
+        desired,
+        &repo.inner,
+    ))
+    .map_err(crate::errors::map_py_err)
 }
 
 /// What `jj git clone` removes when the clone fails, so a retry finds the
@@ -821,6 +844,26 @@ impl PyWorkspace {
         })
     }
 
+    /// Whether the working copy is behind `repo`'s view of it, by the
+    /// check `update_stale` makes, without writing anything: `"fresh"`,
+    /// `"stale"`, or `"sibling-operation"` when the operation it recorded
+    /// is not in `repo`'s operation log. A working copy whose files match
+    /// the target commit is fresh at any operation.
+    #[pyo3(signature = (repo) -> "typing.Literal['fresh', 'stale', 'sibling-operation']")]
+    fn freshness(&self, py: Python<'_>, repo: &PyReadonlyRepo) -> PyResult<&'static str> {
+        self.with_ws(py, move |inner| {
+            let desired_commit = desired_wc_commit(inner, repo)?;
+            let mut locked_ws = pollster::block_on(inner.start_working_copy_mutation())
+                .map_err(map_working_copy_err)?;
+            let freshness = check_stale(&mut locked_ws, &desired_commit, repo)?;
+            Ok(match freshness {
+                WorkingCopyFreshness::Fresh | WorkingCopyFreshness::Updated(_) => "fresh",
+                WorkingCopyFreshness::WorkingCopyStale => "stale",
+                WorkingCopyFreshness::SiblingOperation => "sibling-operation",
+            })
+        })
+    }
+
     /// Whether the files on disk differ from what the working copy last
     /// recorded, without writing an operation. Answers for a stale working
     /// copy too. See `pyjj_bindings.checkout::has_unrecorded_changes`.
@@ -926,29 +969,10 @@ impl PyWorkspace {
         repo: &PyReadonlyRepo,
     ) -> PyResult<Option<crate::checkout::PyCheckoutStats>> {
         let stats = self.with_ws(py, move |inner| {
-            let wc_commit_id = repo
-                .inner
-                .view()
-                .get_wc_commit_id(inner.workspace_name())
-                .ok_or_else(|| {
-                    JjError::new_err("workspace has no working-copy commit in this repo")
-                })?;
-            let desired_commit =
-                pollster::block_on(repo.inner.store().get_commit_async(wc_commit_id))
-                    .map_err(map_backend_err)?;
-
+            let desired_commit = desired_wc_commit(inner, repo)?;
             let mut locked_ws = pollster::block_on(inner.start_working_copy_mutation())
                 .map_err(map_working_copy_err)?;
-            let freshness =
-                pollster::block_on(jj_lib::workspace::WorkingCopyFreshness::check_stale(
-                    locked_ws.locked_wc(),
-                    &desired_commit,
-                    &repo.inner,
-                ))
-                .map_err(|err| JjError::new_err(err.to_string()))?;
-
-            use jj_lib::workspace::WorkingCopyFreshness;
-            match freshness {
+            match check_stale(&mut locked_ws, &desired_commit, repo)? {
                 WorkingCopyFreshness::Fresh | WorkingCopyFreshness::Updated(_) => {
                     drop(locked_ws);
                     Ok(None)

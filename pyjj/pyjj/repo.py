@@ -565,6 +565,14 @@ class Repo:
         self.reload()
         return None if checked_out is None else self.wrap(checked_out)
 
+    def freshness(self) -> Literal["fresh", "stale", "sibling-operation"]:
+        """Whether another workspace's write left these files behind,
+        read-only: ``"stale"`` when `update_stale` would check something
+        out, ``"sibling-operation"`` when it would refuse, because the
+        operation the files were last updated at is not in the operation
+        log. A `@` that moved to a commit with the same files is fresh."""
+        return self.workspace.freshness(self.workspace.load_at_head())
+
     @property
     def sparse_patterns(self) -> tuple[str, ...] | None:
         """The paths this working copy holds, as `jj sparse list` gives
