@@ -52,7 +52,7 @@ from ..common import (
     unpushed,
     use_color,
 )
-from ..graph_log import GraphLog, log_edges
+from ..graph_log import Rows, log_edges, write
 
 if TYPE_CHECKING:
     import argparse
@@ -198,15 +198,6 @@ def _dot_attributes(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings
     return attributes
 
 
-def _write(text: str) -> None:
-    """One piece of output, through the byte stream.
-
-    A row can carry a patch, and file content need not be text, so the
-    spans hold it decoded with `surrogateescape` and this puts it back.
-    """
-    sys.stdout.buffer.write(text.encode("utf-8", "surrogateescape"))
-
-
 def _local(timestamp: pyjj.raw.Timestamp, fmt: str) -> str:
     """A timestamp in the zone it was stamped in."""
     tz = datetime.timezone(
@@ -295,7 +286,6 @@ def log(args: argparse.Namespace) -> int:
         # diff, so this pair may name no format at all.
         formats = _diff_formats_for_log(args, getattr(args, "patch", False))
         with_diff = formats != (None, None)
-        coloured = use_color(settings)
 
         given = (getattr(args, "template", None)
                  or _pyjj_template(settings, "log"))
@@ -305,16 +295,14 @@ def log(args: argparse.Namespace) -> int:
                                                  _BUILTINS))
         short_year = not _spans_millennia(nodes)
 
-        graph = (None if no_graph or dot
-                 else GraphLog(settings, "log commit node", coloured=coloured))
+        rows = Rows(settings, "log commit node", coloured=use_color(settings),
+                    dot=dot, no_graph=no_graph)
         synthetic = bool(settings.get_bool("ui.log-synthetic-elided-nodes"))
-        dot_labels: dict[str, str] = {}
         dot_attrs: dict[str, dict[str, str]] = {}
         # One pass over the remote refs, not one per row.
         dot_remotes = (remote_state(repo) if {"remote_bookmarks",
                                               "unpushed_bookmarks"}
                        & set(dot_fields) else {})
-        sys.stdout.flush()
         for hex_id, edges in items:
             commit = by_id[hex_id].commit
             root = not commit.parent_ids
@@ -330,36 +318,22 @@ def log(args: argparse.Namespace) -> int:
                              hex_id in all_wc_ids, hex_id in wc_ids),
                     dot_fields, paths, names, dot_remotes)
 
-            def emit(lines: Sequence[Line], indent: bool = True) -> None:
-                """One row, buffered: renderdag takes a finished string.
+            def patch() -> str:
+                return _diff_bytes(
+                    args, ws, settings, _diff_base(repo, settings, commit),
+                    commit, paths, formats,
+                ).decode("utf-8", "surrogateescape")
 
-                jj writes the patch into the same buffer as the row, so the
-                graph column runs down beside the diff. File content is
-                bytes and need not be text, so the row goes out through
-                `stdout.buffer` once it carries a diff.
-                """
-                text = render_block(lines, "log commit", coloured and not dot)
-                if dot:
-                    dot_labels[hex_id] = text
-                    return
-                patch = ""
-                if with_diff:
-                    patch = _diff_bytes(
-                        args, ws, settings, _diff_base(repo, settings, commit),
-                        commit, paths, formats,
-                    ).decode("utf-8", "surrogateescape")
-                if graph is None:
-                    head, _, rest = text.partition("\n")
-                    out = head + "\n"
-                    for line in rest.splitlines():
-                        out += f"  {line}\n" if indent else f"{line}\n"
-                    _write(out + patch)
-                    return
+            def emit(lines: Sequence[Line], indent: bool = True) -> None:
+                text = render_block(lines, "log commit", rows.coloured)
+                if no_graph and not dot:
+                    head, *rest = text.split("\n", 1)
+                    text = "\n".join([head, *(
+                        f"  {line}" if indent else line
+                        for line in "".join(rest).splitlines())])
                 drawn, elided = log_edges(edges, synthetic=synthetic)
-                _write(graph.row(hex_id, drawn, _commit_glyph(kind), kind,
-                                 f"{text}\n{patch}" if patch else text))
-                for target in elided:
-                    _write(graph.elided(target))
+                rows.row(hex_id, drawn, _commit_glyph(kind), kind, text,
+                         patch if with_diff else None, elided)
 
             if jinja_template is not None:
                 rendered = jinja_template.render(_context(
@@ -399,13 +373,13 @@ def log(args: argparse.Namespace) -> int:
         if dot:
             if getattr(args, "dot_key", "commit_id") == "change_id":
                 keys = _dot_keys(repo, items, by_id)
-                _write(render_dot(
+                write(render_dot(
                     _rekey(items, keys),
-                    {keys[hex_id]: text for hex_id, text in dot_labels.items()},
+                    {keys[hex_id]: text for hex_id, text in rows.dot_labels.items()},
                     attributes={keys[hex_id]: attrs
                                 for hex_id, attrs in dot_attrs.items()}))
             else:
-                _write(render_dot(items, dot_labels, attributes=dot_attrs))
+                write(render_dot(items, rows.dot_labels, attributes=dot_attrs))
         sys.stdout.buffer.flush()
         return 0
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import sys
 from typing import TYPE_CHECKING
 
@@ -22,7 +23,7 @@ from ..common import (
     read_repo,
     use_color,
 )
-from ..graph_log import GraphLog
+from ..graph_log import Rows, write
 from .op_diff import print_operation_diff
 
 if TYPE_CHECKING:
@@ -223,7 +224,6 @@ def op_log(args: argparse.Namespace) -> int:
 
         current_id = repo.operation.id
         shape, template = _shape(settings, ws, args, "op_log")
-        coloured = use_color(settings)
         by_id = {op.id: op for op in ops}
         items = [(op.id, [(parent, "direct") for parent in op.parent_ids])
                  for op in ops]
@@ -236,40 +236,22 @@ def op_log(args: argparse.Namespace) -> int:
         formats = _diff_formats_for_log(args, getattr(args, "patch", False))
         with_diff = getattr(args, "op_diff", False) or formats != (None, None)
 
-        def body(op_id: str) -> str:
-            if not with_diff:
-                return ""
-            return _op_diff_text(args, settings, ws, repo, by_id[op_id])
-
-        if dot:
-            labels = {op_id: render_operation(by_id[op_id], op_id == current_id,
-                                              shape, template, "op_log", False)
-                      for op_id, _edges in items}
-            attrs = {op_id: _dot_attributes(by_id[op_id], op_id == current_id,
-                                            dot_fields)
-                     for op_id, _edges in items} if dot_fields else {}
-            sys.stdout.write(render_dot(items, labels, name="op_log",
-                                        attributes=attrs))
-            return 0
-
-        if getattr(args, "no_graph", False):
-            for op_id, _edges in items:
-                sys.stdout.write(render_operation(
-                    by_id[op_id], op_id == current_id, shape, template,
-                    "op_log", coloured) + "\n")
-                sys.stdout.write(body(op_id))
-            return 0
-
-        graph = GraphLog(settings, "op_log operation node", coloured=coloured)
+        rows = Rows(settings, "op_log operation node", coloured=use_color(settings),
+                    dot=dot, no_graph=getattr(args, "no_graph", False))
         for op_id, edges in items:
             # An edge to an operation outside the set is not drawn: under
             # `--limit` the oldest row shown still has a parent, and jj
             # leaves its lane running rather than closing it.
             current = op_id == current_id
-            text = render_operation(by_id[op_id], current, shape, template,
-                                    "op_log", coloured)
-            patch = body(op_id)
-            sys.stdout.write(graph.row(
-                op_id, edges, "@" if current else "○", "current_operation" if current else "",
-                f"{text}\n{patch}" if patch else text))
+            patch = functools.partial(_op_diff_text, args, settings, ws, repo, by_id[op_id])
+            rows.row(op_id, edges, "@" if current else "○",
+                     "current_operation" if current else "",
+                     render_operation(by_id[op_id], current, shape, template, "op_log",
+                                      rows.coloured),
+                     patch if with_diff else None)
+        if dot:
+            attrs = {op_id: _dot_attributes(by_id[op_id], op_id == current_id, dot_fields)
+                     for op_id, _edges in items} if dot_fields else {}
+            write(render_dot(items, rows.dot_labels, name="op_log", attributes=attrs))
+        sys.stdout.buffer.flush()
         return 0

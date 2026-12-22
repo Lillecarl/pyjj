@@ -1,15 +1,17 @@
-"""The graph beside a listing's rows, drawn as `ui.graph.style` asks."""
+"""A listing's rows, and the graph beside them, drawn as `ui.graph.style`
+asks."""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Final
+import sys
+from typing import TYPE_CHECKING, Final, Literal, cast
 
 import pyjj
 
 from ..formatter import render_block
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
 #: How jj's `builtin_*_node_ascii` templates spell each node.
 _ASCII: Final = {"◆": "+", "×": "x", "○": "o"}
@@ -30,7 +32,9 @@ class GraphLog:
 
     def __init__(self, settings: pyjj.raw.UserSettings, node_labels: str, *,
                  coloured: bool, ascii_nodes: bool = True) -> None:
-        style = settings.get_string("ui.graph.style") or "curved"
+        # The renderer refuses any other name.
+        style = cast("Literal['curved', 'square', 'ascii', 'ascii-large']",
+                     settings.get_string("ui.graph.style") or "curved")
         self._renderer = pyjj.raw.GraphRenderer(style)
         self._ascii = ascii_nodes and style.startswith("ascii")
         self._node_labels = node_labels
@@ -48,6 +52,52 @@ class GraphLog:
         """The row for what a revset leaves out above `target`."""
         text = render_block([[(ELIDED_TEXT, "elided")]], "", self._coloured)
         return self.row(elided_key(target), [(target, "direct")], ELIDED_GLYPH, "elided", text)
+
+
+class Rows:
+    """Prints `log`, `op log` and `evolog` rows one at a time: beside the
+    graph, without one (`--no-graph`), or into `dot_labels` for `--dot`,
+    which draws them all at the end.
+
+    `coloured` is what a caller renders its text with. A DOT label
+    carries no colour.
+    """
+
+    def __init__(self, settings: pyjj.raw.UserSettings, node_labels: str, *,
+                 coloured: bool, dot: bool, no_graph: bool) -> None:
+        self.coloured = coloured and not dot
+        self.dot_labels: dict[str, str] = {}
+        self._dot = dot
+        # What went through the text layer comes first.
+        sys.stdout.flush()
+        self._graph = (None if dot or no_graph
+                       else GraphLog(settings, node_labels, coloured=coloured))
+
+    def row(self, key: str, edges: Sequence[tuple[str, str]], glyph: str, labels: str,
+            text: str, patch: Callable[[], str] | None = None,
+            elided: Sequence[str] = ()) -> None:
+        """`text`, then `patch` in the same buffer, so the graph column runs
+        down beside the diff. `--dot` never computes the patch. `elided`
+        are the targets `log_edges` gave."""
+        if self._dot:
+            self.dot_labels[key] = text
+            return
+        body = patch() if patch is not None else ""
+        if self._graph is None:
+            write(f"{text}\n{body}")
+            return
+        write(self._graph.row(key, edges, glyph, labels, f"{text}\n{body}" if body else text))
+        for target in elided:
+            write(self._graph.elided(target))
+
+
+def write(text: str) -> None:
+    """One piece of output, through the byte stream.
+
+    A row can carry a patch, and file content need not be text, so the
+    spans hold it decoded with `surrogateescape` and this puts it back.
+    """
+    sys.stdout.buffer.write(text.encode("utf-8", "surrogateescape"))
 
 
 def elided_key(target: str) -> str:

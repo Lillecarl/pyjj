@@ -33,7 +33,7 @@ from ..common import (
     read_repo,
     use_color,
 )
-from ..graph_log import GraphLog
+from ..graph_log import Rows, write
 
 if TYPE_CHECKING:
     import argparse
@@ -125,11 +125,9 @@ def evolog(args: argparse.Namespace) -> int:
     jinja_template = (None if builtin or not given
                       else _resolve_template(settings, ws, args, "evolog"))
 
-    dot_labels: dict[str, str] = {}
     dot_attrs: dict[str, dict[str, str]] = {}
-    coloured = use_color(settings)
-    graph = (None if no_graph or dot
-             else GraphLog(settings, "evolog commit node", coloured=coloured))
+    rows = Rows(settings, "evolog commit node", coloured=use_color(settings),
+                dot=dot, no_graph=no_graph)
     # jj's `current_working_copy` asks about this workspace alone,
     # which is what makes a row bold and its glyph an `@`.
     current_wc = repo.view().get(ws.workspace_name)
@@ -140,7 +138,6 @@ def evolog(args: argparse.Namespace) -> int:
     tags_by_commit = _summary_tags(repo)
     immutable = _immutable_ids(repo, settings,
                                [entry.commit for entry in entries])
-    sys.stdout.flush()
     for hex_id, edges in items:
         entry = by_id[hex_id]
         commit = entry.commit
@@ -158,24 +155,14 @@ def evolog(args: argparse.Namespace) -> int:
                 for field in dot_fields
             }
 
-        def emit(lines: Sequence[Line | list[tuple[str, str]]]) -> None:
-            """One row, buffered: renderdag takes a finished string.
+        def patch() -> str:
+            return _patch_bytes(args, ws, settings, repo, entry, formats
+                                ).decode("utf-8", "surrogateescape")
 
-            The patch goes into the same buffer as the row, so the
-            graph column runs down beside it, exactly as `log` does.
-            """
-            text = render_block(lines, "evolog", coloured and not dot)
-            if dot:
-                dot_labels[hex_id] = text
-                return
-            patch = "" if not with_diff else _patch_bytes(
-                args, ws, settings, repo, entry, formats,
-            ).decode("utf-8", "surrogateescape")
-            if graph is None:
-                _write(text + "\n" + patch)
-                return
-            _write(graph.row(hex_id, edges, _commit_glyph(kind), kind,
-                             f"{text}\n{patch}" if patch else text))
+        def emit(lines: Sequence[Line | list[tuple[str, str]]]) -> None:
+            rows.row(hex_id, edges, _commit_glyph(kind), kind,
+                     render_block(lines, "evolog", rows.coloured),
+                     patch if with_diff else None)
 
         if jinja_template is not None:
             rendered = jinja_template.render(_context(repo, settings, commit, operation))
@@ -202,19 +189,10 @@ def evolog(args: argparse.Namespace) -> int:
         emit(lines)
 
     if dot:
-        _write(render_dot(items, dot_labels, name="evolog",
+        write(render_dot(items, rows.dot_labels, name="evolog",
                           attributes=dot_attrs))
     sys.stdout.buffer.flush()
     return 0
-
-
-def _write(text: str) -> None:
-    """One piece of output, through the byte stream.
-
-    A row can carry a patch, and file content need not be text, so the
-    spans hold it decoded with `surrogateescape` and this puts it back.
-    """
-    sys.stdout.buffer.write(text.encode("utf-8", "surrogateescape"))
 
 
 def _patch_bytes(args: argparse.Namespace, ws: pyjj.raw.Workspace, settings: pyjj.raw.UserSettings, repo: pyjj.raw.ReadonlyRepo,
