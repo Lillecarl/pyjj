@@ -236,6 +236,8 @@ mod _native {
     #[pymodule_export]
     use crate::rewrite::PyMoveCommitsStats;
     #[pymodule_export]
+    use crate::rewrite::PyRewrittenSignatures;
+    #[pymodule_export]
     use crate::run::PyRunPool;
     #[pymodule_export]
     use crate::run::PyRunSlot;

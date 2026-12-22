@@ -822,6 +822,55 @@ pub fn rebase(
     })
 }
 
+/// What `Transaction.rewrite_signatures()` wrote.
+#[pyclass(name = "RewrittenSignatures", module = "pyjj_bindings", frozen, get_all)]
+pub struct PyRewrittenSignatures {
+    /// `(old, new)` for every target, parents first.
+    targets: Vec<(PyCommitId, PyCommit)>,
+    /// `(old, new)` for every descendant put onto its new parent. Its
+    /// tree is unchanged.
+    reparented: Vec<(PyCommitId, PyCommitId)>,
+}
+
+/// The rewrite `jj sign`, `jj unsign` and `jj git push` share: one pass
+/// over `targets` and their descendants, so a target under another
+/// target is written once, with the behavior asked for.
+pub fn rewrite_signatures(
+    mut_repo: &mut MutableRepo,
+    targets: Vec<PyCommitId>,
+    behavior: jj_lib::settings::SignBehavior,
+    key: Option<String>,
+) -> PyResult<PyRewrittenSignatures> {
+    let roots: Vec<CommitId> = targets.into_iter().map(|id| id.0).collect();
+    for id in &roots {
+        reject_root(mut_repo, id)?;
+    }
+    let wanted: HashSet<CommitId> = roots.iter().cloned().collect();
+    let mut written = Vec::new();
+    let mut reparented = Vec::new();
+    pollster::block_on(mut_repo.transform_descendants(roots, async |rewriter| {
+        let old_id = rewriter.old_commit().id().clone();
+        let builder = rewriter.reparent().await;
+        if wanted.contains(&old_id) {
+            let builder = match &key {
+                Some(key) => builder.set_sign_key_override(key.clone()),
+                None => builder,
+            };
+            let commit = builder.set_sign_behavior(behavior).write().await?;
+            written.push((PyCommitId(old_id), PyCommit { inner: commit, _repo: None }));
+        } else {
+            let commit = builder.write().await?;
+            reparented.push((PyCommitId(old_id), PyCommitId(commit.id().clone())));
+        }
+        Ok(())
+    }))
+    .map_err(map_backend_err)?;
+    Ok(PyRewrittenSignatures {
+        targets: written,
+        reparented,
+    })
+}
+
 /// Result of `Transaction.move_commits()`: counts mirroring `jj rebase`'s
 /// own post-rebase summary line.
 #[pyclass(name = "MoveCommitsStats", frozen, get_all)]

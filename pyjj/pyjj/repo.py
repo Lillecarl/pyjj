@@ -1944,20 +1944,21 @@ class Transaction:
             self._atomic._finish(written)
         return self._done(written)[0]
 
-    def sign(self, revisions: RevsetLike | None = None) -> list[Commit]:
-        """`jj sign -r REVISIONS`: sign each with the key `signing.key`
-        names, through `signing.backend`. With no `revisions`, sign what
+    def sign(self, revisions: RevsetLike | None = None, *,
+             key: str | None = None) -> list[Commit]:
+        """`jj sign -r REVISIONS`: sign each with `key`, else the key
+        `signing.key` names, through `signing.backend`. With no
+        `revisions`, sign what
         `revsets.sign` names, as jj does (by default every mutable
         ancestor of ``@``). Raises `PyjjError` when no backend is
         configured. Returns the signed commits."""
-        backend = self._repo.config("signing.backend")
-        if not backend or backend == "none":
+        if not _signing.can_sign(self.settings):
             raise _session.PyjjError("no signing backend configured (signing.backend)")
         if revisions is None:
             revisions = self._repo.config("revsets.sign") or "none()"
         targets = self._resolve_all(revisions)
         self._atomic._guard([c.raw for c in targets])
-        return self._resign(targets, "force")
+        return self._resign(targets, "force", key)
 
     def unsign(self, revisions: RevsetLike) -> list[Commit]:
         """`jj unsign -r REVISIONS`: drop each signature. Unsigned
@@ -2070,13 +2071,10 @@ class Transaction:
             (target,) = found
         return self.edit(target) if edit else self.new(target)
 
-    def _resign(self, targets: list[Commit],
-                behavior: Literal["drop", "force"]) -> list[Commit]:
-        ordered = self._evaluate(_text(targets))
-        written = _signing.rewrite(self.raw, self.settings, self._raw_repo,
-                                   [c.raw for c in ordered], behavior)
-        # Followers keep their trees; only their parents changed.
-        self._atomic._finish(*written)
+    def _resign(self, targets: list[Commit], behavior: Literal["drop", "force"],
+                key: str | None = None) -> list[Commit]:
+        written = _signing.rewrite(self.raw, [c.raw for c in targets], behavior, key)
+        self._atomic._finish(*(commit for _old, commit in written.targets))
         return [self._follow(c) for c in targets]
 
 

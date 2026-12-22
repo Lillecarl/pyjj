@@ -443,7 +443,8 @@ def add_config_file_flag(parser: argparse.ArgumentParser) -> None:
 
 
 def add_key_flag(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--key", dest="key", default=None, help=argparse.SUPPRESS)
+    parser.add_argument("--key", dest="key", default=None, metavar="KEY",
+                        help="The key used for signing")
 
 
 def add_author_flag(parser: argparse.ArgumentParser) -> None:

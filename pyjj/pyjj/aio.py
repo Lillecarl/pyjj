@@ -916,9 +916,10 @@ class AsyncTransaction:
             filesets, revision=_resolved(revision),
             restore_descendants=restore_descendants)))
 
-    async def sign(self, revisions: AsyncRevsetLike | None = None) -> list[AsyncCommit]:
+    async def sign(self, revisions: AsyncRevsetLike | None = None, *,
+                   key: str | None = None) -> list[AsyncCommit]:
         return self._wrap_all(await self._run(
-            lambda: self._sync.sign(_maybe(revisions))))
+            lambda: self._sync.sign(_maybe(revisions), key=key)))
 
     async def metaedit(self, revisions: AsyncRevsetLike = "@", *, message: str | None = None,
                        author: tuple[str, str] | None = None, update_author: bool = False,

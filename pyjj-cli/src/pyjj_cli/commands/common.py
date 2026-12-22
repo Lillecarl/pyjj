@@ -1536,66 +1536,40 @@ def _report_conflicted_bookmarks(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw
                 _print_ref(repo, settings, local, tracked=remotes, fmt=fmt)
 
 
-def _require_signing_backend(settings: pyjj.raw.UserSettings) -> int | None:
-    """Refuse when no signing backend is configured.
+def _rewrite_signatures(args: argparse.Namespace, verb: Literal["sign", "unsign"]) -> int:
+    """`sign` and `unsign`: rewrite the signature of each of `revisions`.
 
-    Signing without a backend would rewrite every commit and attach
-    nothing; jj refuses up front, and so must pyjj. Returns 1 after
-    printing, `None` to proceed.
+    With none, `sign` takes `revsets.sign` and `unsign` changes nothing.
+    The whole target set is checked rewritable, also a commit `unsign`
+    then leaves alone because it is not signed.
     """
-    try:
-        backend = settings.get_string("signing.backend")
-    except pyjj.JjError:
-        backend = None
-    if not backend or backend == "none":
-        print("Error: No signing backend configured", file=sys.stderr)
-        print("Hint: For configuring a signing backend, see "
-              "https://docs.jj-vcs.dev/latest/config/#commit-signing",
-              file=sys.stderr)
-        return 1
-    return None
-
-
-def _rewrite_signatures(
-        args: argparse.Namespace, verb: str,
-        behavior: Literal["drop", "force"], *, signed_only: bool,
-        pre_check: Callable[[pyjj.raw.UserSettings], int | None] | None = None,
-        default: str | None = None,
-) -> int:
-    """Shared `sign`/`unsign` body.
-
-    Resolves `revisions`, or with none the revset the `default` config
-    key names (`revsets.sign` for `sign`; `unsign` has no default and
-    then changes nothing), checks the whole target set rewritable
-    *before* filtering (jj reports an immutable target even when nothing
-    would have been rewritten), optionally narrows to signed commits
-    (`signed_only`, with jj's `Nothing changed.` when none), then
-    rewrites each with `behavior`. `pre_check(settings)`, when given,
-    runs before the rewritability check and aborts on a non-`None`
-    return -- `sign` refuses a missing backend there.
-    """
+    signing = verb == "sign"
     with write_tx(args) as (settings, ws, repo, tx):
-        if pre_check is not None:
-            code = pre_check(settings)
-            if code:
-                return code
-        revs = getattr(args, "revisions", None)
-        if not revs:
-            revs = [settings.get_string(default) or "none()"] if default else ["none()"]
-        targets = _resolve_all(repo, settings, revs)
+        if signing and not pyjj.signing.can_sign(settings):
+            raise CommandError("No signing backend configured", hints=[
+                "For configuring a signing backend, see "
+                "https://docs.jj-vcs.dev/latest/config/#commit-signing"])
+        revisions = args.revisions or [
+            (settings.get_string("revsets.sign") if signing else None) or "none()"]
+        targets = _resolve_all(repo, settings, revisions)
         _check_rewritable(tx, settings, targets)
-        if signed_only:
-            # Rewriting an unsigned commit would change its commit id for
-            # nothing, so jj skips it and says so.
+        if not signing:
             targets = [commit for commit in targets if commit.is_signed]
-            if not targets:
-                print("Nothing changed.", file=sys.stderr)
-                return 0
-        # One evaluation orders them children first, as the rewrite needs.
-        ordered = repo.revset(settings, "|".join(c.id.hex() for c in targets) or "none()")
-        pyjj.signing.rewrite(tx, settings, repo, ordered, behavior)
-        _finish(tx, f"{verb} {len(targets)} commits", settings, ws, repo)
+        rewritten = pyjj.signing.rewrite(tx, targets, "force" if signing else "drop",
+                                         args.key if signing else None)
+        written = [commit for _old, commit in rewritten.targets]
+        status = Status(tx, settings)
+        if written:
+            status.line(f"{verb.capitalize()}ed {len(written)} commits:")
+            status.commits(written)
+        foreign = sum(c.author.email != settings.user_email for c in written)
+        if foreign:
+            print(f"Warning: {foreign} of these commits are not authored by you.",
+                  file=sys.stderr)
+        status.rebased(len(rewritten.reparented))
+        _finish(tx, pyjj.signing.description(verb, written), settings, ws, repo)
         return 0
+
 
 def _commit_location(
         tx: pyjj.raw.Transaction, repo: pyjj.raw.ReadonlyRepo,

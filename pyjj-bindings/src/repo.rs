@@ -1777,6 +1777,22 @@ impl PyTransaction {
         })
     }
 
+    /// Rewrite the signature of each of `targets`, and put their
+    /// descendants onto the new commits with their trees unchanged. `key`
+    /// signs with that key in place of `signing.key`.
+    #[pyo3(signature = (targets, behavior: "typing.Literal['drop', 'keep', 'own', 'force']", key=None))]
+    fn rewrite_signatures(
+        &self,
+        targets: Vec<PyCommitId>,
+        behavior: &str,
+        key: Option<String>,
+    ) -> PyResult<crate::rewrite::PyRewrittenSignatures> {
+        let behavior = sign_behavior(behavior)?;
+        with_mut_repo(self, |mut_repo| {
+            crate::rewrite::rewrite_signatures(mut_repo, targets, behavior, key)
+        })
+    }
+
     /// `jj rebase -r <rev> -d <dest>` equivalent for a single commit --
     /// `commit`'s own descendants are *not* moved along; call
     /// `rebase_descendants()` afterward for that (matching every other
@@ -1999,6 +2015,19 @@ impl PyTransaction {
 ///
 /// Holds the transaction it came from, not a borrow of its repo: jj_lib's
 /// `CommitBuilder<'repo>` borrows the `MutableRepo`, which `commit()` frees.
+fn sign_behavior(name: &str) -> PyResult<jj_lib::settings::SignBehavior> {
+    use jj_lib::settings::SignBehavior;
+    match name {
+        "drop" => Ok(SignBehavior::Drop),
+        "keep" => Ok(SignBehavior::Keep),
+        "own" => Ok(SignBehavior::Own),
+        "force" => Ok(SignBehavior::Force),
+        _ => Err(crate::errors::JjError::new_err(format!(
+            "unknown sign behavior: {name}"
+        ))),
+    }
+}
+
 #[pyclass(name = "CommitBuilder", unsendable)]
 pub struct PyCommitBuilder {
     inner: Option<DetachedCommitBuilder>,
@@ -2162,18 +2191,7 @@ impl PyCommitBuilder {
         mut slf: PyRefMut<'a, Self>,
         behavior: &'a str,
     ) -> Result<PyRefMut<'a, Self>, PyErr> {
-        use jj_lib::settings::SignBehavior;
-        let behavior = match behavior {
-            "drop" => SignBehavior::Drop,
-            "keep" => SignBehavior::Keep,
-            "own" => SignBehavior::Own,
-            "force" => SignBehavior::Force,
-            _ => {
-                return Err(crate::errors::JjError::new_err(format!(
-                    "unknown sign behavior: {behavior}"
-                )));
-            }
-        };
+        let behavior = sign_behavior(behavior)?;
         slf.builder_mut()?.set_sign_behavior(behavior);
         Ok(slf)
     }

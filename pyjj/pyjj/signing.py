@@ -1,5 +1,5 @@
-"""`jj sign` and `jj unsign`'s rewrite, shared by the CLI and
-`pyjj.Transaction`.
+"""`jj sign` and `jj unsign`'s rewrite, shared by the CLI,
+`pyjj.Transaction` and `pyjj.push`.
 
 jj rewrites every target in one pass over the descendants, so a target
 under another target is written once, on its new parent, with the
@@ -16,25 +16,27 @@ from typing import TYPE_CHECKING, Literal
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from pyjj_bindings import Commit, ReadonlyRepo, Transaction, UserSettings
+    from pyjj_bindings import Commit, RewrittenSignatures, Transaction, UserSettings
 
-__all__ = ["rewrite"]
+__all__ = ["can_sign", "description", "rewrite"]
 
 
-def rewrite(tx: Transaction, settings: UserSettings, repo: ReadonlyRepo,
-            targets: Sequence[Commit], behavior: Literal["drop", "force"]) -> list[Commit]:
-    """Rewrite `targets` with `behavior`, each once, and return the new
-    commits parents first.
+def can_sign(settings: UserSettings) -> bool:
+    """Whether a signing backend is configured. Signing without one would
+    rewrite every commit and attach nothing."""
+    return (settings.get_string("signing.backend") or "none") != "none"
 
-    `targets` must be ordered children first, as a revset yields them.
-    The caller then rebases what follows them, which keeps their trees.
-    """
-    written: dict[str, Commit] = {}
-    for commit in reversed(targets):
-        builder = tx.rewrite_commit(settings, commit)
-        if any(p.hex() in written for p in commit.parent_ids):
-            builder.set_parents([written[p.hex()].id if p.hex() in written else p
-                                 for p in commit.parent_ids])
-        builder.set_sign_behavior(behavior)
-        written[commit.id.hex()] = builder.write(repo)
-    return list(written.values())
+
+def rewrite(tx: Transaction, targets: Sequence[Commit], behavior: Literal["drop", "force"],
+            key: str | None = None) -> RewrittenSignatures:
+    """Rewrite `targets` with `behavior`, each once, and put their
+    descendants onto the new commits. `key` is `jj sign --key`."""
+    return tx.rewrite_signatures([commit.id for commit in targets], behavior, key)
+
+
+def description(verb: str, written: Sequence[Commit]) -> str:
+    """The operation description jj gives `sign` and `unsign`."""
+    if not written:
+        return ""
+    more = f" and {len(written) - 1} more" if len(written) > 1 else ""
+    return f"{verb} commit {written[0].id.hex()}{more}"
