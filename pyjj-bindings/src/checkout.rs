@@ -242,6 +242,12 @@ pub struct SnapshotOutcome {
     /// Whether git had moved HEAD, so `@` moved onto the new HEAD first:
     /// jj's "Reset the working copy parent to the new Git HEAD.".
     git_head_reset: bool,
+    /// Why git's HEAD did not follow a new working-copy commit, when git
+    /// moved it meanwhile.
+    git_head_reset_failed: Option<String>,
+    /// Whether the files hold a `.jjconflict-side-0` directory: a
+    /// conflicted commit that a git command checked out.
+    jj_conflict_files: bool,
 }
 
 impl SnapshotOutcome {
@@ -273,6 +279,8 @@ impl SnapshotOutcome {
             wc_immutable: false,
             rebased: 0,
             git_head_reset: false,
+            git_head_reset_failed: None,
+            jj_conflict_files: false,
         }
     }
 }
@@ -287,19 +295,23 @@ impl SnapshotOutcome {
 /// `snapshot.max-new-file-size` and Git's global and per-repo excludes,
 /// and puts a new commit on top of an immutable working-copy commit
 /// instead of rewriting it (`wc_immutable` in the result).
+///
+/// With `integrate` false its operations stay out of the operation log,
+/// and neither git nor the working copy's own state learns of them.
 pub fn snapshot(
     workspace: &mut Workspace,
     settings: &PyUserSettings,
     args: Option<String>,
+    integrate: bool,
 ) -> PyResult<(PyReadonlyRepo, SnapshotOutcome)> {
     let repo = load_head(workspace)?;
     let colocated = crate::workspace::is_colocated(workspace, repo.store())?;
     let (repo, git_head_reset) = if colocated {
-        import_git_head(workspace, args.clone(), repo)?
+        import_git_head(workspace, args.clone(), repo, integrate)?
     } else {
         (repo, false)
     };
-    let (repo, mut outcome) = snapshot_from(workspace, settings, args, repo)?;
+    let (repo, mut outcome) = snapshot_from(workspace, settings, args, repo, integrate)?;
     outcome.git_head_reset = git_head_reset;
     Ok((wrap_repo(workspace, repo), outcome))
 }
@@ -314,6 +326,7 @@ fn import_git_head(
     workspace: &mut Workspace,
     args: Option<String>,
     repo: Arc<ReadonlyRepo>,
+    integrate: bool,
 ) -> PyResult<(Arc<ReadonlyRepo>, bool)> {
     let workspace_name = workspace.workspace_name().to_owned();
     let workspace_root = workspace.workspace_root().to_path_buf();
@@ -333,8 +346,7 @@ fn import_git_head(
     let Some(head_id) = new_head.as_normal() else {
         // HEAD was deleted: record that, and keep `@` where it is.
         pollster::block_on(tx.repo_mut().rebase_descendants()).map_err(map_transaction_err)?;
-        let new_repo =
-            pollster::block_on(tx.commit("import git head")).map_err(map_transaction_err)?;
+        let new_repo = crate::repo::commit_tx(tx, "import git head", integrate)?;
         return Ok((new_repo, false));
     };
     let head_commit =
@@ -345,8 +357,11 @@ fn import_git_head(
         .map_err(map_working_copy_err)?;
     pollster::block_on(locked_ws.locked_wc().reset(&wc_commit)).map_err(map_working_copy_err)?;
     pollster::block_on(tx.repo_mut().rebase_descendants()).map_err(map_transaction_err)?;
-    let new_repo = pollster::block_on(tx.commit("import git head")).map_err(map_transaction_err)?;
-    pollster::block_on(locked_ws.finish(new_repo.op_id().clone())).map_err(map_working_copy_err)?;
+    let new_repo = crate::repo::commit_tx(tx, "import git head", integrate)?;
+    if integrate {
+        pollster::block_on(locked_ws.finish(new_repo.op_id().clone()))
+            .map_err(map_working_copy_err)?;
+    }
     Ok((new_repo, old_present))
 }
 
@@ -357,6 +372,7 @@ fn snapshot_from(
     settings: &PyUserSettings,
     args: Option<String>,
     repo: Arc<ReadonlyRepo>,
+    integrate: bool,
 ) -> PyResult<(Arc<ReadonlyRepo>, SnapshotOutcome)> {
     let workspace_name = workspace.workspace_name().to_owned();
     let workspace_root = workspace.workspace_root().to_path_buf();
@@ -374,13 +390,21 @@ fn snapshot_from(
     let (new_tree, stats) = pollster::block_on(locked_ws.locked_wc().snapshot(&config.options()))
         .map_err(map_working_copy_err)?;
     let mut outcome = SnapshotOutcome::new(&stats);
+    let conflict_side = jj_lib::repo_path::RepoPath::from_internal_string(".jjconflict-side-0")
+        .expect("a valid path");
+    // The Git backend writes that directory for every conflict.
+    outcome.jj_conflict_files = colocated
+        && !new_tree.has_conflict()
+        && pollster::block_on(new_tree.has_dir(conflict_side)).map_err(map_backend_err)?;
 
     // Nothing changed on disk: don't rewrite the wc commit (which would
     // bump its committer timestamp and commit id for no reason) or create
     // an empty operation — just release the working-copy lock as-is.
     if new_tree.tree_ids_and_labels() == old_commit.tree().tree_ids_and_labels() {
-        pollster::block_on(locked_ws.finish(repo.operation().id().clone()))
-            .map_err(map_working_copy_err)?;
+        if integrate {
+            pollster::block_on(locked_ws.finish(repo.operation().id().clone()))
+                .map_err(map_working_copy_err)?;
+        }
         return Ok((repo, outcome));
     }
 
@@ -407,9 +431,10 @@ fn snapshot_from(
         pollster::block_on(mut_repo.rebase_descendants()).map_err(map_transaction_err)?;
     // `export_working_copy_changes_to_git` in `cli/src/cli_util.rs`:
     // without it a new file reads as untracked to `git status`.
-    if colocated {
+    if colocated && integrate {
         if outcome.wc_immutable {
-            crate::git::reset_head(mut_repo, workspace_name.as_str(), &workspace_root)?;
+            outcome.git_head_reset_failed =
+                crate::git::reset_head(mut_repo, workspace_name.as_str(), &workspace_root)?;
         } else {
             pollster::block_on(jj_lib::git::update_intent_to_add(
                 repo.as_ref(),
@@ -421,10 +446,11 @@ fn snapshot_from(
         }
         crate::git::export_refs_only(mut_repo)?;
     }
-    let new_repo =
-        pollster::block_on(tx.commit("snapshot working copy")).map_err(map_transaction_err)?;
-    pollster::block_on(locked_ws.finish(new_repo.operation().id().clone()))
-        .map_err(map_working_copy_err)?;
+    let new_repo = crate::repo::commit_tx(tx, "snapshot working copy", integrate)?;
+    if integrate {
+        pollster::block_on(locked_ws.finish(new_repo.operation().id().clone()))
+            .map_err(map_working_copy_err)?;
+    }
     outcome.changed = true;
     Ok((new_repo, outcome))
 }
@@ -442,7 +468,7 @@ pub fn track_paths(
     cwd: Option<String>,
     args: Option<String>,
 ) -> PyResult<PyReadonlyRepo> {
-    let (repo, _) = snapshot(workspace, settings, args.clone())?;
+    let (repo, _) = snapshot(workspace, settings, args.clone(), true)?;
     let repo = Arc::clone(&repo.inner);
     let workspace_name = workspace.workspace_name().to_owned();
     let workspace_root = workspace.workspace_root().to_path_buf();
@@ -488,7 +514,7 @@ pub fn recover_stale(
         .map_err(crate::errors::map_repo_load_err)?;
     let stale_repo =
         pollster::block_on(repo_loader.load_at(&op)).map_err(crate::errors::map_repo_load_err)?;
-    let (snapshotted, _stats) = snapshot_from(workspace, settings, args.clone(), stale_repo)?;
+    let (snapshotted, _stats) = snapshot_from(workspace, settings, args.clone(), stale_repo, true)?;
     let wc_commit = |repo: &ReadonlyRepo| -> PyResult<Option<Commit>> {
         repo.view()
             .get_wc_commit_id(&workspace_name)

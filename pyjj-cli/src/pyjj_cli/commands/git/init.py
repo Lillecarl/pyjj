@@ -7,13 +7,14 @@ from typing import TYPE_CHECKING
 
 import pyjj
 
-from ..common import _operation_args, apply_config_args, print_error
+from ..common import refuse_ignored_working_copy, refuse_past_operation, refuse_no_integrate, command, _operation_args, apply_config_args, print_error
 from .clone import report_created
 
 if TYPE_CHECKING:
     import argparse
 
 
+@command
 def git_init(args: argparse.Namespace) -> int:
     """`jj git init` — create a new jj repo backed by Git.
 
@@ -22,6 +23,9 @@ def git_init(args: argparse.Namespace) -> int:
     `--no-colocate` turns it off for one repo; `--colocate` only matters
     when the config already turned it off.
     """
+    refuse_no_integrate()
+    refuse_ignored_working_copy(args)
+    refuse_past_operation(args)
     settings = apply_config_args(pyjj.raw.UserSettings())
     git_repo = getattr(args, "git_repo", None)
     colocate = True if args.colocate else False if args.no_colocate else None

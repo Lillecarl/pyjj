@@ -768,7 +768,8 @@ class Repo:
         with self._inner.atomic("export git refs") as atomic:
             stats = atomic.transaction.git_export_refs()
         self.reload()
-        return Exported(tuple(stats.failed_bookmarks), tuple(stats.failed_tags))
+        return Exported(tuple(name for name, _why in stats.failed_bookmarks),
+                        tuple(name for name, _why in stats.failed_tags))
 
     def push(self, bookmarks: str | Iterable[str] = (), *, remote: str | None = None,
              revisions: RevsetLike | None = None, changes: RevsetLike | None = None,

@@ -104,15 +104,18 @@ pub fn import_refs(
 /// one step behind `@`, because `@` is the commit being written, not a
 /// checked-out one. Does nothing when the workspace has no working-copy
 /// commit in this transaction.
+///
+/// `Some(why)` when git moved HEAD in the meantime. jj warns and goes on
+/// (`try_reset_git_head`), because the next snapshot imports that HEAD.
 pub fn reset_head(
     mut_repo: &mut MutableRepo,
     workspace_name: &str,
     workspace_root: &std::path::Path,
-) -> PyResult<()> {
+) -> PyResult<Option<String>> {
     use jj_lib::ref_name::WorkspaceNameBuf;
     let name = WorkspaceNameBuf::from(workspace_name);
     let Some(id) = mut_repo.view().get_wc_commit_id(&name).cloned() else {
-        return Ok(());
+        return Ok(None);
     };
     let commit = pollster::block_on(mut_repo.store().get_commit_async(&id))
         .map_err(crate::errors::map_backend_err)?;
@@ -125,14 +128,18 @@ pub fn reset_head(
         ),
         None => None,
     };
-    pollster::block_on(git::reset_head(
+    match pollster::block_on(git::reset_head(
         mut_repo,
         name.as_ref(),
         workspace_root,
         (old_commit.as_ref(), &commit),
-    ))
-    .map_err(|err| crate::errors::JjError::new_err(err.to_string()))?;
-    Ok(())
+    )) {
+        Ok(()) => Ok(None),
+        Err(err @ git::GitResetHeadError::UpdateHeadRef(_)) => {
+            Ok(Some(crate::errors::error_chain_body(&err)))
+        }
+        Err(err) => Err(map_py_err(err)),
+    }
 }
 
 /// Reflect bookmark/tag changes made in the jj view into the underlying
@@ -140,21 +147,37 @@ pub fn reset_head(
 /// `export_refs` without the Python summary, for callers already inside
 /// `py.detach()` that only need the side effect.
 pub fn export_refs_only(mut_repo: &mut MutableRepo) -> PyResult<()> {
-    git::export_refs(mut_repo).map_err(map_git_export_err)?;
-    Ok(())
+    export_refs(mut_repo).map(|_| ())
 }
 
 pub fn export_refs(mut_repo: &mut MutableRepo) -> PyResult<PyGitExportStats> {
     let stats = git::export_refs(mut_repo).map_err(map_git_export_err)?;
-    let symbols = |failed: &[(jj_lib::ref_name::RemoteRefSymbolBuf, _)]| {
+    type Failed = [(
+        jj_lib::ref_name::RemoteRefSymbolBuf,
+        git::FailedRefExportReason,
+    )];
+    let reasons = |failed: &Failed| {
         failed
             .iter()
-            .map(|(symbol, _)| symbol.to_string())
+            .map(|(symbol, reason)| {
+                let chain: Vec<String> =
+                    std::iter::successors(Some(reason as &dyn std::error::Error), |err| {
+                        err.source()
+                    })
+                    .map(ToString::to_string)
+                    .collect();
+                (symbol.to_string(), chain.join(": "))
+            })
             .collect()
     };
     Ok(PyGitExportStats {
-        failed_bookmarks: symbols(&stats.failed_bookmarks),
-        failed_tags: symbols(&stats.failed_tags),
+        failed_bookmarks: reasons(&stats.failed_bookmarks),
+        failed_tags: reasons(&stats.failed_tags),
+        failed_to_set: stats
+            .failed_bookmarks
+            .iter()
+            .chain(&stats.failed_tags)
+            .any(|(_, reason)| matches!(reason, git::FailedRefExportReason::FailedToSet(_))),
     })
 }
 
@@ -421,8 +444,12 @@ impl PyGitImportStats {
 /// What a Git export did: the refs jj could not write to the Git repo.
 #[pyclass(name = "GitExportStats", module = "pyjj_bindings", frozen, get_all)]
 pub struct PyGitExportStats {
-    pub failed_bookmarks: Vec<String>,
-    pub failed_tags: Vec<String>,
+    /// `(name@remote, why)` for each.
+    pub failed_bookmarks: Vec<(String, String)>,
+    pub failed_tags: Vec<(String, String)>,
+    /// Whether Git refused to write one of them, as it does a name that
+    /// is another's parent directory.
+    pub failed_to_set: bool,
 }
 
 /// `fetch_all_inner`'s result: the stats, and the default branch as a

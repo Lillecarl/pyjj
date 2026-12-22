@@ -7,10 +7,12 @@ from typing import TYPE_CHECKING
 
 import pyjj
 from pyjj import workspaces
+from pyjj.ref_names import symbol
 
 from ..common import (
+    _finish,
     command,
-    read_repo,
+    write_tx,
 )
 
 if TYPE_CHECKING:
@@ -18,20 +20,25 @@ if TYPE_CHECKING:
 
 @command(catch=(pyjj.WorkspaceLoadError, pyjj.RepoLoadError,))
 def workspace_forget(args: argparse.Namespace) -> int:
-    with read_repo(args) as (settings, ws, repo):
+    with write_tx(args) as (settings, ws, repo, tx):
         view = repo.view()
         names = getattr(args, "names", None) or [ws.workspace_name]
         known = [name for name in names if name in view]
         for name in names:
             if name not in view:
-                print(f"Warning: No such workspace: {name}", file=sys.stderr)
+                print(f"Warning: No such workspace: {symbol(name)}", file=sys.stderr)
         if not known:
             print("Nothing changed.", file=sys.stderr)
             return 0
         # The recorded path intentionally outlives the forget (undoing
         # it restores the workspace, which needs the directory), so
         # the entry is kept -- unlike `remove`, which drops it.
-        report_unlinked(workspaces.forget(ws, settings, known))
+        for name in known:
+            tx.remove_workspace(name)
+        _finish(tx, f"forget workspace{'s' if len(known) > 1 else ''} "
+                    f"{', '.join(map(symbol, known))}", settings, ws, repo)
+        for name in known:
+            _unlink_worktree(settings, ws, name)
         return 0
 
 

@@ -14,6 +14,7 @@ import pyjj
 from pyjj import push as _push
 
 from ..common import (
+    refuse_no_integrate,
     CommandError,
     _finish,
     _hook_args,
@@ -52,6 +53,7 @@ def _warn(message: str) -> None:
 @command(catch=(pyjj.WorkspaceLoadError, pyjj.RepoLoadError,))
 def git_push(args: argparse.Namespace) -> int:
     """`jj git push` -- push bookmarks to a Git remote."""
+    refuse_no_integrate("; use --dry-run")
     with write_tx(args) as (settings, ws, repo, tx):
         remote = _push.default_remote(repo, settings, getattr(args, "remote", None))
         request = _request(args)

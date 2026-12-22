@@ -702,6 +702,21 @@ pub struct PyTransaction {
     workspace_name: jj_lib::ref_name::WorkspaceNameBuf,
 }
 
+/// Finish `tx`: publish its operation, or with `integrate` false only
+/// write it (`maybe_commit_transaction` in jj's cli_util.rs).
+pub fn commit_tx(
+    tx: jj_lib::transaction::Transaction,
+    description: impl Into<String>,
+    integrate: bool,
+) -> PyResult<Arc<ReadonlyRepo>> {
+    let unpublished = pollster::block_on(tx.write(description)).map_err(map_transaction_err)?;
+    if integrate {
+        pollster::block_on(unpublished.publish()).map_err(map_transaction_err)
+    } else {
+        Ok(unpublished.leave_unpublished())
+    }
+}
+
 /// A transaction stamped the way jj stamps every one it starts: the
 /// workspace, and the command line when there is one. Open it before the
 /// work, so the operation records when the work started.
@@ -829,6 +844,17 @@ impl PyTransaction {
         PyCommitBuilder::bind(slf, |mut_repo| {
             let builder = pollster::block_on(mut_repo.rewrite_commit(&predecessor.inner));
             Ok(builder.detach())
+        })
+    }
+
+    /// `jj workspace forget`'s write: the view no longer has workspace
+    /// `name`. Its working-copy commit goes too when it is discardable,
+    /// which is a rewrite, so rebase descendants before `commit()`. The
+    /// path the workspace store recorded stays, for an undo to find.
+    fn remove_workspace(&self, name: String) -> PyResult<()> {
+        let name = jj_lib::ref_name::WorkspaceNameBuf::from(name);
+        with_mut_repo(self, |mut_repo| {
+            pollster::block_on(mut_repo.remove_workspace(&name)).map_err(map_transaction_err)
         })
     }
 
@@ -1081,11 +1107,13 @@ impl PyTransaction {
     /// exports refs, and it keeps `HEAD` one step behind `@` because `@`
     /// is the commit being written rather than a checked-out one. Does
     /// nothing when the workspace has no working-copy commit here.
+    /// Returns why HEAD stays where it is when git moved it meanwhile; the
+    /// next snapshot imports that HEAD.
     fn git_reset_head(
         &self,
         workspace_name: &str,
         workspace_root: std::path::PathBuf,
-    ) -> PyResult<()> {
+    ) -> PyResult<Option<String>> {
         with_mut_repo(self, |mut_repo| {
             crate::git::reset_head(mut_repo, workspace_name, &workspace_root)
         })
@@ -1807,10 +1835,15 @@ impl PyTransaction {
 
     /// Commit this transaction and publish the operation.
     ///
+    /// With `integrate=False` the operation is written but left out of the
+    /// operation log, as `jj --no-integrate-operation` does. The result is
+    /// the repo at that operation, and `Workspace.op_integrate()` adds it.
+    ///
     /// Raises `TransactionError` and leaves the transaction open when a
     /// rewrite still has descendants to rebase: jj_lib asserts on that,
     /// and the panic would lose the transaction.
-    fn commit(&self, description: String) -> PyResult<PyReadonlyRepo> {
+    #[pyo3(signature = (description, *, integrate=true))]
+    fn commit(&self, description: String, integrate: bool) -> PyResult<PyReadonlyRepo> {
         with_tx(self, |tx| {
             if tx.repo().has_rewrites() {
                 return Err(crate::errors::TransactionError::new_err(
@@ -1825,7 +1858,7 @@ impl PyTransaction {
             .borrow_mut()
             .take()
             .ok_or_else(transaction_finished)?;
-        let repo = pollster::block_on(tx.commit(description)).map_err(map_transaction_err)?;
+        let repo = commit_tx(tx, description, integrate)?;
         Ok(PyReadonlyRepo {
             inner: repo,
             workspace_root: self.workspace_root.clone(),

@@ -10,6 +10,7 @@ import pyjj
 from pyjj import workspaces
 
 from ..common import (
+    check_working_copy_writable,
     CommandError,
     command,
     print_error,
@@ -62,23 +63,9 @@ def remove_targets(settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace,
                                      [target.root for target in targets], heads))
 
 
-def refuse_unwritable_working_copy(args: argparse.Namespace) -> int | None:
-    if getattr(args, "ignore_working_copy", False):
-        hint = "Don't use --ignore-working-copy."
-    elif getattr(args, "at_operation", None) is not None:
-        hint = "Don't use --at-op."
-    else:
-        return None
-    print("Error: This command must be able to update the working "
-          "copy.", file=sys.stderr)
-    print(f"Hint: {hint}", file=sys.stderr)
-    return 1
-
-
 @command(catch=(pyjj.WorkspaceLoadError, pyjj.RepoLoadError,))
 def workspace_remove(args: argparse.Namespace) -> int:
-    if (rc := refuse_unwritable_working_copy(args)) is not None:
-        return rc
+    check_working_copy_writable(args)
     with read_repo(args) as (settings, ws, repo):
         view = repo.view()
         known = [name for name in getattr(args, "names", []) if name in view]

@@ -17,8 +17,8 @@ from ...commands.common import (
     _operation_args,
     _workspace_path,
     print_error,
-    report_git_head,
     report_refused,
+    report_snapshot,
     settings_for,
 )
 
@@ -33,12 +33,12 @@ def util_snapshot(args: argparse.Namespace) -> int:
         # without that layer a file the limit forbids went in silently.
         settings = settings_for(args)
         ws = pyjj.raw.Workspace.load(settings, _workspace_path(args))
-        _repo, stats = ws.snapshot(settings, _operation_args())
+        repo, stats = ws.snapshot(settings, _operation_args())
     except (pyjj.JjError, pyjj.WorkspaceLoadError, pyjj.RepoLoadError,
             CommandError) as e:
         print_error(e)
         return 1
-    report_git_head(stats)
+    report_snapshot(stats, repo)
     report_refused(stats, ws)
     print("Snapshot complete." if stats.changed else "No snapshot needed.")
     return 0

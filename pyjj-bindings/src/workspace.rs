@@ -769,6 +769,22 @@ impl PyWorkspace {
         })
     }
 
+    /// Hold jj's lock on Git's HEAD and refs, as a context manager. jj
+    /// takes it from loading the repo to the end of the snapshot, and
+    /// around the export of a finished transaction, so two processes do
+    /// not import and export across each other. No lock when the
+    /// workspace has no Git repo of its own.
+    fn git_import_export_lock(&self, py: Python<'_>) -> PyResult<PyGitImportExportLock> {
+        self.with_ws(py, move |inner| {
+            let path = is_colocated(inner, inner.repo_loader().store())?
+                .then(|| inner.repo_path().join("git_import_export.lock"));
+            Ok(PyGitImportExportLock {
+                path,
+                held: std::sync::Mutex::new(None),
+            })
+        })
+    }
+
     /// Merge concurrent operation heads into one, as jj does before a
     /// command loads the repo, recording `args` as the command line.
     /// `None` when there is one head; else how many commits the merge
@@ -784,15 +800,16 @@ impl PyWorkspace {
     /// Snapshot the on-disk working copy into the working-copy commit's
     /// tree, committing that as a new operation. Returns
     /// `(new_repo, stats_dict)`. See `pyjj_bindings.checkout` module docs.
-    #[pyo3(signature = (settings, args=None))]
+    #[pyo3(signature = (settings, args=None, *, integrate=true))]
     fn snapshot(
         &self,
         py: Python<'_>,
         settings: &PyUserSettings,
         args: Option<String>,
+        integrate: bool,
     ) -> PyResult<(PyReadonlyRepo, crate::checkout::SnapshotOutcome)> {
         self.with_ws(py, move |inner| {
-            crate::checkout::snapshot(inner, settings, args)
+            crate::checkout::snapshot(inner, settings, args, integrate)
         })
     }
 
@@ -1280,4 +1297,32 @@ fn load_workspace(
         store_factories,
         working_copy_factories,
     )
+}
+
+/// `Workspace.git_import_export_lock()`: held inside a `with` block.
+#[pyclass(name = "GitImportExportLock", module = "pyjj_bindings", frozen)]
+pub struct PyGitImportExportLock {
+    path: Option<PathBuf>,
+    held: std::sync::Mutex<Option<jj_lib::lock::FileLock>>,
+}
+
+#[pymethods]
+impl PyGitImportExportLock {
+    fn __enter__(&self, py: Python<'_>) -> PyResult<()> {
+        py.detach(|| {
+            let lock = self
+                .path
+                .clone()
+                .map(jj_lib::lock::FileLock::lock)
+                .transpose()
+                .map_err(crate::errors::map_py_err)?;
+            *self.held.lock().unwrap() = lock;
+            Ok(())
+        })
+    }
+
+    #[pyo3(signature = (*_exc))]
+    fn __exit__(&self, _exc: &Bound<'_, pyo3::types::PyTuple>) {
+        self.held.lock().unwrap().take();
+    }
 }

@@ -48,6 +48,9 @@ GLOBALS: Final = (
            "the current directory)", "REPOSITORY"),
     Global(("--ignore-working-copy",), "ignore_working_copy",
            "Don't snapshot the working copy, and don't update it"),
+    Global(("--no-integrate-operation",), "no_integrate_operation",
+           "Write the operation, but leave it out of the operation log and "
+           "print its id"),
     Global(("--ignore-immutable",), "ignore_immutable",
            "Allow rewriting immutable commits"),
     Global(("--at-operation", "--at-op"), "at_operation",

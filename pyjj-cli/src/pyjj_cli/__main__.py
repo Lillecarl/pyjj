@@ -166,9 +166,9 @@ def main(argv: list[str] | None = None) -> int:
     args.repository = line.repository
     args.at_operation = line.found.get("at_operation")
     # Loading the repo at a past operation implies not touching the
-    # working copy, the same way jj documents it.
+    # working copy. `@` is not a past one.
     args.ignore_working_copy = bool(
-        line.found.get("ignore_working_copy") or args.at_operation
+        line.found.get("ignore_working_copy") or args.at_operation not in (None, "@")
     )
     # Leaf parsers set `_handler` (dotted "module:func").
     handler_ref = (_VERSION if args.show_version
@@ -181,6 +181,7 @@ def main(argv: list[str] | None = None) -> int:
     # `--help` does without.
     from pyjj_cli.commands import common
     common.set_ignore_working_copy(args.ignore_working_copy)
+    common.set_integrate_operation("no_integrate_operation" not in line.found)
     common.set_ignore_immutable("ignore_immutable" in line.found)
     common.set_allow_nonff("allow_nonff" in line.found)
     common.set_config_args(line.config_args)

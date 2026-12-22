@@ -87,10 +87,9 @@ def debug_index_changed_paths(args: argparse.Namespace) -> int:
 
 @command(catch=(pyjj.WorkspaceInitError,))
 def debug_init_simple(args: argparse.Namespace) -> int:
-    if common._IGNORE_WORKING_COPY:
-        return _usage("--ignore-working-copy is not respected")
-    if getattr(args, "at_operation", None):
-        return _usage("--at-op is not respected")
+    common.refuse_no_integrate()
+    common.refuse_ignored_working_copy(args)
+    common.refuse_past_operation(args)
     destination = Path(os.getcwd(), args.destination)
     try:
         destination.mkdir(exist_ok=True)

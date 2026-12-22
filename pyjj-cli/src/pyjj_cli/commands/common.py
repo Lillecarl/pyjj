@@ -82,9 +82,15 @@ Handler = Callable[["argparse.Namespace"], int]
 
 
 class CommandError(Exception):
-    def __init__(self, message: str) -> None:
+    """A refusal of the command's own. `exit_code` is 2 for a command line
+    that cannot be right (jj's `cli_error`), else 1 (`user_error`)."""
+
+    def __init__(self, message: str, *, hints: Sequence[str] = (),
+                 exit_code: int = 1) -> None:
         super().__init__(message)
         self.message = message
+        self.hints = tuple(hints)
+        self.exit_code = exit_code
 
 
 class TrialStop(Exception):
@@ -132,7 +138,7 @@ def command(
                 return stop.exit_code
             except (pyjj.JjError, CommandError, *catch) as e:
                 print_error(e)
-                return 1
+                return e.exit_code if isinstance(e, CommandError) else 1
         return run
     return decorate(fn) if fn is not None else decorate
 
@@ -143,7 +149,7 @@ def print_error(e: BaseException) -> None:
     drops the hints jj would print."""
     message = e.message if isinstance(e, (pyjj.JjError, CommandError)) else str(e)
     print(f"Error: {message}", file=sys.stderr)
-    if isinstance(e, pyjj.JjError):
+    if isinstance(e, (pyjj.JjError, CommandError)):
         for hint in e.hints:
             print(f"Hint: {_JJ_COMMAND.sub(f'`{PROG} ', hint)}", file=sys.stderr)
 
@@ -517,6 +523,57 @@ def set_ignore_immutable(value: bool) -> None:
     _IGNORE_IMMUTABLE = bool(value)
 
 
+# `--no-integrate-operation`, the inverse: whether what this run writes
+# joins the operation log.
+_INTEGRATE = True
+
+
+def set_integrate_operation(value: bool) -> None:
+    """Called once by `main()` from the parsed globals."""
+    global _INTEGRATE
+    _INTEGRATE = bool(value)
+
+
+def _may_update_working_copy() -> bool:
+    """jj's `may_update_working_copy`: whether a write goes on to the files
+    on disk and to Git's refs."""
+    return _INTEGRATE and not _IGNORE_WORKING_COPY
+
+
+def check_working_copy_writable(args: argparse.Namespace, *,
+                                past_operation: bool = False) -> None:
+    """jj's check of that name, for a command that is about the files.
+    With `past_operation` it may read its repository at one."""
+    if _may_update_working_copy() or (past_operation and _INTEGRATE and args.at_operation):
+        return
+    if args.at_operation:
+        flag = "--at-op"
+    elif _IGNORE_WORKING_COPY:
+        flag = "--ignore-working-copy"
+    else:
+        flag = "--no-integrate-operation"
+    raise CommandError("This command must be able to update the working copy.",
+                       hints=[f"Don't use {flag}."])
+
+
+def refuse_no_integrate(advice: str = "") -> None:
+    """For a command whose effect outside the repository cannot be left
+    out of the operation log."""
+    if not _INTEGRATE:
+        raise CommandError(f"--no-integrate-operation is not respected{advice}",
+                           exit_code=2)
+
+
+def refuse_past_operation(args: argparse.Namespace) -> None:
+    if args.at_operation:
+        raise CommandError("--at-op is not respected", exit_code=2)
+
+
+def refuse_ignored_working_copy(args: argparse.Namespace) -> None:
+    if args.ignore_working_copy and not args.at_operation:
+        raise CommandError("--ignore-working-copy is not respected", exit_code=2)
+
+
 def _ignore_immutable() -> bool:
     """Whether `--ignore-immutable` was passed: the two call sites that
     check inside the binding (absorb, fix) read it here."""
@@ -555,31 +612,42 @@ def workspace_dir(path: str) -> str:
 
 def _open(settings: pyjj.raw.UserSettings, args: argparse.Namespace,
           snapshot: bool = True):
-    """The repo this command should act on.
-
-    Normally that is the head, snapshotted first like every real jj
-    workspace command does. `--at-operation` names a past operation
-    instead, and jj documents that as implying `--ignore-working-copy`:
-    a snapshot would write into a view the command is only visiting.
+    """The repo this command should act on: jj's `workspace_helper` in
+    `cli/src/cli_util.rs`, one step a line, each under the name of the jj
+    function it stands for. A step jj has and this list lacks is a bug.
     """
-    ws = pyjj.raw.Workspace.load(settings, _workspace_path(args))
-    at_op = getattr(args, "at_operation", None)
-    if at_op:
-        return ws, ws.load_at_operation(at_op)
+    ws = pyjj.raw.Workspace.load(settings, _workspace_path(args))  # load_workspace
+    at_op = args.at_operation
+    if at_op and at_op != "@":
+        return ws, ws.load_at_operation(at_op)  # resolve_operation
+    may_snapshot = snapshot and not _IGNORE_WORKING_COPY
+    # lock_git_import_export: from the load to the end of the snapshot
+    with ws.git_import_export_lock() if may_snapshot else contextlib.nullcontext():
+        if at_op:
+            # `@` refuses several operation heads, and merges none.
+            repo = ws.load_at_operation(at_op)
+        else:
+            _reconcile_operations(ws)  # resolve_op_heads
+            repo = ws.load_at_head()
+        if not may_snapshot:
+            return ws, repo
+        _auto_update_stale(settings, ws, repo)  # recover_stale_working_copy_impl
+        # import_git_head, then snapshot_working_copy
+        repo, stats = ws.snapshot(settings, _operation_args(), integrate=_INTEGRATE)
+        report_snapshot(stats, repo)
+        if ws.is_colocated():
+            repo = _import_export_git_refs(settings, ws, repo)
+    global _SNAPSHOT
+    _SNAPSHOT = stats
+    report_refused(stats, ws)  # print_snapshot_stats
+    return ws, repo
+
+
+def _reconcile_operations(ws: pyjj.raw.Workspace) -> None:
     rebased = ws.reconcile_operations(_operation_args())
     if rebased is not None:
         print("Concurrent modification detected, resolving automatically.", file=sys.stderr)
         report_rebased_by_merge(rebased)
-    if _IGNORE_WORKING_COPY or not snapshot:
-        return ws, ws.load_at_head()
-    repo, stats = ws.snapshot(settings, _operation_args())
-    global _SNAPSHOT
-    _SNAPSHOT = stats
-    report_git_head(stats)
-    report_refused(stats, ws)
-    if (Path(ws.workspace_root) / ".git").exists():
-        repo = _import_export_git_refs(settings, ws, repo)
-    return ws, repo
 
 
 def report_rebased_by_merge(rebased: int) -> None:
@@ -588,35 +656,96 @@ def report_rebased_by_merge(rebased: int) -> None:
               "other operation.", file=sys.stderr)
 
 
+def _auto_update_stale(settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace,
+                       repo: pyjj.raw.ReadonlyRepo) -> None:
+    if settings.get_bool("snapshot.auto-update-stale") and ws.freshness(repo) != "fresh":
+        report_recovery(ws.recover_stale(settings, _operation_args())[1])
+
+
+def report_recovery(checked_out: pyjj.raw.CommitId | None) -> None:
+    print("Attempted recovery, but the working copy is not stale."
+          if checked_out is None else
+          f"Updated working copy to fresh commit {checked_out.hex()[:12]}",
+          file=sys.stderr)
+
+
+def report_snapshot(stats: pyjj.raw.SnapshotStats, repo: pyjj.raw.ReadonlyRepo) -> None:
+    """The events of jj's `snapshot_impl`, in its order. `repo` is what the
+    snapshot returned."""
+    if stats.git_head_reset:
+        print("Reset the working copy parent to the new Git HEAD.", file=sys.stderr)
+    if stats.wc_immutable:
+        print("Warning: The working-copy commit is immutable; a new commit has "
+              "been created on top of it.", file=sys.stderr)
+    if stats.rebased:
+        print(f"Rebased {stats.rebased} descendant commits onto updated working "
+              "copy.", file=sys.stderr)
+    _report_git_head_reset(stats.git_head_reset_failed)
+    if stats.changed or stats.git_head_reset:
+        _report_left_out(repo, "Snapshot operation" if stats.changed else "Operation")
+    if stats.jj_conflict_files:
+        print(f"""Warning: The working copy contains '.jjconflict' files. These files are used by `{PROG}` internally and should not be present in the working copy.
+Hint: You may have used a regular `git` command to check out a conflicted commit.
+Hint: You can use `{PROG} abandon` to discard the working copy changes.""", file=sys.stderr)
+
+
+def _report_left_out(repo: pyjj.raw.ReadonlyRepo, kind: str = "Operation") -> None:
+    if not _INTEGRATE:
+        print(f"{kind} left uncommitted because --no-integrate-operation was "
+              f"requested: {repo.operation_id[:12]}", file=sys.stderr)
+
+
+def _report_git_head_reset(failure: str | None) -> None:
+    if failure is not None:
+        print(f"Warning: {failure}", file=sys.stderr)
+
+
+def report_git_import(stats: pyjj.raw.GitImportStats) -> None:
+    """jj's `print_git_import_stats_summary`."""
+    if stats.abandoned_commits:
+        print(f"Abandoned {stats.abandoned_commits} commits that are no longer "
+              "reachable.", file=sys.stderr)
+    if stats.rewritten_commits:
+        print(f"Updated {stats.rewritten_commits} rewritten commits.", file=sys.stderr)
+    if stats.failed_ref_names:
+        print("Warning: Failed to import some Git refs:", file=sys.stderr)
+        for name in stats.failed_ref_names:
+            print(f"  {name}", file=sys.stderr)
+    if any(name.startswith("refs/remotes/git/") for name in stats.failed_ref_names):
+        print(f"""Hint: Git remote named 'git' is reserved for local Git repository.
+Use `{PROG} git remote rename` to give a different name.""", file=sys.stderr)
+
+
+def report_git_export(stats: pyjj.raw.GitExportStats) -> None:
+    """jj's `print_git_export_stats`."""
+    for kind, failed in (("bookmarks", stats.failed_bookmarks), ("tags", stats.failed_tags)):
+        if failed:
+            print(f"Warning: Failed to export some {kind}:", file=sys.stderr)
+        for symbol, reason in failed:
+            print(f"  {symbol}: {reason}", file=sys.stderr)
+    if stats.failed_to_set:
+        print("""Hint: Git doesn't allow a branch/tag name that looks like a parent directory of
+another (e.g. `foo` and `foo/bar`). Try to rename the bookmarks/tags that failed
+to export or their "parent" bookmarks/tags.""", file=sys.stderr)
+
+
 def _import_export_git_refs(settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace,
                             repo: pyjj.raw.ReadonlyRepo) -> pyjj.raw.ReadonlyRepo:
     """jj's `import_export_git_refs`, run after every snapshot of a
     colocated workspace: what `git` did to branches and tags since the
     last command comes in, and refs jj moved without exporting go out."""
     tx = _start_transaction(repo, settings)
-    tx.git_import_refs()
+    report_git_import(tx.git_import_refs())
     if not tx.has_changes():
-        tx.git_reset_head(ws.workspace_name, ws.workspace_root)
-        tx.git_export_refs()
+        _export_git_refs(tx, ws)
         return tx.commit("export git refs") if tx.has_changes() else repo
-    old_wc = repo.view().get(ws.workspace_name)
     num_rebased = tx.rebase_descendants()
     if num_rebased:
         print(f"Rebased {num_rebased} descendant commits off of commits rewritten "
               "from Git.", file=sys.stderr)
-    _export_git_refs(tx, ws)
-    new_repo = tx.commit("import git refs")
-    moved = _checkout_if_moved(settings, ws, old_wc)
-    if moved is not None:
-        new_repo, commit, checkout = moved
-        _report_working_copy(settings, ws, new_repo, commit, checkout)
+    repo = _finish_locked(tx, "import git refs", settings, ws, repo)
     print("Done importing changes from the underlying Git repo.", file=sys.stderr)
-    return new_repo
-
-
-def report_git_head(stats: pyjj.raw.SnapshotStats) -> None:
-    if stats.git_head_reset:
-        print("Reset the working copy parent to the new Git HEAD.", file=sys.stderr)
+    return repo
 
 
 # The characters jj leaves unquoted when it records a command line on
@@ -923,9 +1052,7 @@ def _checkout_if_moved(settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace, 
 
     Returns the head repo, the new working-copy commit and the checkout
     stats when it checked out, for `_report_working_copy`."""
-    if _IGNORE_WORKING_COPY:
-        # jj's `--ignore-working-copy` is both halves: don't snapshot at
-        # the start, and don't update the working copy at the end.
+    if not _may_update_working_copy():
         return None
     fresh_ws = pyjj.raw.Workspace.load(settings, ws.workspace_root)
     fresh_repo = fresh_ws.load_at_head()
@@ -1500,15 +1627,15 @@ def _export_git_refs(tx: pyjj.raw.Transaction, ws: pyjj.raw.Workspace) -> None:
     on the commit the bookmark used to point at.
 
     A non-colocated repo keeps its git refs inside `.jj`, and jj never
-    exports there, so neither does this. Since jj 0.48
-    `--ignore-working-copy` and `--at-operation` skip the export too.
+    exports there, so neither does this. Nor does a run that leaves
+    the working copy alone.
     """
-    if _IGNORE_WORKING_COPY or not (Path(ws.workspace_root) / ".git").exists():
+    if not _may_update_working_copy() or not ws.is_colocated():
         return
     # jj resets HEAD first, then exports. HEAD tracks `@`'s first parent,
     # so a command that only moves `@` still has to update it.
-    tx.git_reset_head(ws.workspace_name, ws.workspace_root)
-    tx.git_export_refs()
+    _report_git_head_reset(tx.git_reset_head(ws.workspace_name, ws.workspace_root))
+    report_git_export(tx.git_export_refs())
 
 
 def _advance_if_immutable(tx: pyjj.raw.Transaction, settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace, repo: pyjj.raw.ReadonlyRepo) -> None:
@@ -1564,9 +1691,11 @@ def _finish(tx: pyjj.raw.Transaction, description: str, settings: pyjj.raw.UserS
     `fast_forward_only`) is false where the write records what a remote
     already did; `git push` passes it, since `pre_push` gated the send.
     """
-    old_wc_hex = base_repo.view().get(ws.workspace_name)
     if refusable is None:
         refusable = fast_forward_only
+    if not tx.has_changes():
+        print("Nothing changed.", file=sys.stderr)
+        return
     num_rebased = 0
     if rebase:
         if restore_descendants:
@@ -1591,19 +1720,47 @@ def _finish(tx: pyjj.raw.Transaction, description: str, settings: pyjj.raw.UserS
         _trial(tx, settings, base_repo,
                dry_run=getattr(trial, "dry_run", False),
                abort_on_conflict=getattr(trial, "abort_on_conflict", False))
-    _advance_if_immutable(tx, settings, ws, base_repo)
-    _export_git_refs(tx, ws)
-    new_repo = tx.commit(description)
     if num_rebased:
         print(f"Rebased {num_rebased} descendant commits.", file=sys.stderr)
-    moved = _checkout_if_moved(settings, ws, old_wc_hex)
-    if moved is not None:
-        _report_working_copy(settings, ws, *moved)
-    _report_repo_changes(settings, ws, base_repo, new_repo)
+    with ws.git_import_export_lock():
+        new_repo = _finish_locked(tx, description, settings, ws, base_repo)
+    if not _INTEGRATE:
+        return
     if pyjj.extensions.has_hooks(pyjj.HookPoint.AFTER_WRITE, settings):
         context = pyjj.WriteContext(settings, ws, hooks, description=description,
                                     base=base_repo, after=new_repo, refusable=False)
         _run_hooks(pyjj.HookPoint.AFTER_WRITE, context, written=True)
+
+
+def _finish_locked(tx: pyjj.raw.Transaction, description: str,
+                   settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace,
+                   base_repo: pyjj.raw.ReadonlyRepo) -> pyjj.raw.ReadonlyRepo:
+    """jj's `finish_transaction_locked`: the steps every write ends with,
+    once descendants are rebased. The caller holds the Git lock."""
+    _advance_if_immutable(tx, settings, ws, base_repo)
+    _export_git_refs(tx, ws)
+    new_repo = tx.commit(description, integrate=_INTEGRATE)
+    moved = _checkout_if_moved(settings, ws, base_repo.view().get(ws.workspace_name))
+    if moved is not None:
+        _report_working_copy(settings, ws, *moved)
+    _report_repo_changes(settings, ws, base_repo, new_repo)
+    _report_left_out(new_repo)
+    _warn_without_identity(settings)
+    return new_repo
+
+
+def _warn_without_identity(settings: pyjj.raw.UserSettings) -> None:
+    missing = [(name, example) for name, value, example in (
+        ("name", settings.user_name, "Some One"),
+        ("email", settings.user_email, "someone@example.com")) if not value]
+    if not missing:
+        return
+    what = " and ".join(name for name, _example in missing).capitalize()
+    print(f"Warning: {what} not configured. Until configured, your commits will be "
+          "created with the empty identity, and can't be pushed to remotes.\n"
+          "Hint: To configure, run:", file=sys.stderr)
+    for name, example in missing:
+        print(f'  {PROG} config set --user user.{name} "{example}"', file=sys.stderr)
 
 
 def _hook_args() -> list[str]:

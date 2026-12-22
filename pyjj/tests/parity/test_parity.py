@@ -1791,6 +1791,45 @@ def test_op_abandon_old_operations(pair: RepoPair) -> None:
     pair.assert_parity()
 
 
+@pytest.mark.parametrize("argv", [
+    ["describe", "-m", "elsewhere"], ["new", rev("base")],
+    ["bookmark", "set", "main", "-r", rev("two")],
+    ["abandon", rev("one")], ["workspace", "forget"],
+], ids=lambda argv: argv[0])
+def test_no_integrate_operation_leaves_the_log_alone(pair: RepoPair, argv) -> None:
+    """The write waits outside the operation log, with git's refs and the
+    files untouched, until `op integrate` takes it in."""
+    chain(pair)
+    before = [pair.op_id(side, 0) for side in ("cli", "py")]
+    pair.op(jj=[*argv, "--no-integrate-operation"], files={"new.txt": b"new\n"})
+    assert [pair.op_id(side, 0) for side in ("cli", "py")] == before
+    pair.assert_parity()
+    left = [re.findall(r"^(\S+ ?\S*) left uncommitted.*: ([0-9a-f]+)$", side, re.M)
+            for side in pair.stderr]
+    assert [kind for kind, _id in left[1]] == [kind for kind, _id in left[0]]
+    pair.op(jj=["op", "integrate", left[0][-1][1]], py=["op", "integrate", left[1][-1][1]])
+    assert pair.op_id("py", 0) != before[1]
+    pair.assert_parity()
+
+
+@pytest.mark.parametrize("flags", [
+    ["--ignore-working-copy"], ["--at-op", "@-"], ["--no-integrate-operation"],
+], ids=" ".join)
+@pytest.mark.parametrize("argv", [
+    ["file", "track", "x"], ["file", "untrack", "x"], ["sparse", "reset"],
+    ["sparse", "set", "--add", "x"], ["workspace", "rename", "other"],
+    ["workspace", "add", "../second"], ["workspace", "remove", "default"],
+    ["git", "init", "../third"], ["git", "export"], ["git", "import"],
+    ["git", "push", "--all"], ["op", "abandon", "@--"],
+], ids=" ".join)
+def test_what_a_global_flag_cannot_go_with(pair: RepoPair, argv, flags) -> None:
+    chain(pair)
+    pair.op(jj=[*argv, *flags], may_fail=True)
+    told = [[line.replace("`jj ", "`pyjj ") for line in side.splitlines()
+             if line.startswith(("Error", "Hint", "No "))] for side in pair.stderr]
+    assert told[1] == told[0]
+
+
 #: Every command that takes an operation, `{}` standing for it.
 OPERATION_ARGUMENTS = (
     ["op", "show", "{}"], ["op", "diff", "--operation", "{}"],

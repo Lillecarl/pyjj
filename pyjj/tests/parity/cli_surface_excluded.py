@@ -28,16 +28,6 @@ EXCLUDED_COMMANDS = {
 
 # {subcommand: {flag: reason}}. The root command is "".
 EXCLUDED_FLAGS = {
-    "": {
-        "--no-integrate-operation": (
-            "Turns off jj's automatic merging of operations that were "
-            "created concurrently. pyjj-cli never performs that "
-            "integration, so there is nothing for the flag to turn off, "
-            "and accepting it would imply the behaviour exists. `jj op "
-            "integrate` is excluded from the parity suite for the same "
-            "reason: the harness runs one operation at a time."
-        ),
-    },
     "help": {
         "-k": "See --keyword.",
         "--keyword": (

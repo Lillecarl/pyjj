@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 import pyjj
 
-from ..common import apply_config_args, print_error
+from ..common import refuse_past_operation, refuse_no_integrate, command, apply_config_args, print_error
 
 if TYPE_CHECKING:
     import argparse
@@ -30,8 +30,11 @@ def report_created(created: pyjj.create.Created, headline: str, warning: str | N
     return 0
 
 
+@command
 def git_clone(args: argparse.Namespace) -> int:
     """`jj git clone <source> [destination]` — clone a Git repo."""
+    refuse_no_integrate()
+    refuse_past_operation(args)
     settings = apply_config_args(pyjj.raw.UserSettings())
     requested_hash = getattr(args, "object_hash", None)
     try:

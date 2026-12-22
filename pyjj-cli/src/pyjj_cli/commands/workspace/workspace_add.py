@@ -11,6 +11,7 @@ import pyjj
 from pyjj import workspaces, wscopy
 
 from ..common import (
+    check_working_copy_writable,
     CommandError,
     _hook_args,
     _resolve_all,
@@ -26,6 +27,7 @@ if TYPE_CHECKING:
 @command(catch=(pyjj.WorkspaceLoadError, pyjj.RepoLoadError,))
 def workspace_add(args: argparse.Namespace) -> int:
     """`jj workspace add DESTINATION` — a second working copy on one repo."""
+    check_working_copy_writable(args, past_operation=True)
     with read_repo(args) as (settings, ws, repo):
         dest = Path(args.destination).resolve()
         revs = getattr(args, "revisions", None)

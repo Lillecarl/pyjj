@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 import pyjj
 
 from ..common import (
+    check_working_copy_writable,
     CommandError,
     _cli_fileset,
     _warn_unmatched_paths,
@@ -33,6 +34,7 @@ def file_untrack(args: argparse.Namespace) -> int:
         return 2
     try:
         with read_repo(args) as (settings, ws, repo):
+            check_working_copy_writable(args)
             fileset = _cli_fileset(settings, ws, paths)
             wc = _wc_commit(repo, ws)
             _warn_unmatched_paths(ws, fileset, [wc])

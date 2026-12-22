@@ -10,8 +10,8 @@ from typing import TYPE_CHECKING
 import pyjj
 from pyjj.workspace_clean import Action, Decision, Reason, apply, decide_all, keep_in_use
 
-from ..common import _format_timestamp, _workspace_path, command, settings_for
-from .remove import refuse_unwritable_working_copy, report_deleted
+from ..common import check_working_copy_writable, _format_timestamp, _workspace_path, command, settings_for
+from .remove import report_deleted
 from .workspace_forget import report_unlinked
 
 if TYPE_CHECKING:
@@ -44,8 +44,7 @@ def as_json(d: Decision) -> dict[str, str | None]:
 
 @command(catch=(pyjj.WorkspaceLoadError, pyjj.RepoLoadError,))
 def workspace_clean(args: argparse.Namespace) -> int:
-    if (rc := refuse_unwritable_working_copy(args)) is not None:
-        return rc
+    check_working_copy_writable(args)
     settings = settings_for(args)
     # No snapshot: the current workspace is never a candidate, and
     # nothing is written until --force.

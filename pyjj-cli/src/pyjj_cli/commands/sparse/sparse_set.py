@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 import pyjj
 
 from ..common import (
+    check_working_copy_writable,
     command,
     read_repo,
 )
@@ -18,6 +19,7 @@ if TYPE_CHECKING:
 @command(catch=(pyjj.WorkspaceLoadError, pyjj.RepoLoadError,))
 def sparse_set(args: argparse.Namespace) -> int:
     with read_repo(args) as (_settings, ws, repo):
+        check_working_copy_writable(args)
         patterns = set()
         if not getattr(args, "clear", False):
             patterns.update(ws.sparse_patterns())

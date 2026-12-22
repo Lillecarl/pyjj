@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import sys
 from typing import TYPE_CHECKING
 
 import pyjj
@@ -12,6 +11,7 @@ from ..common import (
     _operation_args,
     _workspace_path,
     command,
+    report_recovery,
     settings_for,
 )
 
@@ -32,10 +32,5 @@ def workspace_update_stale(args: argparse.Namespace) -> int:
     settings = settings_for(args)
     ws = pyjj.raw.Workspace.load(settings, _workspace_path(args))
     checked_out = workspaces.update_stale(ws, settings, _operation_args())
-    if checked_out is None:
-        print("Attempted recovery, but the working copy is not stale.",
-              file=sys.stderr)
-        return 0
-    print(f"Updated working copy to fresh commit {checked_out.hex()[:12]}",
-          file=sys.stderr)
+    report_recovery(checked_out)
     return 0

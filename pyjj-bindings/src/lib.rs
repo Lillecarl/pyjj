@@ -257,5 +257,7 @@ mod _native {
     #[pymodule_export]
     use crate::tree::PyGitDiffFile;
     #[pymodule_export]
+    use crate::workspace::PyGitImportExportLock;
+    #[pymodule_export]
     use crate::workspace::PyWorkspace;
 }

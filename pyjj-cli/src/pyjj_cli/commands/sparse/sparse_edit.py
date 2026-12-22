@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 import pyjj
 
 from ..common import (
+    check_working_copy_writable,
     _run_editor_raw,
     command,
     read_repo,
@@ -23,6 +24,7 @@ def sparse_edit(args: argparse.Namespace) -> int:
     """`jj sparse edit`: the patterns one per line in the editor, the
     root as `.`."""
     with read_repo(args) as (settings, ws, repo):
+        check_working_copy_writable(args)
         content = "".join(f"{p or '.'}\n" for p in ws.sparse_patterns())
         edited = _run_editor_raw(settings, content, suffix=".jjsparse")
         patterns = []

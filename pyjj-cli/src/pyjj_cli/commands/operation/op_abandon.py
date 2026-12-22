@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 import pyjj
 
-from ..common import _workspace_path, command, settings_for
+from ..common import _workspace_path, command, refuse_past_operation, settings_for
 
 if TYPE_CHECKING:
     import argparse
@@ -17,9 +17,7 @@ if TYPE_CHECKING:
 def op_abandon(args: argparse.Namespace) -> int:
     """`jj op abandon`. It loads no repository, as jj does not, so it can
     get past one that no longer loads."""
-    if args.at_operation:
-        print("Error: --at-op is not respected", file=sys.stderr)
-        return 2
+    refuse_past_operation(args)
     ws = pyjj.raw.Workspace.load(settings_for(args), _workspace_path(args))
     stats = ws.op_abandon(args.operation, args.ignore_working_copy)
     if not stats.changed:
