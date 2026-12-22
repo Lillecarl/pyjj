@@ -75,10 +75,6 @@ def apply(args: argparse.Namespace) -> int:
 
     dry_run = getattr(args, "dry_run", False)
     allow_conflicts = getattr(args, "allow_conflicts", False)
-    if allow_conflicts and getattr(args, "abort_on_conflict", False):
-        print("Error: --allow-conflicts cannot be used with "
-              "--abort-on-conflict", file=sys.stderr)
-        return 2
     if dry_run:
         for key in abandons:
             print(f"would abandon {key}")

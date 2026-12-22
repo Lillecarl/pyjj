@@ -34,15 +34,14 @@ def add_parsers(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> Non
     p_ws_add.add_argument("destination", help="Where to create the new workspace")
     p_ws_add.add_argument("--name", dest="name", default=None, help="A name for the workspace")
     add_flags(p_ws_add, [Flag.REVISION_APPEND, Flag.MESSAGE_APPEND])
-    colocate_group = p_ws_add.add_mutually_exclusive_group()
-    colocate_group.add_argument("--colocate", dest="colocate",
-                                action="store_true",
-                                help="Create a corresponding Git worktree "
-                                     "for this workspace")
-    colocate_group.add_argument("--no-colocate", dest="no_colocate",
-                                action="store_true",
-                                help="Do not create a Git worktree for this "
-                                     "workspace")
+    p_ws_add.add_argument("--colocate", dest="colocate",
+                          action="store_true",
+                          help="Create a corresponding Git worktree "
+                               "for this workspace")
+    p_ws_add.add_argument("--no-colocate", dest="no_colocate",
+                          action="store_true",
+                          help="Do not create a Git worktree for this "
+                               "workspace")
     p_ws_add.add_argument("--sparse-patterns", dest="sparse_patterns",
                           choices=("copy", "full", "empty"), default="copy",
                           help="What the new workspace's sparse patterns "

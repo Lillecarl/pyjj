@@ -31,40 +31,8 @@ if TYPE_CHECKING:
 
     import pyjj
 
-# What jj's clap refuses outright, as `(flag, dest, incompatible with)`.
-# `-r` names one commit and its parent, so nothing that names a
-# destination fits beside it; `-o` names the parents directly, so an
-# insertion point does not.
-_CONFLICTS = (
-    ("--from", "from_", ("-r/--revision", "revision")),
-    ("--into", "into", ("-r/--revision", "revision")),
-    ("--onto", "ontos", ("-r/--revision", "revision")),
-    ("--onto", "ontos", ("--into", "into")),
-    ("--insert-after", "insert_afters", ("-r/--revision", "revision")),
-    ("--insert-after", "insert_afters", ("--into", "into")),
-    ("--insert-after", "insert_afters", ("--onto", "ontos")),
-    ("--insert-before", "insert_befores", ("-r/--revision", "revision")),
-    ("--insert-before", "insert_befores", ("--into", "into")),
-    ("--insert-before", "insert_befores", ("--onto", "ontos")),
-    ("--message", "message", ("-u/--use-destination-message",
-                              "use_destination_message")),
-)
-
-
-def _conflicting_flag(args: argparse.Namespace) -> str | None:
-    """The first pair of flags jj would refuse together, if any."""
-    for name, dest, (other_name, other_dest) in _CONFLICTS:
-        if getattr(args, dest, None) and getattr(args, other_dest, None):
-            return f"{name} cannot be used with {other_name}"
-    return None
-
-
 @command
 def squash(args: argparse.Namespace) -> int:
-    refusal = _conflicting_flag(args)
-    if refusal is not None:
-        print(f"Error: {refusal}", file=sys.stderr)
-        return 2
     try:
         with write_tx(args) as (settings, ws, repo, tx):
             ontos = list(getattr(args, "ontos", None) or [])

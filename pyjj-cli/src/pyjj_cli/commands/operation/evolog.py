@@ -40,13 +40,6 @@ if TYPE_CHECKING:
     import argparse
     from collections.abc import Sequence
 
-# Same list as `log`'s: a flag that shapes a row or its order has
-# nothing to act on in a DOT graph.
-_DOT_CONFLICTS = (
-    "--no-graph", "--reversed", "--patch", "--summary", "--stat",
-    "--name-only", "--types", "--git", "--color-words",
-)
-
 # The names a `-T` template already has for a version, so the two flags
 # share one vocabulary. `diff` is the interdiff against the version
 # this one was rewritten from -- the thing `evolog --patch` prints --
@@ -77,7 +70,7 @@ def _operation_spans(operation: pyjj.raw.Operation):
 
 
 def evolog(args: argparse.Namespace) -> int:
-    pre = _dot_preamble(args, _DOT_CONFLICTS, _DOT_DEFAULT, _DOT_CATALOGUE)
+    pre = _dot_preamble(args, _DOT_DEFAULT, _DOT_CATALOGUE)
     if pre is None:
         return 2
     dot, dot_fields = pre

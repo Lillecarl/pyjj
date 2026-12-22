@@ -46,8 +46,6 @@ def _placement(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, arg
     ontos = getattr(args, "ontos", None) or []
     afters = getattr(args, "insert_afters", None) or []
     befores = getattr(args, "insert_befores", None) or []
-    if ontos and (afters or befores):
-        raise CommandError("cannot combine --onto with --insert-after/--insert-before")
     if ontos:
         return [c.id for c in _resolve_in_arg_order(repo, settings, ontos)], []
 

@@ -78,11 +78,6 @@ def run(args: argparse.Namespace) -> int:
         if passthrough and jobs > 1:
             raise CommandError(
                 "cannot use --passthrough with more than one job")
-        if ignore_changes and getattr(args, "restore_descendants", False):
-            raise CommandError(
-                "the argument '--ignore-changes' cannot be used with "
-                "'--restore-descendants'")
-
         # `argparse.REMAINDER` keeps a leading `--` separator; jj's clap
         # does not.
         extra = list(args.args or [])

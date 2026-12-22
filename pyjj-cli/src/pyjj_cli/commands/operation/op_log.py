@@ -186,15 +186,6 @@ def _op_diff_text(args: argparse.Namespace, settings: pyjj.raw.UserSettings, ws:
     return buffer.getvalue()
 
 
-# The operation log's own version of `log`'s list: a flag that shapes
-# a row or its order has nothing to act on in a DOT graph. `--op-diff`
-# and `--patch` are in it because a node label holding a whole diff is
-# not a label.
-_DOT_CONFLICTS = (
-    "--no-graph", "--reversed", "--op-diff", "--patch", "--summary",
-    "--stat", "--name-only", "--types", "--git", "--color-words",
-)
-
 # The names a `-T` template already has for an operation, so the two
 # flags share one vocabulary. There is no expensive field here: what an
 # operation changed is `op diff`, which `--dot` refuses outright rather
@@ -234,7 +225,7 @@ def _dot_attributes(op: pyjj.raw.Operation, current: bool, fields: Iterable[str]
 @command
 def op_log(args: argparse.Namespace) -> int:
     """`jj op log` — the repository's own history of transactions."""
-    pre = _dot_preamble(args, _DOT_CONFLICTS, _DOT_DEFAULT, _DOT_CATALOGUE)
+    pre = _dot_preamble(args, _DOT_DEFAULT, _DOT_CATALOGUE)
     if pre is None:
         return 2
     dot, dot_fields = pre

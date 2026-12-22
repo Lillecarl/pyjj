@@ -214,7 +214,13 @@ tree in one pass, so neither can drift from the pinned jj.
   own item: jj takes `-A`, `--insert-after` and `--after` for one option,
   and pyjj-cli accepted only two of the three until this caught it.
 
-Both compare against a recorded baseline exactly, so they only shrink on
+A third check, `test_cli_conflicts`, tries every pair of arguments of
+every command on both CLIs and compares which pairs are refused. The
+rules are one table, `pyjj_cli/cli/conflicts.py`, handed to argparse: a
+command body never checks two flags against each other, unless the
+answer depends on a value.
+
+The two ledgers compare against a recorded baseline exactly, so they only shrink on
 purpose. `cli_surface_excluded.py` holds what pyjj-cli will not accept,
 with a reason on each entry; "not implemented yet" is never a reason,
 and a test rejects an exclusion that stops naming something jj has.

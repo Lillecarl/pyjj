@@ -137,9 +137,6 @@ def debug_object_operation(args: argparse.Namespace) -> int:
 def _object_target(args: argparse.Namespace, required: bool):
     """`(ws, id, commit)` for `object file/symlink/tree`: an id, or the
     commit `--revision` names. jj's clap group allows one of the two."""
-    if args.id is not None and args.revision is not None:
-        raise _UsageError("the argument '[ID]' cannot be used with "
-                          "'--revision <REVISION>'")
     if required and args.id is None and args.revision is None:
         raise _UsageError("the following required arguments were not "
                           "provided:\n  <ID|--revision <REVISION>>")
@@ -178,8 +175,6 @@ debug_object_tree = _object(pyjj_bindings.debug_object_tree, True, "dir",
 
 @command(catch=(pyjj.WorkspaceLoadError,))
 def debug_object_view(args: argparse.Namespace) -> int:
-    if args.id is not None and args.op is not None:
-        return _usage("the argument '[ID]' cannot be used with '--op <OP>'")
     if args.id is None and args.op is None:
         return _usage("the following required arguments were not "
                       "provided:\n  <ID|--op <OP>>")
@@ -243,9 +238,6 @@ def _pretty(value: object, indent: int = 0) -> str:
 
 @command
 def debug_tree(args: argparse.Namespace) -> int:
-    if args.id is not None and args.revision is not None:
-        return _usage("the argument '--id <ID>' cannot be used with "
-                      "'--revision <REVSET>'")
     if args.dir is not None and args.id is None:
         return _usage("the following required arguments were not "
                       "provided:\n  --id <ID>")

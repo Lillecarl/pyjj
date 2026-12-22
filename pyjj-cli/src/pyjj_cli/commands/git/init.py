@@ -23,13 +23,7 @@ def git_init(args: argparse.Namespace) -> int:
     when the config already turned it off.
     """
     settings = apply_config_args(pyjj.raw.UserSettings())
-    if args.colocate and args.no_colocate:
-        print("Error: --colocate cannot be used with --no-colocate", file=sys.stderr)
-        return 2
     git_repo = getattr(args, "git_repo", None)
-    if git_repo and args.colocate:
-        print("Error: --colocate cannot be used with --git-repo", file=sys.stderr)
-        return 2
     colocate = True if args.colocate else False if args.no_colocate else None
     try:
         created = pyjj.create.init(

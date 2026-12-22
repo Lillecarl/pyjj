@@ -71,11 +71,6 @@ def revert(args: argparse.Namespace) -> int:
         if not (plain or afters or befores):
             print("Error: --onto, --insert-after or --insert-before is required", file=sys.stderr)
             return 2
-        if plain and (afters or befores):
-            print("Error: --onto cannot be used with --insert-after or "
-                  "--insert-before", file=sys.stderr)
-            return 2
-
         # `-A` and `-B` combine: together they name both sides of the
         # insertion point directly. The children get rebased, so the
         # guards live in `_prepare_insertion`, which raises like the

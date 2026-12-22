@@ -16,9 +16,6 @@ if TYPE_CHECKING:
 def move(args: argparse.Namespace, direction: pyjj.movement.Direction) -> int:
     """Move the working copy `direction`: onto the target with
     `--edit`, else onto a new commit on top of it."""
-    if args.conflict and args.amount is not None:
-        print("Error: --conflict cannot be used with [OFFSET]", file=sys.stderr)
-        return 2
     offset = args.amount if args.amount is not None else 1
     with write_tx(args) as (settings, ws, repo, tx):
         edit = args.edit

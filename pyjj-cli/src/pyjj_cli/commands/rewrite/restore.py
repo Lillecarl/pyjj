@@ -33,10 +33,6 @@ def restore(args: argparse.Namespace) -> int:
     try:
         with write_tx(args) as (settings, ws, repo, tx):
             changes_in = getattr(args, "changes_in", None)
-            if changes_in and (args.from_ or args.into):
-                print("Error: --changes-in cannot be used with --from or --into",
-                      file=sys.stderr)
-                return 2
             tool = getattr(args, "tool", None)
             paths = _cli_fileset(settings, ws, args.paths_pos) or None
             if tool and paths:

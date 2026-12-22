@@ -28,17 +28,11 @@ def rebase(args: argparse.Namespace) -> int:
         revisions = getattr(args, "revisions", None)
         sources = getattr(args, "sources", None)
         branches = getattr(args, "branches", None)
-        # Count how many source modes were given
-        mode_count = sum(1 for m in (revisions, sources, branches) if m)
-        if mode_count == 0:
+        if not (revisions or sources or branches):
             # jj's default is `-b @`, which moves the roots of @'s branch
             # relative to the destination -- not `-s @`, which would move
             # only @ itself.
             branches = ["@"]
-            mode_count = 1
-        if mode_count > 1:
-            print("Error: specify only one of -r, -s, -b", file=sys.stderr)
-            return 2
         target_commit_ids: list[pyjj.raw.CommitId]
         target_root_ids: list[pyjj.raw.CommitId]
         if revisions:
@@ -70,9 +64,6 @@ def rebase(args: argparse.Namespace) -> int:
         # Collect plain destinations (-d / -o)
         plain_dests = list(dests) + list(ontos)
         if plain_dests:
-            if afters or befores:
-                print("Error: cannot combine -d/-o with -A/-B", file=sys.stderr)
-                return 2
             dest_commits = _resolve_in_arg_order(repo, settings, plain_dests)
             new_parent_ids = [c.id for c in dest_commits]
             new_child_ids = []

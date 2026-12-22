@@ -34,11 +34,6 @@ def diffedit(args: argparse.Namespace) -> int:
                       file=sys.stderr)
                 return 2
             revision = getattr(args, "revision", None)
-            if revision and (args.from_ or args.into):
-                print("Error: --revision cannot be used with --from or --to",
-                      file=sys.stderr)
-                return 2
-
             if args.from_ or args.into:
                 to_commit = _resolve_one(repo, settings, _rev(args, "into"))
                 from_commit = _resolve_one(repo, settings, _rev(args, "from_"))

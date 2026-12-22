@@ -328,7 +328,7 @@ def test_config_edit_requires_exactly_one_scope(repo_with_topics):
     assert _run(root, "config", "edit", home=home).returncode == 2
     result = _run(root, "config", "edit", "--user", "--repo", home=home)
     assert result.returncode == 2
-    assert "cannot be used with" in result.stderr
+    assert "--repo: not allowed with argument --user" in result.stderr
 
 
 def test_a_secondary_workspace_shares_the_repo_config(repo_with_topics, tmp_path):

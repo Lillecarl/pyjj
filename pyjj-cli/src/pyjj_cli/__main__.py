@@ -47,6 +47,7 @@ def build_parser(argv: list[str] | None = None) -> argparse.ArgumentParser:
         bisect,
         bookmark,
         config,
+        conflicts,
         converge,
         debug,
         describe,
@@ -94,6 +95,7 @@ def build_parser(argv: list[str] | None = None) -> argparse.ArgumentParser:
     stubs.add_parsers(sub)
     mcp.add_parsers(sub)
     workflow.add_parsers(sub, argv)
+    conflicts.declare(parser)
 
     if argv is not None and ("-h" in argv or "--help" in argv):
         _add_global_help(parser)

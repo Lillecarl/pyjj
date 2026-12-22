@@ -20,17 +20,11 @@ def _hunk_spec(args: argparse.Namespace, cmd: str, *,
     spec_file = getattr(args, "spec_file", None)
     message = getattr(args, "message", None)
     use_stdin = bool(getattr(args, "stdin", False))
-    if spec_file and spec_str is not None:
-        print(f"Error: {cmd}: give the spec once, as <spec> or --spec-file", file=sys.stderr)
-        return None
     if not spec_file and spec_str is None:
         print(f"Error: {cmd} requires a spec: <spec>, '-' for stdin, or --spec-file",
               file=sys.stderr)
         return None
     if require_message:
-        if use_stdin and message is not None:
-            print(f"Error: {cmd}: give the message once, as -m or --stdin", file=sys.stderr)
-            return None
         if use_stdin and spec_str == "-":
             print(f"Error: {cmd}: stdin cannot hold both the spec and the message; "
                   "use --spec-file or -m", file=sys.stderr)

@@ -306,7 +306,7 @@ def test_cli_log_dot_refuses_flags_that_shape_rows(workspace, repo, settings):
         capture_output=True, text=True,
     )
     assert result.returncode == 2
-    assert "--dot cannot be used with --no-graph" in result.stderr
+    assert "-G/--no-graph: not allowed with argument --dot" in result.stderr
 
 
 def test_cli_op_log_dot_draws_the_operation_graph(workspace, repo, settings):
@@ -544,7 +544,7 @@ def test_cli_op_log_dot_refuses_the_op_diff_flag(workspace, repo, settings):
         capture_output=True, text=True,
     )
     assert result.returncode == 2
-    assert "--dot cannot be used with --op-diff" in result.stderr
+    assert "--op-diff: not allowed with argument --dot" in result.stderr
 
 
 def test_a_commit_labelled_like_a_placeholder_is_still_a_row():

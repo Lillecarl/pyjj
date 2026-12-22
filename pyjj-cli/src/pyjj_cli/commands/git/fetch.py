@@ -80,12 +80,6 @@ def git_fetch(args: argparse.Namespace) -> int:
     branches = getattr(args, "branches", None)
     tags = getattr(args, "tags", None)
     tracked = getattr(args, "tracked", False)
-    if tracked and (branches is not None or tags is not None):
-        named = "--branch" if branches is not None else "--tag"
-        print(f"error: the argument '--tracked' cannot be used with "
-              f"'{named}'", file=sys.stderr)
-        return 2
-
     with write_tx(args) as (settings, ws, repo, tx):
         remotes = _remotes(repo, settings, args)
         for remote in remotes:

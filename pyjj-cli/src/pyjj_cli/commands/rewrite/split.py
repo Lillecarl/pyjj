@@ -40,32 +40,7 @@ def split(args: argparse.Namespace) -> int:
                      + (getattr(args, "destinations", None) or []))
             afters = getattr(args, "insert_afters", None) or []
             befores = getattr(args, "insert_befores", None) or []
-            # A placement flag sends the selected half somewhere else, so it
-            # cannot also make the two halves siblings. Worded like clap,
-            # which reports these conflicts (lowercase `error:`, usage,
-            # `--help` trailer).
             moving = bool(ontos or afters or befores)
-            if moving and parallel:
-                placed = ("--onto <REVSETS>" if ontos
-                          else "--insert-after <REVSETS>" if afters
-                          else "--insert-before <REVSETS>")
-                print(f"error: the argument '--parallel' cannot be used with "
-                      f"'{placed}'", file=sys.stderr)
-                print("\nUsage: jj split --parallel <FILESETS>...",
-                      file=sys.stderr)
-                print("\nFor more information, try '--help'.",
-                      file=sys.stderr)
-                return 2
-            if ontos and (afters or befores):
-                other = ("--insert-after <REVSETS>" if afters
-                         else "--insert-before <REVSETS>")
-                print(f"error: the argument '--onto <REVSETS>' cannot be used "
-                      f"with '{other}'", file=sys.stderr)
-                print("\nUsage: jj split --onto <REVSETS> <FILESETS>...",
-                      file=sys.stderr)
-                print("\nFor more information, try '--help'.",
-                      file=sys.stderr)
-                return 2
 
             target = _resolve_one(repo, settings, _rev(args, "revision"))
 

@@ -47,7 +47,6 @@ from ..common import (
     _short_id_spans,
     _summary_bookmarks,
     command,
-    conflicting_flags,
     dot_attribute,
     print_error,
     read_repo,
@@ -74,23 +73,6 @@ _BUILTINS = {
     "builtin_log_oneline": "{{ change_id_short }} {{ subject }}",
 }
 
-
-# What `jj log --count` refuses to be combined with: every flag that
-# shapes a row, and `--count` prints no rows.
-_COUNT_CONFLICTS = (
-    "--patch", "--summary", "--stat", "--name-only", "--types", "--git",
-    "--color-words", "--context", "--ignore-all-space",
-    "--ignore-space-change", "--no-graph", "--reversed", "--template",
-    "--dot",
-)
-
-# `--dot` prints the whole DAG as one graph, so a flag that shapes the
-# drawing or the row order has nothing to act on. `--template` does:
-# it decides the node labels.
-_DOT_CONFLICTS = (
-    "--no-graph", "--reversed", "--patch", "--summary", "--stat",
-    "--name-only", "--types", "--git", "--color-words",
-)
 
 # What `--dot-fields` can name, in the order the attributes are
 # written. Every name but `files` and `diff` comes from the same
@@ -260,7 +242,7 @@ def log(args: argparse.Namespace) -> int:
         if limit == 0:
             limit = None
 
-        pre = _dot_preamble(args, _DOT_CONFLICTS, _DOT_DEFAULT, _DOT_CATALOGUE)
+        pre = _dot_preamble(args, _DOT_DEFAULT, _DOT_CATALOGUE)
         if pre is None:
             return 2
         dot, dot_fields = pre
@@ -269,14 +251,6 @@ def log(args: argparse.Namespace) -> int:
             return 2
 
         if getattr(args, "count", False):
-            # jj makes `--count` exclusive with everything that shapes the
-            # rows, since it prints no rows at all. clap says so in one
-            # attribute; argparse cannot, so the check lives here.
-            conflicting = conflicting_flags(args, _COUNT_CONFLICTS)
-            if conflicting:
-                print(f"Error: --count cannot be used with {conflicting[0]}",
-                      file=sys.stderr)
-                return 2
             try:
                 found = repo.revset(settings, revset_expr, files=paths)
             except pyjj.JjError as e:

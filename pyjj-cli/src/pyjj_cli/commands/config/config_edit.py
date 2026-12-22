@@ -43,14 +43,9 @@ def config_edit(args: argparse.Namespace) -> int:
         ("workspace", getattr(args, "workspace", False)),
         ("file", getattr(args, "file", None) is not None),
     ) if flag]
-    if len(scopes) != 1:
-        if not scopes:
-            print("Error: config edit requires one of --user, --repo, "
-                  "--workspace or --file", file=sys.stderr)
-        else:
-            first, second = scopes[0], scopes[1]
-            print(f"Error: --{first} cannot be used with --{second}",
-                  file=sys.stderr)
+    if not scopes:
+        print("Error: config edit requires one of --user, --repo, "
+              "--workspace or --file", file=sys.stderr)
         return 2
     scope = scopes[0]
     try:

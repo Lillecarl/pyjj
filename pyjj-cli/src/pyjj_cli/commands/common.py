@@ -77,17 +77,6 @@ def join_message_paragraphs(paragraphs: Iterable[str]) -> str:
     one blank line."""
     return "\n".join(complete_newline(p) for p in paragraphs)
 
-def conflicting_flags(args: argparse.Namespace, names: Iterable[str]) -> list[str]:
-    """Which of `names` the invocation also carries.
-
-    clap says a flag is exclusive in one attribute. argparse cannot, so
-    a command that needs it checks the parsed namespace itself.
-    """
-    return [name for name in names
-            if getattr(args, name.lstrip("-").replace("-", "_"), None)
-            not in (None, False)]
-
-
 #: What `command` wraps: a parsed command line in, an exit status out.
 Handler = Callable[["argparse.Namespace"], int]
 
@@ -266,25 +255,17 @@ def select_fields(selection: str | None, default: Iterable[str], catalogue: Sequ
 
 
 def _dot_preamble(
-        args: argparse.Namespace, conflicts: Iterable[str],
+        args: argparse.Namespace,
         default: Iterable[str], catalogue: Sequence[str],
 ) -> tuple[bool, list[str]] | None:
-    """Shared `--dot` gating: conflict refusal, field selection, and the
+    """Shared `--dot` gating: field selection, and the
     `--dot-fields requires --dot` guard.
 
-    Returns `(dot, fields)`, or `None` after printing jj's refusal when
-    the flags do not combine -- call sites `return 2` on `None`, the
-    usage exit code. The conflict sets, defaults, and catalogues stay
-    per-command constants passed in, so neither the wording nor the
-    vocabularies move.
+    Returns `(dot, fields)`, or `None` after printing the refusal --
+    call sites `return 2` on `None`, the usage exit code.
     """
     dot = getattr(args, "dot", False)
     if dot:
-        conflicting = conflicting_flags(args, conflicts)
-        if conflicting:
-            print(f"Error: --dot cannot be used with {conflicting[0]}",
-                  file=sys.stderr)
-            return None
         try:
             fields = select_fields(getattr(args, "dot_fields", None),
                                    default, catalogue)

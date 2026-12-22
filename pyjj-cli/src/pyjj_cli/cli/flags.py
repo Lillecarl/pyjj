@@ -213,18 +213,15 @@ def add_whitespace_flags(parser: argparse.ArgumentParser,
                          short: bool = True) -> None:
     """How much whitespace a diff is allowed to ignore.
 
-    jj makes the two exclusive, since a line cannot be compared two
-    ways at once. `-w` and `-b` are the diff commands' own spelling:
-    the log-like commands take the long names alone, so `short` turns
-    the aliases off.
+    `-w` and `-b` are the diff commands' own spelling: the log-like
+    commands take the long names alone, so `short` turns them off.
     """
-    group = parser.add_mutually_exclusive_group()
-    group.add_argument(*(["-w"] if short else []), "--ignore-all-space",
-                       action="store_true",
-                       help="Ignore whitespace when comparing lines")
-    group.add_argument(*(["-b"] if short else []), "--ignore-space-change",
-                       action="store_true",
-                       help="Ignore changes in amount of whitespace when comparing lines")
+    parser.add_argument(*(["-w"] if short else []), "--ignore-all-space",
+                        action="store_true",
+                        help="Ignore whitespace when comparing lines")
+    parser.add_argument(*(["-b"] if short else []), "--ignore-space-change",
+                        action="store_true",
+                        help="Ignore changes in amount of whitespace when comparing lines")
 
 
 def add_context_flag(parser: argparse.ArgumentParser) -> None:
@@ -233,16 +230,10 @@ def add_context_flag(parser: argparse.ArgumentParser) -> None:
 
 
 def add_git_flag(parser: argparse.ArgumentParser) -> None:
-    """`--git` and `--color-words` pick the format that carries content.
-
-    jj lets a command ask for one of these and one listing format at
-    the same time, but never for both of these, so they share a
-    mutually exclusive group.
-    """
-    group = parser.add_mutually_exclusive_group()
-    group.add_argument("--git", action="store_true", help="Show Git-format diff")
-    group.add_argument("--color-words", action="store_true",
-                       help="Show a word-level diff with changes indicated only by color")
+    """`--git` and `--color-words` pick the format that carries content."""
+    parser.add_argument("--git", action="store_true", help="Show Git-format diff")
+    parser.add_argument("--color-words", action="store_true",
+                        help="Show a word-level diff with changes indicated only by color")
 
 
 def add_no_patch_flag(parser: argparse.ArgumentParser) -> None:
