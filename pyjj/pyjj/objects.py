@@ -982,9 +982,14 @@ class Tag(_Ref[_C]):
 class RemoteBookmark(_Ref[_C]):
     """A bookmark as a remote last had it: jj's ``name@remote``.
 
-    `tracked` is whether the local bookmark of the same name follows it,
-    which is what `jj git fetch` updates and `jj git push` compares
-    against.
+    `tracked` is whether the local bookmark of the same name follows it:
+    `jj git fetch` merges its moves into the local one, and `jj git push`
+    may move or delete it. It says nothing about existence. An entry
+    here means the remote had the bookmark at the last fetch, tracked or
+    not, and local or not: `jj bookmark delete` keeps the remote one
+    tracked, so that the next push deletes it, while `jj bookmark forget`
+    stops tracking it. ``("main", "origin") in repo.remote_bookmarks``
+    asks whether the remote has it.
     """
 
     remote: str

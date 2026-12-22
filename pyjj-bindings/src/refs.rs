@@ -109,6 +109,8 @@ macro_rules! py_ref {
             #[pyo3(get)]
             pub has_conflict: bool,
             /// Whether the local one of the same name follows this one.
+            /// Not whether the remote has it: an entry here says that,
+            /// tracked or not.
             #[pyo3(get)]
             pub tracked: bool,
         }

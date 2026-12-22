@@ -1094,6 +1094,22 @@ def pushable(repo, tmp_path) -> pyjj.Repo:
     return repo
 
 
+def test_tracked_is_not_whether_the_remote_has_the_bookmark(pushable) -> None:
+    """Both leave the remote one listed. A deleted bookmark still tracks
+    it, for the next push to delete; a forgotten one does not."""
+    repo = pushable
+    key = ("main", "origin")
+    with repo.transaction("delete", allow_nonff=True) as tx:
+        del tx.bookmarks["main"]
+    assert "main" not in repo.bookmarks
+    assert repo.remote_bookmarks[key].tracked
+    repo.undo()
+    with repo.transaction("forget", allow_nonff=True) as tx:
+        tx.forget_bookmark("main")
+    assert key in repo.remote_bookmarks
+    assert not repo.remote_bookmarks[key].tracked
+
+
 def test_forget_bookmark_untracks_or_drops_the_remotes(pushable) -> None:
     with pushable.transaction("forget", allow_nonff=True) as tx:
         tx.forget_bookmark("main")
