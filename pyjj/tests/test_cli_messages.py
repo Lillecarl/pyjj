@@ -108,7 +108,7 @@ def test_log_marks_a_conflicted_commit(tmp_path):
 
 
 FOOTER = ("For help, see https://docs.jj-vcs.dev/latest/config/ "
-          "or use `jj help -k config`.")
+          "or use `pyjj help -k config`.")
 
 
 def _config_repo(root, home):

@@ -2060,7 +2060,9 @@ trio alike. The lists there name which methods get one.
   `pyjj-bindings/src/source_symbol.rs`
   (`cli/src/source_symbol.rs`, the `@@ ... @@ fn name` hunk-header
   context and color-words `    ...    symbol` rows),
-  `pyjj-cli/src/pyjj_cli/data/config-schema.json`, and the palette in
+  `pyjj-cli/src/pyjj_cli/data/config-schema.json`,
+  `pyjj-cli/src/pyjj_cli/data/help/*.md` (`docs/*.md`, with `KEYWORDS`
+  in `commands/help.py`), and the palette in
   `pyjj-cli/src/pyjj_cli/formatter.py` (`cli/src/config/colors.toml`).
   Diff `cli/src/config/templates.toml` too: builtin templates are
   hand-ported, so a changed one (0.47: `(current)` in `workspace list`,

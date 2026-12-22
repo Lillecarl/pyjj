@@ -77,6 +77,7 @@ COMMANDS: Final[dict[str, list[Rule]]] = {
     ],
     "git remote set-url": [("<url>", "--fetch")],
     "graph apply": [("--allow-conflicts", "--abort-on-conflict")],
+    "help": [("<topic>", "--keyword")],
     "hunk commit": [("<spec>", "--spec-file")],
     "hunk split": [("<spec>", "--spec-file")],
     "hunk squash": [("<spec>", "--spec-file")],

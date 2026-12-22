@@ -29,9 +29,8 @@ if TYPE_CHECKING:
 #: The program name a hint tells the user to run.
 PROG: Final = "pyjj"
 
-#: A command named in a binding error's hint. `jj help -k` stays: pyjj
-#: has no keyword help, and jj's is the documentation it points at.
-_JJ_COMMAND: Final = re.compile(r"`jj (?!help )")
+#: A command named in a binding error's hint.
+_JJ_COMMAND: Final = re.compile(r"`jj ")
 
 #: How two lines compare: exactly, or across whitespace (`-w`, `-b`).
 CompareMode = Literal["exact", "ignore-all-space", "ignore-space-change"]
@@ -167,9 +166,9 @@ class ConfigArgsError(Exception):
     """
 
 
-# The footer jj prints under every config failure.
-_CONFIG_HELP_FOOTER = ("For help, see https://docs.jj-vcs.dev/latest/config/ "
-                       "or use `jj help -k config`.")
+#: The footer jj prints under every config failure.
+CONFIG_HELP_FOOTER: Final = ("For help, see https://docs.jj-vcs.dev/latest/config/ "
+                             f"or use `{PROG} help -k config`.")
 
 
 # The `--config`/`--config-file` layers in argv order, set once per
@@ -214,7 +213,7 @@ def apply_config_args(settings: pyjj.raw.UserSettings, workspace: pyjj.raw.Works
         try:
             settings = settings.with_command_args(layers)
         except pyjj.JjError as e:
-            print(f"Config error: {getattr(e, 'message', str(e))}\n{_CONFIG_HELP_FOOTER}",
+            print(f"Config error: {getattr(e, 'message', str(e))}\n{CONFIG_HELP_FOOTER}",
                   file=sys.stderr)
             raise ConfigArgsError from e
     for warning in settings.warnings:

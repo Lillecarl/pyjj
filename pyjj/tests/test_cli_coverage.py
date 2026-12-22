@@ -82,7 +82,7 @@ def test_the_checklist_is_the_whole_surface():
     assert len(checklist) > 100
     # Excluded things must not appear as items to claim.
     assert "gerrit upload" not in checklist
-    assert "--keyword" not in checklist.get("help", set())
+    assert "--interactive" not in checklist["split"]
     # Every spelling of an option is its own item: pyjj-cli accepted two
     # of these three until the surface comparison caught the third.
     assert {"-A", "--insert-after", "--after"} <= checklist["split"]

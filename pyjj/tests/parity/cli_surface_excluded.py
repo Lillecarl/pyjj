@@ -7,8 +7,7 @@ an exclusion for a flag jj dropped is stale, and stale exclusions are
 how a coverage ledger rots.
 
 The bar for an entry is that implementing it would mean pretending:
-either the behaviour cannot exist here (no built-in TUI, no embedded
-copy of jj's manual), or accepting the flag silently would make
+either the behaviour cannot exist here (no built-in TUI), or accepting the flag silently would make
 pyjj-cli disagree with jj while looking like it agreed.
 
 "Not implemented yet" is NOT a reason. Those stay in the baseline,
@@ -27,18 +26,7 @@ EXCLUDED_COMMANDS = {
 }
 
 # {subcommand: {flag: reason}}. The root command is "".
-EXCLUDED_FLAGS = {
-    "help": {
-        "-k": "See --keyword.",
-        "--keyword": (
-            "Prints a documentation topic compiled into jj's own binary. "
-            "pyjj-cli has no copy of jj's manual, and shipping one would "
-            "be a snapshot that silently ages. `util config-schema` ships "
-            "a copy, but of one file the pinned jj prints whole, so a "
-            "parity test catches it aging; the manual has no such source."
-        ),
-    },
-}
+EXCLUDED_FLAGS: dict[str, dict[str, str]] = {}
 
 # Flags that are interactive by nature: they hand control to a TUI jj
 # builds in and pyjj-cli does not have. Listed per command so a future

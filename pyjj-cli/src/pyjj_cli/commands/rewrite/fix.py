@@ -8,6 +8,8 @@ from typing import TYPE_CHECKING
 from pyjj import fix as _fix
 
 from ..common import (
+    CONFIG_HELP_FOOTER,
+    PROG,
     _cli_fileset,
     _finish,
     _ignore_immutable,
@@ -27,18 +29,17 @@ def fix(args: argparse.Namespace) -> int:
     """`jj fix [-s REVSET] [--include-unchanged-files] [FILESETS]`: run
     the `fix.tools` from config, by the rules in `pyjj.fix`."""
     if getattr(args, "revisions", None):
-        print("Error: `jj fix` does not have a `--revision`/`-r` option.\n"
+        print(f"Error: `{PROG} fix` does not have a `--revision`/`-r` option.\n"
               "Hint: Fixing a revision without also fixing its descendants can "
               "cause confusing and unnecessary merge conflicts in descendants.\n"
               "Hint: To fix files in a revision and its descendants, use "
-              "`--source`/`-s` (see `jj help fix`).", file=sys.stderr)
+              f"`--source`/`-s` (see `{PROG} help fix`).", file=sys.stderr)
         return 2
     with write_tx(args) as (settings, ws, repo, tx):
         try:
             configured = _fix.configured(settings)
         except _fix.ConfigError as e:
-            print(f"Config error: {e}\nFor help, see https://docs.jj-vcs.dev/latest/config/ "
-                  "or use `jj help -k config`.", file=sys.stderr)
+            print(f"Config error: {e}\n{CONFIG_HELP_FOOTER}", file=sys.stderr)
             return 1
         source = getattr(args, "source", None)
         revset = ("|".join(f"({s})" for s in source) if source

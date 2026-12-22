@@ -29,6 +29,8 @@ import pytest
 import cli_surface
 from parity_harness import DRIVER, PIN_TIME, RepoPair, make_bare_remote
 
+from pyjj_cli.commands.help import KEYWORDS
+
 pytestmark = pytest.mark.skipif(
     shutil.which(os.environ.get("PYJJ_PARITY_JJ", "jj")) is None,
     reason="jj binary not available",
@@ -4982,6 +4984,22 @@ def test_help_for_one_command(pair: RepoPair) -> None:
     pair.assert_parity()
 
 
+@pytest.mark.parametrize("keyword", list(KEYWORDS))
+@pytest.mark.covers("help", "-k", "--keyword")
+def test_help_for_a_keyword(pair: RepoPair, keyword) -> None:
+    """The pages are copies of jj's: this is what catches a stale one."""
+    pair.op(jj=["git", "init"])
+    pair.assert_output(["help", "-k", keyword])
+    pair.assert_output(["help", f"--keyword={keyword}"])
+
+
+def test_help_knows_every_keyword(pair: RepoPair) -> None:
+    pair.op(jj=["git", "init"])
+    pair.op(jj=["help", "-k", "nosuch"], may_fail=True)
+    offered = re.search(r"possible values: ([^]]*)]", pair.stderr[0])
+    assert offered and offered[1].split(", ") == list(KEYWORDS)
+
+
 def test_metaedit_author_timestamp(pair: RepoPair) -> None:
     chain(pair)
     pair.op(jj=["metaedit", "-r", rev("one"),
@@ -7233,7 +7251,7 @@ def _assert_same_refusal(pair: RepoPair, argv: list[str]) -> None:
     pair.op(jj=argv, may_fail=True)
     jj_err, py_err = pair.stderr
     assert jj_err.startswith("Error: "), jj_err
-    expected = jj_err.replace("`jj bookmark", "`pyjj bookmark").replace("`jj abandon", "`pyjj abandon")
+    expected = jj_err.replace("`jj ", "`pyjj ")
     assert _sorted_targets(expected) == _sorted_targets(py_err), (
         f"{argv}\njj:\n{jj_err}\npyjj:\n{py_err}")
 

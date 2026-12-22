@@ -4,6 +4,7 @@ import argparse
 import sys
 
 from pyjj_cli.cli import mcp_tags
+from pyjj_cli.commands.help import KEYWORDS
 
 
 def _stub(message: str):
@@ -29,7 +30,10 @@ def add_parsers(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> Non
     p_help = sub.add_parser("help", help="Print this message or the help of the given subcommand(s)")
     p_help.add_argument("topic", nargs="*", metavar="COMMAND",
                         help="Command to describe")
-    p_help.set_defaults(_handler="pyjj_cli.cli.stubs:help_command")
+    p_help.add_argument("-k", "--keyword", choices=list(KEYWORDS), metavar="KEYWORD",
+                        help="Show help for a topic instead of a command: "
+                             + "; ".join(f"{name} ({text})" for name, text in KEYWORDS.items()))
+    p_help.set_defaults(_handler="pyjj_cli.commands.help:help_command")
     mcp_tags.hide(p_help)
 
 
@@ -37,28 +41,3 @@ def _stub_gerrit(args: argparse.Namespace):
     import sys
     print("Error: gerrit is not yet supported", file=sys.stderr)
     return 2
-
-
-def help_command(args: argparse.Namespace):
-    """`jj help [COMMAND]`: print the top-level help, or one command's."""
-    from pyjj_cli.__main__ import build_parser
-    from pyjj_cli.cli.command_line import add_globals
-
-    parser = build_parser()
-    for name in getattr(args, "topic", None) or []:
-        parser = _subparser(parser, name)
-        if parser is None:
-            import sys
-            print(f"Error: Unknown command `{name}`", file=sys.stderr)
-            return 2
-    add_globals(parser)
-    parser.print_help()
-    return 0
-
-
-def _subparser(parser: argparse.ArgumentParser, name: str):
-    for action in parser._actions:
-        mapping = getattr(action, "_name_parser_map", None)
-        if mapping and name in mapping:
-            return mapping[name]
-    return None
