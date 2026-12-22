@@ -1204,10 +1204,13 @@ impl PyWorkspace {
     /// path outlives it); `jj remove` drops it along with the deleted
     /// directory. Defaults to dropping, preserving the historical
     /// behavior for existing callers.
+    ///
+    /// `bookmarks` are local bookmarks to set in the same operation, as
+    /// `(name, commit id)`.
     // `settings` stays for API stability: since jj 0.48 a transaction takes
     // its operation metadata from the repo's own settings.
     #[allow(unused_variables)]
-    #[pyo3(signature = (settings, names, description=None, *, forget_store=true, add_heads=Vec::new()))]
+    #[pyo3(signature = (settings, names, description=None, *, forget_store=true, add_heads=Vec::new(), bookmarks=Vec::new()))]
     fn forget_workspaces(
         &self,
         py: Python<'_>,
@@ -1216,6 +1219,7 @@ impl PyWorkspace {
         description: Option<String>,
         forget_store: bool,
         add_heads: Vec<crate::ids::PyCommitId>,
+        bookmarks: Vec<(String, crate::ids::PyCommitId)>,
     ) -> PyResult<PyReadonlyRepo> {
         self.with_ws(py, move |inner| {
             if names.is_empty() {
@@ -1250,6 +1254,12 @@ impl PyWorkspace {
                     .map_err(map_backend_err)?;
                 pollster::block_on(mut_repo.add_head(&commit)).map_err(map_backend_err)?;
             }
+            for (name, id) in &bookmarks {
+                mut_repo.set_local_bookmark_target(
+                    jj_lib::ref_name::RefName::new(name),
+                    jj_lib::op_store::RefTarget::normal(id.0.clone()),
+                );
+            }
             for name in &names {
                 pollster::block_on(mut_repo.remove_workspace(name.as_ref()))
                     .map_err(|err| JjError::new_err(err.to_string()))?;
@@ -1265,6 +1275,9 @@ impl PyWorkspace {
             // wc commit, which is a rewrite that must be rebased away (a no-op
             // if it has no descendants) before Transaction::commit.
             pollster::block_on(mut_repo.rebase_descendants()).map_err(map_transaction_err)?;
+            if is_colocated(inner, repo.store())? {
+                crate::git::export_refs_only(mut_repo)?;
+            }
 
             let description = description.unwrap_or_else(|| {
                 if let [name] = names.as_slice() {

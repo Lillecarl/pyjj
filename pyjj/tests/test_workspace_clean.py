@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 
@@ -284,6 +285,31 @@ def test_rewritten_merged_workspace_is_removed(work, tmp_path):
     result = _pyjj(work, *CLEAN, "--force")
     assert result.returncode == 0, result.stderr
     assert _workspaces(work) == {"default"}
+
+
+def test_unmerged_work_keeps_a_name(work, tmp_path):
+    """The commits stay anyway; without the bookmark nothing says which
+    workspace they came from. One operation holds both, so one undo
+    takes back both."""
+    for name in ("feat", "gone", "named", "merged"):
+        _ok(work, "workspace", "add", str(tmp_path / name))
+    for name in ("feat", "gone", "named"):
+        (tmp_path / name / f"{name}.txt").write_text("x\n")
+        _ok(tmp_path / name, "commit", "-m", name)
+    _ok(work, "bookmark", "create", "topic", "-r", "named@-")
+    _ok(work, "bookmark", "create", "archive/feat", "-r", "main@origin")
+    shutil.rmtree(tmp_path / "gone")
+    old = ("--older-than", "0s", *CLEAN[2:])
+    listed = _ok(work, "workspace", "clean", *old).stdout
+    assert "Would keep its unmerged work as bookmark archive/feat-2." in listed
+    _ok(work, "workspace", "clean", *old, "--force")
+    assert _workspaces(work) == {"default"}
+    marks = _ok(work, "bookmark", "list", "archive/*", "-T",
+                "{{ name }} {{ commit.description.strip() }}\n").stdout
+    assert marks.splitlines() == ["archive/feat one", "archive/feat-2 feat", "archive/gone gone"]
+    _ok(work, "undo")
+    assert _workspaces(work) == {"default", "feat", "gone", "named", "merged"}
+    assert "archive/gone" not in _ok(work, "bookmark", "list").stdout
 
 
 def _actions(work, *extra):

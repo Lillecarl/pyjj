@@ -24,7 +24,7 @@ from . import wscopy
 from .errors import PyjjError
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Sequence
+    from collections.abc import Iterable, Mapping, Sequence
 
     from pyjj_bindings import CheckoutStats, CommitId, ReadonlyRepo, UserSettings, Workspace
 
@@ -243,18 +243,21 @@ def unlink_worktree(workspace: Workspace, settings: UserSettings, path: str) -> 
 
 def forget(workspace: Workspace, settings: UserSettings, names: Sequence[str], *,
            description: str | None = None, forget_store: bool = False,
-           add_heads: Sequence[CommitId] = ()) -> list[Unlinked]:
+           add_heads: Sequence[CommitId] = (),
+           bookmarks: Mapping[str, CommitId] | None = None) -> list[Unlinked]:
     """`jj workspace forget`: one operation that stops tracking `names`,
     then unlinks each one's Git worktree.
 
     `forget_store` drops the recorded path too, as `remove` does; plain
     forget keeps it, so undoing the forget can find the directory again.
-    `description` and `add_heads` are `remove`'s.
+    `description` and `add_heads` are `remove`'s. `bookmarks` are set in
+    the same operation.
     """
     # Before `forget_store` drops them.
     paths = [recorded_path(workspace, name) for name in names]
     workspace.forget_workspaces(settings, list(names), description,
-                                forget_store=forget_store, add_heads=list(add_heads))
+                                forget_store=forget_store, add_heads=list(add_heads),
+                                bookmarks=list((bookmarks or {}).items()))
     return [unlink_worktree(workspace, settings, path) for path in paths if path is not None]
 
 

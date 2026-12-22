@@ -8,6 +8,7 @@ import time
 from typing import TYPE_CHECKING
 
 import pyjj
+from pyjj.ref_names import symbol
 from pyjj.workspace_clean import Action, Decision, Reason, apply, decide_all, keep_in_use
 
 from ..common import (
@@ -42,9 +43,10 @@ def wording(d: Decision) -> str:
     return str(d.reason)
 
 
-def as_json(d: Decision) -> dict[str, str | None]:
+def as_json(d: Decision) -> dict[str, object]:
     return {"name": d.name, "path": None if d.path is None else str(d.path),
-            "action": d.action, "reason": wording(d)}
+            "action": d.action, "reason": wording(d),
+            "archive": {mark: tip.hex() for mark, tip in d.archive.items()}}
 
 
 def workspace_clean(args: argparse.Namespace) -> int:
@@ -86,10 +88,14 @@ def workspace_clean(args: argparse.Namespace) -> int:
         for d in chosen:
             where = "" if d.path is None else f" \"{d.path}\""
             print(f"Would {d.action} workspace {d.name}{where} ({wording(d)}).")
+            for mark in d.archive:
+                print(f"Would keep its unmerged work as bookmark {symbol(mark)}.")
         print("Hint: Pass --force to remove them.", file=sys.stderr)
         return 0
     for d in chosen:
         if d.action is Action.FORGET:
             print(f"Forgot workspace {d.name} ({wording(d)}).")
+        for mark in d.archive:
+            print(f"Kept the unmerged work of {d.name} as bookmark {symbol(mark)}.")
     report_deleted(deleted)
     return 0

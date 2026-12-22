@@ -95,6 +95,6 @@ def add_parsers(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> Non
         type=_parse_duration, default=None,
         help="Also remove workspaces whose working-copy commit was last "
              "rewritten longer ago than DURATION (30d, 2w, 1d12h), merged "
-             "or not. Their commits stay in the repository; only the "
-             "directory goes")
+             "or not. Only the directory goes: the commits stay, and an "
+             "archive/<name> bookmark names work that trunk() lacks")
     p_ws_clean.set_defaults(_handler="pyjj_cli.commands.workspace.clean:workspace_clean")

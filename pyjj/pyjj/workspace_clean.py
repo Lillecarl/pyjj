@@ -12,7 +12,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -22,9 +22,9 @@ import pyjj_bindings as _bindings
 from . import workspaces
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
-    from pyjj_bindings import ReadonlyRepo, Timestamp, UserSettings, Workspace
+    from pyjj_bindings import CommitId, ReadonlyRepo, Timestamp, UserSettings, Workspace
 
 
 class Action(StrEnum):
@@ -78,6 +78,9 @@ class Decision:
     message: str | None = None
     #: The process using the directory, for `IN_USE`.
     process: Process | None = None
+    #: The bookmarks that name the work going away with the workspace:
+    #: work `trunk()` lacks and no bookmark points at.
+    archive: Mapping[str, CommitId] = field(default_factory=dict)
 
     @property
     def failed(self) -> bool:
@@ -112,6 +115,28 @@ def changes_in_trunk(repo: ReadonlyRepo, settings: UserSettings, name: str) -> b
     return repo.contains_changes(trunk, forks[0], tip)
 
 
+def archive(repo: ReadonlyRepo, settings: UserSettings, name: str) -> dict[str, CommitId]:
+    """An ``archive/<name>`` bookmark for the tip of what workspace `name`
+    holds and `trunk()` lacks. The commits stay visible without one, but
+    nothing says where they came from. A tip some bookmark already names
+    gets none, and an older archive of the same name is left alone."""
+    bookmarks = repo.bookmarks()
+    taken = {b.name for b in bookmarks}
+    named = {i for b in bookmarks for i in b.target_ids}
+    marks: dict[str, CommitId] = {}
+    for tip in repo.revset(settings, f"heads({unmerged_revset(name)})"):
+        if tip.id in named:
+            continue
+        base = mark = f"archive/{name}"
+        count = 1
+        while mark in taken:
+            count += 1
+            mark = f"{base}-{count}"
+        taken.add(mark)
+        marks[mark] = tip.id
+    return marks
+
+
 def decide(repo: ReadonlyRepo, settings: UserSettings, workspace: Workspace, name: str,
            cutoff_millis: int | None, grace_millis: int) -> Decision:
     """What `clean` does with workspace `name`, seen from `workspace`.
@@ -126,7 +151,8 @@ def decide(repo: ReadonlyRepo, settings: UserSettings, workspace: Workspace, nam
         # it is, and `workspace remove` refuses it for that reason.
         return Decision(name, None, Action.KEEP, Reason.NO_RECORDED_PATH)
     if not os.path.exists(recorded):
-        return Decision(name, Path(recorded), Action.FORGET, Reason.DIRECTORY_MISSING)
+        return Decision(name, Path(recorded), Action.FORGET, Reason.DIRECTORY_MISSING,
+                        archive=archive(repo, settings, name))
     path = Path(os.path.realpath(recorded))
     if workspaces.holds_repository(workspace, name):
         return Decision(name, path, Action.KEEP, Reason.HOLDS_REPOSITORY)
@@ -145,7 +171,8 @@ def decide(repo: ReadonlyRepo, settings: UserSettings, workspace: Workspace, nam
     if changes_in_trunk(repo, settings, name):
         return Decision(name, path, Action.REMOVE, Reason.CHANGES_IN_TRUNK)
     if cutoff_millis is not None and stamp.millis_since_epoch < cutoff_millis:
-        return Decision(name, path, Action.REMOVE, Reason.IDLE, since=stamp)
+        return Decision(name, path, Action.REMOVE, Reason.IDLE, since=stamp,
+                        archive=archive(repo, settings, name))
     return Decision(name, path, Action.KEEP, Reason.UNMERGED)
 
 
@@ -203,10 +230,11 @@ def keep_in_use(decisions: Sequence[Decision]) -> list[Decision]:
         if d.action is not Action.REMOVE or d.path is None:
             guarded.append(d)
         elif procs is None:
-            guarded.append(replace(d, action=Action.KEEP, reason=Reason.NO_PROC, since=None))
+            guarded.append(replace(d, action=Action.KEEP, reason=Reason.NO_PROC, since=None,
+                                   archive={}))
         elif (user := _user_of(d.path, procs)) is not None:
             guarded.append(replace(d, action=Action.KEEP, reason=Reason.IN_USE, since=None,
-                                   process=user))
+                                   process=user, archive={}))
         else:
             guarded.append(d)
     return guarded
@@ -216,7 +244,8 @@ def apply(settings: UserSettings, workspace: Workspace,
           decisions: Sequence[Decision]) -> tuple[list[workspaces.Unlinked],
                                                   dict[Path, OSError | None]]:
     """Forget every workspace `decisions` removes or forgets, in one
-    operation, then delete the removed directories. Returns the unlinked
+    operation that also sets their archive bookmarks, then delete the
+    removed directories. Returns the unlinked
     Git worktrees and each deleted directory with the error that kept it.
 
     Pass the decisions through `keep_in_use` once more just before: a
@@ -227,6 +256,8 @@ def apply(settings: UserSettings, workspace: Workspace,
     names = [d.name for d in chosen]
     unlinked = workspaces.forget(workspace, settings, names,
                                  description=workspaces.removal_description(names),
-                                 forget_store=True)
+                                 forget_store=True,
+                                 bookmarks={mark: tip for d in chosen
+                                            for mark, tip in d.archive.items()})
     roots = [d.path for d in chosen if d.action is Action.REMOVE and d.path is not None]
     return unlinked, workspaces.delete_roots(roots)

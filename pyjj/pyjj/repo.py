@@ -524,7 +524,8 @@ class Repo:
 
         A workspace whose work reached ``trunk()`` as other commits (a
         squash or rebase merge) counts as merged. `older_than` removes
-        idle workspaces too, merged or not; their commits stay. Kept
+        idle workspaces too, merged or not; their commits stay, and an
+        ``archive/<name>`` bookmark names work ``trunk()`` lacks. Kept
         always: this workspace, the one holding the repository, one
         with unrecorded changes, one whose working copy changed within
         `grace`, and one a process uses (read from ``/proc``; without
