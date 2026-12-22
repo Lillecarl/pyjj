@@ -97,7 +97,7 @@ def test_squash_with_single_hunk_moves_only_that_change(base_and_changed, settin
     builder.set_description("base + line3 change only")
     new_base = builder.write(repo)
     tx.rebase_descendants()
-    repo2 = tx.commit("squash single hunk")
+    tx.commit("squash single hunk")
 
     assert new_base.read_file("a.txt") == b"line1\nline2\nLINE3\nline4\n"
 
@@ -115,6 +115,6 @@ def test_squash_combining_paths_and_hunks(base_and_changed, settings):
     builder.set_description("base + line1 and line3 changes")
     new_base = builder.write(repo)
     tx.rebase_descendants()
-    repo2 = tx.commit("squash two hunks")
+    tx.commit("squash two hunks")
 
     assert new_base.read_file("a.txt") == b"LINE1\nline2\nLINE3\nline4\n"

@@ -4,7 +4,6 @@ batch. See `mutations.arrange()` for the actual graph surgery and
 `arrange_plan.ArrangeState` for the plan model this drives.
 """
 
-from textual import on
 from textual.app import ComposeResult
 from textual.containers import Vertical
 from textual.screen import ModalScreen

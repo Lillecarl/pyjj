@@ -63,7 +63,7 @@ that invocation written down rather than left implicit:
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 GOLDEN_SUFFIX = ".debug"
 PLAIN_SUFFIX = ".txt"

@@ -7,7 +7,6 @@ argparse tree.
 
 from __future__ import annotations
 
-import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -23,7 +22,6 @@ from .markdown_help import (
 
 if TYPE_CHECKING:
     import argparse
-    from collections.abc import Sequence
 
 
 def util_install_man_pages(args: argparse.Namespace) -> int:

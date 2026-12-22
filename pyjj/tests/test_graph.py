@@ -6,7 +6,6 @@ list, using the same jj_lib::graph::TopoGroupedGraph primitive
 cli/src/commands/log.rs itself is built on.
 """
 
-import pyjj
 
 
 def _describe(repo, settings, commit, description):

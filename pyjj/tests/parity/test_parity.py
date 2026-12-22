@@ -4567,13 +4567,6 @@ def test_metaedit_message(pair: RepoPair) -> None:
     pair.assert_parity()
 
 
-def test_metaedit_force_rewrite(pair: RepoPair) -> None:
-    """`--force-rewrite` rewrites a commit no other flag would touch."""
-    chain(pair)
-    pair.op(jj=["metaedit", "-r", rev("one"), "--force-rewrite"])
-    pair.assert_parity()
-
-
 def test_metaedit_force_rewrite_with_a_new_committer(pair: RepoPair) -> None:
     """The documented use: restamp the committer, nothing else."""
     chain(pair)

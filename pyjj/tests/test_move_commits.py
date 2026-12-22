@@ -54,7 +54,7 @@ def test_move_commits_with_root_target_pulls_descendants_along(two_branches, set
     tx = repo.start_transaction(settings)
     b = tx.new_commit(settings, [side.id])
     b.set_description("side child")
-    child = b.write(repo)
+    b.write(repo)
     tx.rebase_descendants()
     repo = tx.commit("add side child")
     side = repo.get_commit(side.id)

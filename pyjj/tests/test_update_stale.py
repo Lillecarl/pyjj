@@ -28,7 +28,6 @@ def test_update_stale_on_fresh_workspace_is_a_noop(workspace, settings):
 def test_update_stale_detects_and_recovers_stale_working_copy(workspace, settings, tmp_path):
     _write(workspace, "a.txt", "a\n")
     repo, _ = workspace.snapshot(settings)
-    commit_a = repo.resolve_single(settings, "@")
 
     # Advance the repo's view (moving the wc commit to root()'s empty tree)
     # via a transaction that never touches the physical working copy or

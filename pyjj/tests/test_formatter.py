@@ -13,7 +13,6 @@ specification is jj's own `cli/src/config/colors.toml` and
 
 import re
 
-import pytest
 
 from parity.corpus import GOLDEN_SUFFIX
 from parity.corpus.capture import GOLDENS

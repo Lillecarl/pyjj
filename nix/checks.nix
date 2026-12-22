@@ -116,6 +116,8 @@ in
         check pyjj-cli
         check pyjjui
         ruff check --no-cache pyjj/pyjj pyjj-bindings/python pyjj-bindings/fix_stub.py
+        # A redefined test never runs, and nothing else reports it.
+        ruff check --no-cache --select F pyjj/tests pyjj-cli/src pyjjui/src
         touch "$out"
       '';
 }

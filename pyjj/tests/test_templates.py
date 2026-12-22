@@ -16,7 +16,6 @@ from pathlib import Path
 
 import pytest
 
-import pyjj
 
 from pyjj_cli.commands.templates.templates_set import _validate_template
 

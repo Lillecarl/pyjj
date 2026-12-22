@@ -7,7 +7,6 @@ commits.
 
 import pytest
 
-import pyjj
 
 
 @pytest.fixture

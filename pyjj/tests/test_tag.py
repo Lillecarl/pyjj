@@ -4,7 +4,6 @@ Mirrors test_bookmark.py -- tags share the same RefTarget/RefName
 machinery as bookmarks, but live in a separate namespace.
 """
 
-import pyjj
 
 
 def test_no_tags_initially(repo):

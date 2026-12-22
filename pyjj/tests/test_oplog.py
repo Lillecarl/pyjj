@@ -99,7 +99,7 @@ def test_repeated_undo_walks_further_back_each_time(bookmark_history, settings):
 
     tx = repo3.start_transaction(settings)
     _u2, restored2, desc2 = tx.undo()
-    repo4 = tx.commit(desc2)
+    tx.commit(desc2)
 
     assert restored1.id != restored2.id
     assert restored2.description in ("add workspace 'default'", "")

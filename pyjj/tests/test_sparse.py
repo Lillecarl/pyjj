@@ -4,7 +4,6 @@
 
 from pathlib import Path
 
-import pyjj
 
 
 def _write(workspace, name, content):

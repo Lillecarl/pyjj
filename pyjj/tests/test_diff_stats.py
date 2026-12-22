@@ -7,7 +7,6 @@ therefore counts once on each side, not as a single change.
 
 from pathlib import Path
 
-import pyjj
 
 
 def _commit(workspace, settings, files, message):

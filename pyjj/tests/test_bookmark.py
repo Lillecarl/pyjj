@@ -1,6 +1,5 @@
 """Tests for local bookmarks: read via ReadonlyRepo, mutate via Transaction."""
 
-import pyjj
 
 
 def test_no_bookmarks_initially(repo):

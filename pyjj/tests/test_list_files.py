@@ -2,7 +2,6 @@
 
 from pathlib import Path
 
-import pyjj
 
 
 def test_list_files_returns_every_tracked_path(workspace, repo, settings):

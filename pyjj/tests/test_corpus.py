@@ -21,7 +21,6 @@ Regenerate the goldens after changing the catalogue:
 
 import subprocess
 import sys
-from pathlib import Path
 
 import pytest
 

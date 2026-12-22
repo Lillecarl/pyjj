@@ -2,7 +2,6 @@
 
 from pathlib import Path
 
-import pyjj
 
 
 def _new_child(repo, settings, workspace, parent):

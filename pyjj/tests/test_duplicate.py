@@ -2,7 +2,6 @@
 
 from pathlib import Path
 
-import pyjj
 
 
 def test_duplicate_single_commit_keeps_tree_and_parents(workspace, repo, settings, wc_commit):

@@ -228,9 +228,6 @@ def test_graph_needs_multiple_commits_for_one_change(tmp_path):
         pyjj.raw.TruncatedEvolutionGraph(repo, [original])
 
     repo = _twin(repo, settings, original)
-    twin = next(c for c in repo.revset(settings, "all()")
-                if c.id.hex() != original.id.hex()
-                and c.change_id.hex() == original.change_id.hex())
     other = repo.revset(settings, "root()")[0]
     with pytest.raises(pyjj.JjError, match="same change-id"):
         pyjj.raw.TruncatedEvolutionGraph(repo, [original, other])
