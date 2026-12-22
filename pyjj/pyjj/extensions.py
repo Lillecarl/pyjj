@@ -240,7 +240,8 @@ class PushContext(_RepoContext):
 
     `repo` is a read-only `pyjj.Repo`, so ``ctx.repo[update.new]`` reads
     the commit a ref is about to point at. `updates` is what goes to
-    `remote`; a push to several remotes runs the hook once for each. A bookmark that `--change` or `--named` creates is in
+    `remote`; a push to several remotes runs the hook once for each. A bookmark that
+    `--change` or `--named` creates is in
     `updates` but not yet in `repo`. After the push, `pushed` and
     `rejected` hold the ref names git reported.
     """

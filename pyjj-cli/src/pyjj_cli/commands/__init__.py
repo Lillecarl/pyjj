@@ -14,7 +14,6 @@ from .bookmark import (
 from .common import (
     CommandError,
     _changed_files,
-    _checkout_if_moved,
     _finish,
     _load,
     _merge_marker_len,
@@ -231,7 +230,6 @@ __all__ = [
     "_resolve_in_arg_order",
     "_resolve_one",
     "_wc_commit",
-    "_checkout_if_moved",
     "_finish",
     "_restore_view_command",
     "_changed_files",

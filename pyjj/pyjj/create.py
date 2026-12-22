@@ -172,7 +172,8 @@ def init(
     head = _remote_head(git_dir)
     trunk = None if head is None else write_repo_presets(workspace, head[0], trunk=head[1])
     return Created(workspace, repo, trunk, gitignore_error, imported=imported,
-                   import_recorded=recorded, checkout=checkout, exported=exported, snapshot=snapshot,
+                   import_recorded=recorded, checkout=checkout, exported=exported,
+                   snapshot=snapshot,
                    in_worktree=colocated and (root / ".git").is_file())
 
 

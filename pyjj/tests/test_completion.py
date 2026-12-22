@@ -106,6 +106,12 @@ def test_a_revset_offers_an_id_a_reader_can_retype(repo_dir):
     assert ids, f"no id among {offered}"
 
 
+def test_a_directory_below_the_root_completes_too(repo_dir):
+    below = repo_dir / "sub"
+    below.mkdir()
+    assert "feature" in _candidates("pyjj log -r ", below)
+
+
 def test_a_positional_revset_is_offered_too(repo_dir):
     """`jj new` takes its parents positionally, with no flag to key on."""
     assert "feature" in _candidates("pyjj new ", repo_dir)

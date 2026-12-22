@@ -45,12 +45,11 @@ def declare(line: CommandLine) -> bool:
 def _discover(line: CommandLine):
     import pyjj
 
-    settings = pyjj.raw.UserSettings()
-    try:
-        ws = pyjj.raw.Workspace.load(settings, line.repository or os.getcwd())
-        settings = pyjj.raw.UserSettings.for_repo(ws.repo_path, ws.workspace_root)
-    except Exception:  # noqa: BLE001 -- user config alone still names extensions
-        pass
-    settings = settings.with_command_args(line.config_args)
+    def layers(settings: pyjj.raw.UserSettings,
+               _workspace: pyjj.raw.Workspace | None) -> pyjj.raw.UserSettings:
+        return settings.with_command_args(line.config_args)
+
+    settings = pyjj.lifecycle.settings_or_user(
+        line.repository or pyjj.lifecycle.workspace_dir(os.getcwd()), layers)
     pyjj.extensions.load(settings)
     return pyjj.extensions.workflows()

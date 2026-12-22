@@ -1056,8 +1056,9 @@ def test_git_refs_import_and_export(repo) -> None:
     assert imported == pyjj.Imported(failed=(), abandoned=0, rewritten=0)
     assert repo.operation.description == "import git refs"
     assert repo.bookmarks["side"].target == main
+    before = repo.operation
     assert repo.export_git_refs() == pyjj.Exported(failed_bookmarks=(), failed_tags=())
-    assert repo.operation.description == "export git refs"
+    assert repo.operation == before  # every write exported already
 
 
 def add_origin(repo: pyjj.Repo, tmp_path: Path) -> None:

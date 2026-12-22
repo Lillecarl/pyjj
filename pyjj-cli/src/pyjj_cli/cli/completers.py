@@ -67,6 +67,13 @@ _BUILTIN_TEMPLATES = (
 )
 
 
+def _path(parsed_args: argparse.Namespace) -> str:
+    import pyjj
+
+    return (getattr(parsed_args, "repository", None)
+            or pyjj.lifecycle.workspace_dir(os.getcwd()))
+
+
 def _repo(parsed_args: argparse.Namespace):
     """The workspace this completion is about, as `(settings, ws, repo)`.
 
@@ -76,8 +83,8 @@ def _repo(parsed_args: argparse.Namespace):
     """
     import pyjj
 
-    settings = pyjj.raw.UserSettings()
-    path = getattr(parsed_args, "repository", None) or os.getcwd()
+    path = _path(parsed_args)
+    settings = pyjj.lifecycle.settings_at(path)
     ws = pyjj.raw.Workspace.load(settings, path)
     return settings, ws, ws.load_at_head()
 
@@ -202,9 +209,10 @@ def templates(prefix: str, parsed_args: argparse.Namespace) -> list[str]:
 
 
 def _saved_template_names(parsed_args: argparse.Namespace) -> list[str]:
-    from pyjj_cli.commands.common import settings_for
+    import pyjj
 
-    return settings_for(parsed_args).table_keys("pyjj.templates")
+    settings = pyjj.lifecycle.settings_or_user(_path(parsed_args))
+    return settings.table_keys("pyjj.templates")
 
 
 @_answering

@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Final
 import pyjj
 
 from ..cli.command_line import expand_aliases, names_no_command, scan
-from .common import PROG, workspace_dir
+from .common import PROG
 
 if TYPE_CHECKING:
     import argparse
@@ -67,13 +67,8 @@ def _expand(parser: argparse.ArgumentParser, argv: Sequence[str],
 
 
 def _settings(path: str) -> pyjj.raw.UserSettings:
-    settings = pyjj.raw.UserSettings()
-    try:
-        ws = pyjj.raw.Workspace.load(settings, workspace_dir(path))
-    except pyjj.JjError:
-        # No workspace here: the user's own config still names aliases.
-        return settings
-    return pyjj.raw.UserSettings.for_repo(ws.repo_path, ws.workspace_root)
+    return pyjj.lifecycle.settings_or_user(pyjj.lifecycle.workspace_dir(path),
+                                           lambda settings, _workspace: settings)
 
 
 def _aliases(settings: pyjj.raw.UserSettings, quiet: bool) -> Mapping[str, list[str]]:

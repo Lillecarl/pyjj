@@ -48,7 +48,6 @@ import threading
 import traceback
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import TYPE_CHECKING, Any, Concatenate, Generic, ParamSpec, TypeVar
 
 import anyio
@@ -57,7 +56,7 @@ import anyio.lowlevel
 import anyio.to_thread
 import pyjj_bindings as _bindings
 
-from . import extensions, fast_forward
+from . import extensions, fast_forward, lifecycle
 from .errors import PyjjError
 
 if TYPE_CHECKING:
@@ -149,32 +148,13 @@ def open(path: str | None = None) -> Repo:
     `immutable_heads()` set with `jj config set --repo` means here what
     it means to `jj`.
     """
-    root = _workspace_root(path or os.getcwd())
-    settings = _bindings.UserSettings()
+    root = lifecycle.workspace_dir(path or os.getcwd())
     try:
-        workspace = _bindings.Workspace.load(settings, root)
+        settings = lifecycle.settings_at(root)
     except _bindings.JjError as e:
         e.add_note(f"no jj repository at {root}")
         raise
-    settings = _bindings.UserSettings.for_repo(
-        workspace.repo_path, workspace.workspace_root)
-    identity = extensions.identity_config(settings, workspace)
-    if identity:
-        settings = settings.with_command_args(identity)
-    # Reloaded under the full settings, the way the CLI does it.
-    workspace = _bindings.Workspace.load(settings, root)
-    return Repo(workspace, settings)
-
-
-def _workspace_root(start: str) -> str:
-    """The nearest directory at or above `start` holding a `.jj`, as jj
-    finds it (`find_workspace_dir`); `start` itself when none does, so
-    the load fails with jj's "no repo here"."""
-    here = Path(start).resolve()
-    for candidate in (here, *here.parents):
-        if (candidate / ".jj").is_dir():
-            return str(candidate)
-    return start
+    return Repo(_bindings.Workspace.load(settings, root), settings)
 
 
 open_async = _in_thread(open)
@@ -187,6 +167,7 @@ class Repo:
                  repo: ReadonlyRepo | None = None) -> None:
         self._workspace = workspace
         self._settings = settings
+        self._events = lifecycle.Events()
         # `repo` skips the load for a caller that already holds one.
         self._repo = workspace.load_at_head() if repo is None else repo
 
@@ -221,8 +202,9 @@ class Repo:
 
     def snapshot(self) -> Repo:
         """Take the working copy into the working-copy commit, the way
-        every jj command does before it reads anything."""
-        self._repo, _stats = self._workspace.snapshot(self._settings)
+        every jj command does before it reads anything, and what `git`
+        did to branches and tags with it."""
+        self._repo, _stats = lifecycle.snapshot(self._workspace, self._settings, self._events)
         return self
 
     def resolve(self, revision: str) -> Commit:
@@ -337,7 +319,6 @@ class Repo:
         transaction = self._repo.start_transaction(self._settings)
         atomic = Atomic(self, transaction, allow_immutable=allow_immutable)
         try:
-            old_wc_hex = self._repo.view()[self._workspace.workspace_name]
             try:
                 yield atomic
                 description = atomic.operation_description or description
@@ -346,13 +327,14 @@ class Repo:
                 # `Transaction.commit` refuses pending rewrites. This is
                 # idempotent, so a verb that forgets it costs nothing.
                 transaction.rebase_descendants()
+                if not transaction.has_changes():
+                    return
                 if not allow_nonff:
                     fast_forward.check(transaction, self._repo, self._settings)
                 if extensions.has_hooks(extensions.HookPoint.BEFORE_WRITE, self._settings):
                     extensions.run_hooks(extensions.HookPoint.BEFORE_WRITE, extensions.WriteContext(
                         self._settings, self._workspace, None, description=description,
                         base=self._repo, after=transaction, refusable=refusable))
-                self._export_git_refs(transaction)
             except BaseException as e:
                 # Deliberately broad: an unpredicted error is exactly when a
                 # caller relies on the discard.
@@ -360,7 +342,8 @@ class Repo:
                 e.add_note(f"{description}: nothing was written; the block's "
                            "transaction was discarded.")
                 raise
-            transaction.commit(description)
+            lifecycle.write(transaction, description, self._settings, self._workspace,
+                            self._repo, self._events)
         finally:
             # A raised error's traceback keeps this frame, and with it
             # every local: drop the transaction here, on its own thread.
@@ -368,13 +351,6 @@ class Repo:
             del transaction
         base = self._repo
         self.reload()
-        try:
-            self._checkout_if_moved(old_wc_hex)
-        except BaseException as e:
-            e.add_note(f"{description}: the operation was written, but the "
-                       "working copy on disk was not updated. Run "
-                       "`pyjj workspace update-stale`.")
-            raise
         if extensions.has_hooks(extensions.HookPoint.AFTER_WRITE, self._settings):
             try:
                 extensions.run_hooks(extensions.HookPoint.AFTER_WRITE, extensions.WriteContext(
@@ -383,41 +359,6 @@ class Repo:
             except BaseException as e:
                 e.add_note(f"{description}: the operation was written; the hook ran after it.")
                 raise
-
-    def _checkout_if_moved(self, old_wc_hex: str) -> None:
-        """What the CLI does after every transaction: when the block
-        moved the working-copy commit, write its tree out to disk.
-
-        Without it a scripted `new(edit=True)` leaves the new commit
-        empty on paper while the old files sit on disk, and the next
-        snapshot absorbs them into it -- found the same blind session
-        as the dropped restore write.
-        """
-        workspace_name = self._workspace.workspace_name
-        new_wc_hex = self._repo.view()[workspace_name]
-        if new_wc_hex == old_wc_hex:
-            return
-        fresh = _bindings.Workspace.load(self._settings,
-                                         self._workspace.workspace_root)
-        fresh_repo = fresh.load_at_head()
-        fresh.check_out(
-            fresh_repo,
-            fresh_repo.get_commit(_bindings.CommitId(new_wc_hex)))
-
-    def _export_git_refs(self, transaction: Transaction) -> None:
-        """What the CLI's transaction-finish does: a colocated repo
-        exports bookmarks/tags and resets HEAD on every transaction.
-
-        Without it a scripted rewrite leaves `<name>@git` on the commit
-        the bookmark moved away from -- found by a blind CTF solver
-        whose single atomic block was otherwise perfect.
-        """
-        if not self._workspace.is_colocated():
-            return
-        transaction.git_reset_head(
-            self._workspace.workspace_name, self._workspace.workspace_root)
-        transaction.git_export_refs()
-
 
 class Atomic:
     """The operations a block may perform.

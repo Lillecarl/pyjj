@@ -10,29 +10,15 @@ from __future__ import annotations
 import sys
 from typing import TYPE_CHECKING
 
-import pyjj
-
-from ..common import (
-    _operation_args,
-    _workspace_path,
-    report_refused,
-    report_snapshot,
-    settings_for,
-)
+from ..common import _load, last_snapshot
 
 if TYPE_CHECKING:
     import argparse
 
 
 def util_snapshot(args: argparse.Namespace) -> int:
-    # Not `UserSettings()`: the snapshot honours settings the repo
-    # layer can carry, `snapshot.max-new-file-size` among them, and
-    # without that layer a file the limit forbids went in silently.
-    settings = settings_for(args)
-    ws = pyjj.raw.Workspace.load(settings, _workspace_path(args))
-    repo, stats = ws.snapshot(settings, _operation_args())
-    report_snapshot(stats, repo)
-    report_refused(stats, ws)
-    print("Snapshot complete." if stats.changed else "No snapshot needed.",
+    _load(args)
+    stats = last_snapshot()
+    print("Snapshot complete." if stats is not None and stats.changed else "No snapshot needed.",
           file=sys.stderr)
     return 0

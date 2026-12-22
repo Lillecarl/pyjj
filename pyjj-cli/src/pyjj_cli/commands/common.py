@@ -569,70 +569,33 @@ def _workspace_path(args: argparse.Namespace) -> str:
     outright."""
     if args.repository is not None:
         return args.repository
-    return workspace_dir(os.getcwd())
-
-
-def workspace_dir(path: str) -> str:
-    """The workspace around `path`: a command works anywhere inside one,
-    not only at its root (`find_workspace_dir` in `cli/src/cli_util.rs`).
-    `path` itself when there is none, for the caller to fail on."""
-    start = Path(path).resolve()
-    for candidate in (start, *start.parents):
-        if (candidate / ".jj").is_dir():
-            return str(candidate)
-    return str(start)
+    return pyjj.lifecycle.workspace_dir(os.getcwd())
 
 
 def _open(settings: pyjj.raw.UserSettings, args: argparse.Namespace,
           snapshot: bool = True):
     """The repo this command should act on: jj's `workspace_helper` in
-    `cli/src/cli_util.rs`, one step a line, each under the name of the jj
-    function it stands for. A step jj has and this list lacks is a bug.
-    """
-    ws = pyjj.raw.Workspace.load(settings, _workspace_path(args))  # load_workspace
+    `cli/src/cli_util.rs`. `pyjj.lifecycle` holds the steps."""
+    ws = pyjj.raw.Workspace.load(settings, _workspace_path(args))
     at_op = args.at_operation
     if at_op is not None and at_op != "@":
-        return ws, ws.load_at_operation(at_op)  # resolve_operation
-    may_snapshot = snapshot and not _IGNORE_WORKING_COPY
-    # lock_git_import_export: from the load to the end of the snapshot
-    with ws.git_import_export_lock() if may_snapshot else contextlib.nullcontext():
-        if at_op is not None:
-            # `@` refuses several operation heads, and merges none.
-            repo = ws.load_at_operation(at_op)
-        else:
-            _reconcile_operations(ws)  # resolve_op_heads
-            repo = ws.load_at_head()
-        if not may_snapshot:
-            return ws, repo
-        _auto_update_stale(settings, ws, repo)  # recover_stale_working_copy_impl
-        # import_git_head, then snapshot_working_copy
-        repo, stats = ws.snapshot(settings, _operation_args(), integrate=_INTEGRATE)
-        report_snapshot(stats, repo)
-        if ws.is_colocated():
-            repo = _import_export_git_refs(settings, ws, repo)
+        return ws, ws.load_at_operation(at_op)
+    events = CliEvents(settings, ws)
+    if not snapshot or _IGNORE_WORKING_COPY:
+        # `@` refuses several operation heads, and merges none.
+        return ws, (pyjj.lifecycle.load_head(ws, events) if at_op is None
+                    else ws.load_at_operation(at_op))
+    repo, stats = pyjj.lifecycle.snapshot(ws, settings, events, at=at_op)
     global _SNAPSHOT
     _SNAPSHOT = stats
     report_refused(stats, ws)  # print_snapshot_stats
     return ws, repo
 
 
-def _reconcile_operations(ws: pyjj.raw.Workspace) -> None:
-    rebased = ws.reconcile_operations(_operation_args())
-    if rebased is not None:
-        print("Concurrent modification detected, resolving automatically.", file=sys.stderr)
-        report_rebased_by_merge(rebased)
-
-
 def report_rebased_by_merge(rebased: int) -> None:
     if rebased:
         print(f"Rebased {rebased} descendant commits onto commits rewritten by "
               "other operation.", file=sys.stderr)
-
-
-def _auto_update_stale(settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace,
-                       repo: pyjj.raw.ReadonlyRepo) -> None:
-    if settings.get_bool("snapshot.auto-update-stale") and ws.freshness(repo) != "fresh":
-        report_recovery(ws.recover_stale(settings, _operation_args())[1])
 
 
 def report_recovery(checked_out: pyjj.raw.CommitId | None) -> None:
@@ -731,25 +694,6 @@ def report_git_export(stats: pyjj.raw.GitExportStats) -> None:
         print("""Hint: Git doesn't allow a branch/tag name that looks like a parent directory of
 another (e.g. `foo` and `foo/bar`). Try to rename the bookmarks/tags that failed
 to export or their "parent" bookmarks/tags.""", file=sys.stderr)
-
-
-def _import_export_git_refs(settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace,
-                            repo: pyjj.raw.ReadonlyRepo) -> pyjj.raw.ReadonlyRepo:
-    """jj's `import_export_git_refs`, run after every snapshot of a
-    colocated workspace: what `git` did to branches and tags since the
-    last command comes in, and refs jj moved without exporting go out."""
-    tx = _start_transaction(repo, settings)
-    report_git_import(tx.git_import_refs())
-    if not tx.has_changes():
-        _export_git_refs(tx, ws)
-        return tx.commit("export git refs") if tx.has_changes() else repo
-    num_rebased = tx.rebase_descendants()
-    if num_rebased:
-        print(f"Rebased {num_rebased} descendant commits off of commits rewritten "
-              "from Git.", file=sys.stderr)
-    repo = _finish_locked(tx, "import git refs", settings, ws, repo)
-    print("Done importing changes from the underlying Git repo.", file=sys.stderr)
-    return repo
 
 
 # The characters jj leaves unquoted when it records a command line on
@@ -948,38 +892,16 @@ def settings_for(args: argparse.Namespace):
     misses the repo layer, which is how `config get` came to report a
     key as unset that `jj config get` printed.
     """
-    settings = apply_config_args(pyjj.raw.UserSettings())
-    try:
-        ws = pyjj.raw.Workspace.load(settings, _workspace_path(args))
-    except Exception:  # noqa: BLE001 -- no repository is the normal case
-        return settings
-    return apply_config_args(
-        pyjj.raw.UserSettings.for_repo(ws.repo_path, ws.workspace_root), ws
-    )
+    return pyjj.lifecycle.settings_or_user(_workspace_path(args), apply_config_args)
 
 
 def _load(args: argparse.Namespace, snapshot: bool = True):
     """Load settings + workspace at the -R path, snapshotting the working
     copy first like nearly every jj workspace command does. `snapshot` is
-    false where jj calls `workspace_helper_no_snapshot`.
-
-    Settings are built twice on purpose. Repo and workspace config live
-    under the user's config directory behind an id the repository holds,
-    so naming them needs a loaded workspace -- and the workspace is
-    opened with the config that names it. jj bootstraps the same way.
-    Skipping the second build is what made `immutable_heads()` set with
-    `config set --repo` have no effect here.
-    """
-    settings = apply_config_args(pyjj.raw.UserSettings())
-    try:
-        probe = pyjj.raw.Workspace.load(settings, _workspace_path(args))
-    except (pyjj.WorkspaceLoadError, pyjj.RepoLoadError):
-        # No workspace to take config from; let `_open` raise the error
-        # the caller is written to report.
-        return settings, *_open(settings, args, snapshot)
-    settings = apply_config_args(
-        pyjj.raw.UserSettings.for_repo(probe.repo_path, probe.workspace_root), probe
-    )
+    false where jj calls `workspace_helper_no_snapshot`."""
+    # With no workspace to take config from, `_open` raises the error the
+    # caller is written to report.
+    settings = settings_for(args)
     ws, repo = _open(settings, args, snapshot)
     return _trunk_fallback(settings, repo), ws, repo
 
@@ -1071,24 +993,6 @@ def _wc_commit(repo: pyjj.raw.ReadonlyRepo, ws: pyjj.raw.Workspace):
                            "working-copy commit")
     return repo.get_commit(pyjj.raw.CommitId(hex_id))
 
-def _checkout_if_moved(settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace, old_wc_hex: str | None) -> tuple[pyjj.raw.ReadonlyRepo, pyjj.raw.Commit, pyjj.raw.CheckoutStats] | None:
-    """Mirror the real CLI's transaction-finish behavior: when the current
-    view's working-copy commit differs from `old_wc_hex`, update the
-    on-disk working copy to match.
-
-    Returns the head repo, the new working-copy commit and the checkout
-    stats when it checked out, for `_report_working_copy`."""
-    if not _may_update_working_copy():
-        return None
-    fresh_ws = pyjj.raw.Workspace.load(settings, ws.workspace_root)
-    fresh_repo = fresh_ws.load_at_head()
-    new_wc_hex = fresh_repo.view().get(fresh_ws.workspace_name)
-    if new_wc_hex is None or new_wc_hex == old_wc_hex:
-        return None
-    commit = fresh_repo.get_commit(pyjj.raw.CommitId(new_wc_hex))
-    return fresh_repo, commit, fresh_ws.check_out(fresh_repo, commit)
-
-
 def _print_checkout_stats(stats: pyjj.raw.CheckoutStats, commit_hex: str) -> None:
     """jj's `print_checkout_stats`, on stderr."""
     if stats.added_files or stats.updated_files or stats.removed_files:
@@ -1152,7 +1056,7 @@ class Status:
                                     for text, labels in spans]])
 
 
-def op_summary_spans(op: pyjj.raw.Operation, prefix: str) -> list[Span]:
+def op_summary_spans(op: pyjj.raw.Operation, prefix: str) -> LooseSpans:
     """jj's `templates.op_summary`, in labelled pieces.
 
     The id, when the operation ended, and what it did. The root
@@ -1691,51 +1595,6 @@ def check_gitignore(failed: OSError | None) -> None:
                            causes=[str(failed)]) from failed
 
 
-def _export_git_refs(tx: pyjj.raw.Transaction, ws: pyjj.raw.Workspace) -> None:
-    """Write the transaction's bookmarks and tags out to the git repo.
-
-    jj does this on every transaction it finishes, but only when the
-    working copy is shared with git -- see the
-    `working_copy_shared_with_git` guard in `cli/src/cli_util.rs`. The
-    pinned `jj git init` colocates by default, so this is the common
-    case, and without it every bookmark move leaves `<name>@git` behind
-    on the commit the bookmark used to point at.
-
-    A non-colocated repo keeps its git refs inside `.jj`, and jj never
-    exports there, so neither does this. Nor does a run that leaves
-    the working copy alone.
-    """
-    if not _may_update_working_copy() or not ws.is_colocated():
-        return
-    # jj resets HEAD first, then exports. HEAD tracks `@`'s first parent,
-    # so a command that only moves `@` still has to update it.
-    _report_git_head_reset(tx.git_reset_head(ws.workspace_name, ws.workspace_root))
-    report_git_export(tx.git_export_refs())
-
-
-def _advance_if_immutable(tx: pyjj.raw.Transaction, settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace, repo: pyjj.raw.ReadonlyRepo) -> None:
-    """Create a new mutable working-copy commit when `@` turned immutable.
-
-    Tagging (or otherwise locking) the commit the workspace sits on
-    makes it part of `immutable()`; jj then moves the workspace onto a
-    fresh child with the same tree, in the same transaction, and says
-    so. Symbol-resolution failures are ignored -- the advance is a
-    convenience, and snapshotting keeps the working copy mutable
-    without it, same as upstream.
-    """
-    try:
-        at = [c.hex() for c in tx.revset(settings, "@")]
-        immutable = {c.hex() for c in tx.revset(settings, "immutable()")}
-    except Exception:
-        return
-    if not at or at[0] not in immutable:
-        return
-    child = tx.new_commit(settings, [pyjj.raw.CommitId(at[0])]).write(repo)
-    tx.set_wc_commit(ws.workspace_name, child.id)
-    print("Warning: The working-copy commit became immutable; a new commit "
-          "has been created on top of it.", file=sys.stderr)
-
-
 def _finish(tx: pyjj.raw.Transaction, description: str, settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace, base_repo: pyjj.raw.ReadonlyRepo, *,
             delete_abandoned_bookmarks: bool = False, restore_descendants: bool = False,
             rebase: bool = True, trial: argparse.Namespace | None = None,
@@ -1806,8 +1665,8 @@ def _finish(tx: pyjj.raw.Transaction, description: str, settings: pyjj.raw.UserS
         Status(tx, settings).rebased(num_rebased, PRESERVED if restore_descendants else "")
     else:
         report(num_rebased)
-    with ws.git_import_export_lock():
-        new_repo = _finish_locked(tx, description, settings, ws, base_repo)
+    new_repo = pyjj.lifecycle.write(tx, description, settings, ws, base_repo,
+                                    CliEvents(settings, ws))
     if _INTEGRATE and pyjj.extensions.has_hooks(pyjj.HookPoint.AFTER_WRITE, settings):
         context = pyjj.WriteContext(settings, ws, hooks, description=description,
                                     base=base_repo, after=new_repo, refusable=False)
@@ -1815,21 +1674,66 @@ def _finish(tx: pyjj.raw.Transaction, description: str, settings: pyjj.raw.UserS
     return new_repo
 
 
-def _finish_locked(tx: pyjj.raw.Transaction, description: str,
-                   settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace,
-                   base_repo: pyjj.raw.ReadonlyRepo) -> pyjj.raw.ReadonlyRepo:
-    """jj's `finish_transaction_locked`: the steps every write ends with,
-    once descendants are rebased. The caller holds the Git lock."""
-    _advance_if_immutable(tx, settings, ws, base_repo)
-    _export_git_refs(tx, ws)
-    new_repo = tx.commit(description, integrate=_INTEGRATE)
-    moved = _checkout_if_moved(settings, ws, base_repo.view().get(ws.workspace_name))
-    if moved is not None:
-        _report_working_copy(settings, ws, *moved)
-    _report_repo_changes(settings, ws, base_repo, new_repo)
-    _report_left_out(new_repo)
-    _warn_without_identity(settings)
-    return new_repo
+class CliEvents(pyjj.lifecycle.Events):
+    """What jj prints while it loads a workspace and ends a write."""
+
+    def __init__(self, settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace) -> None:
+        self._settings = settings
+        self._ws = ws
+        self.command = _operation_args()
+        self.integrate = _INTEGRATE
+        self.update_working_copy = _may_update_working_copy()
+
+    @override
+    def operations_merged(self, rebased: int) -> None:
+        print("Concurrent modification detected, resolving automatically.", file=sys.stderr)
+        report_rebased_by_merge(rebased)
+
+    @override
+    def recovered(self, checked_out: pyjj.raw.CommitId | None) -> None:
+        report_recovery(checked_out)
+
+    @override
+    def snapshotted(self, stats: pyjj.raw.SnapshotStats, repo: pyjj.raw.ReadonlyRepo) -> None:
+        report_snapshot(stats, repo)
+
+    @override
+    def git_imported(self, stats: pyjj.raw.GitImportStats) -> None:
+        report_git_import(stats)
+
+    @override
+    def git_import_written(self, rebased: int) -> None:
+        if rebased:
+            print(f"Rebased {rebased} descendant commits off of commits rewritten "
+                  "from Git.", file=sys.stderr)
+
+    @override
+    def git_import_done(self) -> None:
+        print("Done importing changes from the underlying Git repo.", file=sys.stderr)
+
+    @override
+    def advanced(self) -> None:
+        print("Warning: The working-copy commit became immutable; a new commit "
+              "has been created on top of it.", file=sys.stderr)
+
+    @override
+    def git_head_reset(self, failure: str | None) -> None:
+        _report_git_head_reset(failure)
+
+    @override
+    def git_exported(self, stats: pyjj.raw.GitExportStats) -> None:
+        report_git_export(stats)
+
+    @override
+    def checked_out(self, repo: pyjj.raw.ReadonlyRepo, commit: pyjj.raw.Commit,
+                    stats: pyjj.raw.CheckoutStats) -> None:
+        _report_working_copy(self._settings, self._ws, repo, commit, stats)
+
+    @override
+    def written(self, old: pyjj.raw.ReadonlyRepo, new: pyjj.raw.ReadonlyRepo) -> None:
+        _report_repo_changes(self._settings, self._ws, old, new)
+        _report_left_out(new)
+        _warn_without_identity(self._settings)
 
 
 def _warn_without_identity(settings: pyjj.raw.UserSettings) -> None:

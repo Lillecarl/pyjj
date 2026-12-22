@@ -756,7 +756,10 @@ class Repo:
         say now. Git may have moved or rewritten anything, so, as for
         `fetch`, neither the conflict nor the fast-forward refusal
         applies, and a `before_write` hook's refusal is only a
-        warning."""
+        warning.
+
+        A colocated repository does this with every snapshot, so there
+        it finds nothing left to import."""
         self._check_live("import_git_refs")
         with self._inner.atomic("import git refs", allow_conflicts=True, allow_nonff=True,
                                 refusable=False) as atomic:

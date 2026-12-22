@@ -545,7 +545,7 @@ creates the way jj does.
 `UserSettings()` loads the user layers alone, because repo and
 workspace config need a repository to belong to.
 `UserSettings.for_repo(repo_path, workspace_root)` adds them, and
-`_load` builds settings twice to get there: the id lives in the
+`pyjj.lifecycle.settings_at` builds settings twice to get there: the id lives in the
 workspace, and the workspace opens with the config that names it. jj
 bootstraps the same way.
 
@@ -579,13 +579,8 @@ transaction becomes an operation only on a clean exit, so a failure
 writes nothing: no half-applied change, and no rollback entry either.
 `graph apply` works the same way: one transaction for abandons plus
 every rebase step, tracked by change id, judged for conflicts before
-it commits. A clean exit
-also exports git refs on colocated repos (HEAD reset + bookmark/tag
-export, the CLI's own finish behavior) -- without it a scripted
-rewrite leaves `<name>@git` stale behind the moved bookmark -- and
-checks out the working copy when the block moved it, for the same
-reason: the next snapshot must not absorb stale files into the new
-commit.
+it commits. Loading and a clean exit run the CLI's own steps
+(`pyjj.lifecycle`, below); a block that changed nothing writes nothing.
 
 `Atomic.revert(revisions, onto="@")` is `jj revert`'s chaining
 in one block: each target becomes a child starting at `onto`
@@ -639,11 +634,19 @@ for a word or a flag elsewhere.
 
 ### Loading a workspace and finishing a write
 
-`_open` in `common.py` is jj's `workspace_helper` as a list of steps,
-and `_finish`/`_finish_locked` are `finish_transaction`: each step is
-named after the jj function it ports. A new step goes there, never into
-a command. Git's lock (`Workspace.git_import_export_lock`) covers the
-import on load and the export on finish.
+`pyjj/pyjj/lifecycle.py` holds jj's steps around every command, for the
+CLI and `pyjj.session` alike: `workspace_dir`, `settings_at`, `snapshot`
+(`workspace_helper`) and `write` (`finish_transaction_locked`), each
+naming the jj function it ports. A new step goes there, never into a
+command or a session method. Git's lock
+(`Workspace.git_import_export_lock`) covers the import on load and the
+export on finish.
+
+Steps report through `lifecycle.Events`: the base logs problems on the
+`pyjj` logger, `CliEvents` in `common.py` prints jj's words. A new step
+adds an event, not a return value. `_open` and `_finish` in `common.py`
+add what only a command line has: `--at-operation`, the trial flags,
+hook errors, what the command reports.
 
 `--no-integrate-operation` is the same two places: every operation this
 run writes stays out of the op log and its id goes to stderr. A command
@@ -1753,8 +1756,7 @@ Current state:
 - **Git refs on every transaction**: for a colocated repo jj resets
   `HEAD` to `@`'s first parent and then exports bookmarks and tags, once
   per transaction it finishes -- `working_copy_shared_with_git` in
-  `cli/src/cli_util.rs`. pyjj-cli does the same from `_export_git_refs`
-  in `commands/common.py`, through `Transaction.git_reset_head()` and
+  `cli/src/cli_util.rs`. `pyjj.lifecycle` does the same, through `Transaction.git_reset_head()` and
   `Transaction.git_export_refs()`. Skipping it leaves `<name>@git` on
   the commit a bookmark came from, and `HEAD` wherever `git init` left
   it.
