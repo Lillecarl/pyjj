@@ -39,6 +39,7 @@ from . import remotes as _remotes
 from . import extensions as _extensions
 from . import fix as _fix
 from . import hunk as _hunk
+from . import lifecycle as _lifecycle
 from . import metaedit as _metaedit
 from . import movement as _movement
 from . import parallelize as _parallelize
@@ -328,6 +329,10 @@ class Repo:
                 f"{verb}: a transaction on this repository is still open; "
                 "do it after the block, or through the block's Transaction")
 
+    def _check_writable(self, verb: str) -> None:
+        self._check_live(verb)
+        _lifecycle.refuse_read_only(self.settings)
+
     # ---- commits ----------------------------------------------------------
 
     def _commit(self, raw: _bindings.Commit) -> Commit:
@@ -482,7 +487,7 @@ class Repo:
         A name the repository does not have raises `KeyError`, and
         nothing changes. Forgetting this repository's own workspace
         leaves it no `working_copy`."""
-        self._check_live("forget_workspaces")
+        self._check_writable("forget_workspaces")
         self.reload()
         chosen = self._workspace_names(names)
         _warn_unlinked(_workspaces.forget(self.workspace, self.settings, chosen))
@@ -498,7 +503,7 @@ class Repo:
         belongs to another one. A directory that cannot be deleted is a
         warning, as in jj; the workspace is forgotten anyway.
         """
-        self._check_live("remove_workspaces")
+        self._check_writable("remove_workspaces")
         self.reload()
         chosen = self._workspace_names(names)
         targets = [_workspaces.removal_target(self.settings, self.workspace, name)
@@ -532,7 +537,7 @@ class Repo:
         it, nothing is removed). `dry_run` decides and changes nothing.
         A directory that cannot be deleted is a warning.
         """
-        self._check_live("clean_workspaces")
+        self._check_writable("clean_workspaces")
         self.reload()
         now = time.time()
         cutoff = None if older_than is None else int((now - older_than.total_seconds()) * 1000)
@@ -587,7 +592,7 @@ class Repo:
         this working copy, or the whole repository for `None`. Files
         leave and arrive on disk; no operation is written. A file that
         changed on disk and would have to go is kept, with a warning."""
-        self._check_live("set_sparse_patterns")
+        self._check_writable("set_sparse_patterns")
         if isinstance(patterns, str):
             raise TypeError("sparse patterns are an iterable of paths, not one string")
         chosen = [""] if patterns is None else _workspaces.ordered_patterns(patterns)
@@ -596,10 +601,28 @@ class Repo:
             warnings.warn(f"{stats.skipped_files} files changed on disk were kept",
                           stacklevel=2)
 
+    def move_workspace(self, name: str, revision: RevsetLike) -> None:
+        """Put another workspace on `revision`: a new empty `@` there,
+        with its files checked out. pyjj's own, for a workspace that
+        mirrors a bookmark; a read-only one (``pyjj.read-only``) moves
+        only this way.
+
+        Raises `pyjj.workspaces.MoveRefused`, and changes nothing, when
+        that workspace has changes on disk or its `@` holds work. A name
+        the repository does not have raises `KeyError`.
+        """
+        self._check_writable("move_workspace")
+        self.reload()
+        self._workspace_names([name])
+        commit = self[revision].raw
+        _workspaces.move(self.workspace, self.raw, self.settings, name, commit,
+                         self._inner._events)
+        self.reload()
+
     def rename_workspace(self, new_name: str) -> None:
         """`jj workspace rename NEW_NAME`: this repository's own
         workspace, as its own operation."""
-        self._check_live("rename_workspace")
+        self._check_writable("rename_workspace")
         self.workspace.rename_workspace(self.settings, new_name)
         self.reload()
 
@@ -616,7 +639,7 @@ class Repo:
         it moves. Returns whether anything changed. Raises
         `pyjj.colocation.ColocationRefused`, for one when the store is
         an external Git repository."""
-        self._check_live("colocate")
+        self._check_writable("colocate")
         if enabled:
             moved = _colocation.enable(self.workspace, self.raw, self.settings)
         else:
@@ -643,7 +666,7 @@ class Repo:
         ``.gitignore``), or the next snapshot would add it straight
         back: then nothing is written and `PyjjError` names the first.
         Paths are relative to the workspace root."""
-        self._check_live("untrack")
+        self._check_writable("untrack")
         chosen = [paths] if isinstance(paths, str) else list(paths)
         _, added_back, _rebased = self.workspace.untrack_paths(self.settings, chosen)
         if added_back:
@@ -659,7 +682,7 @@ class Repo:
         paths are relative to the workspace root. jj takes them into
         `@` at the next snapshot; this takes that snapshot too, so
         `working_copy` has them on return."""
-        self._check_live("track")
+        self._check_writable("track")
         chosen = [filesets] if isinstance(filesets, str) else list(filesets)
         self.workspace.track_paths(self.settings, chosen, include_ignored=include_ignored)
         self.snapshot()
@@ -722,7 +745,7 @@ class Repo:
 
     def _on_remotes(self, verb: str, description: str,
                     change: Callable[[_bindings.Transaction], object]) -> None:
-        self._check_live(verb)
+        self._check_writable(verb)
         fresh = self._fresh()
         with fresh.atomic(description) as atomic:
             change(atomic.transaction)
@@ -741,7 +764,7 @@ class Repo:
         fast-forward refusal applies here, as in jj, and a `before_write`
         hook's refusal is only a warning.
         """
-        self._check_live("fetch")
+        self._check_writable("fetch")
         fresh = self._fresh()
         with fresh.atomic(f"fetch from git remote(s) {remote}",
                           allow_conflicts=True, allow_nonff=True, refusable=False) as atomic:
@@ -761,7 +784,7 @@ class Repo:
 
         A colocated repository does this with every snapshot, so there
         it finds nothing left to import."""
-        self._check_live("import_git_refs")
+        self._check_writable("import_git_refs")
         with self._inner.atomic("import git refs", allow_conflicts=True, allow_nonff=True,
                                 refusable=False) as atomic:
             stats = atomic.transaction.git_import_refs()
@@ -773,7 +796,7 @@ class Repo:
         """`jj git export`, as its own operation: write bookmarks and
         tags to Git's refs. A colocated repository does this at the end
         of every write already."""
-        self._check_live("export_git_refs")
+        self._check_writable("export_git_refs")
         with self._inner.atomic("export git refs") as atomic:
             stats = atomic.transaction.git_export_refs()
         self.reload()
@@ -812,7 +835,7 @@ class Repo:
         plans and runs the `pre_push` hooks, then stops. Nothing to
         send, or every ref rejected, writes no operation.
         """
-        self._check_live("push")
+        self._check_writable("push")
         def names(given: str | Iterable[str]) -> tuple[str, ...]:
             return (given,) if isinstance(given, str) else tuple(given)
 
@@ -895,7 +918,7 @@ class Repo:
         self._jump("redo")
 
     def _jump(self, which: Literal["undo", "redo"]) -> None:
-        self._check_live(which)
+        self._check_writable(which)
         # A restored view may hold conflicts the current one does not;
         # jj restores them rather than refusing.
         with self._inner.atomic(which, allow_conflicts=True) as atomic:
@@ -914,7 +937,7 @@ class Repo:
         last seen to hold. Restoring only ``"repo"`` keeps what a fetch
         learned since.
         """
-        self._check_live("restore_operation")
+        self._check_writable("restore_operation")
         name = operation.id if isinstance(operation, Operation) else operation
         target = self._operation(operation)
         with self._inner.atomic(f"restore operation {name}", allow_conflicts=True) as atomic:
@@ -926,7 +949,7 @@ class Repo:
         and keep everything after it, as a new operation. `restore_operation`
         instead returns to that state and drops what came after. `what`
         is as for `restore_operation`."""
-        self._check_live("revert_operation")
+        self._check_writable("revert_operation")
         target = self._operation(operation)
         with self._inner.atomic("revert operation", allow_conflicts=True) as atomic:
             atomic.operation_description = atomic.transaction.revert_operation(
@@ -938,7 +961,7 @@ class Repo:
         range text ``"FROM..TO"`` with either end left out for the root
         or the current operation. It edits the log rather than adding an
         operation, and refuses the current one, the root and a merge."""
-        self._check_live("abandon_operations")
+        self._check_writable("abandon_operations")
         text = operations.id if isinstance(operations, Operation) else operations
         stats = self.workspace.op_abandon(text)
         self.reload()
@@ -1020,7 +1043,7 @@ class Repo:
         divergent changes. Returns the converged commit, or `None` when
         nothing there is divergent.
         """
-        self._check_live("converge")
+        self._check_writable("converge")
         self.reload()
         search = (_text(revisions) if revisions is not None
                   else self.config("revsets.converge") or "none()")
@@ -1121,7 +1144,7 @@ class Repo:
         (`allow_immutable`) or moves a published trunk backwards
         (`allow_nonff`), and when a `before_write` hook refuses it.
         """
-        self._check_live("transaction")
+        self._check_writable("transaction")
         tx: Transaction | None = None
         try:
             with self._inner.atomic(description, allow_conflicts=allow_conflicts,

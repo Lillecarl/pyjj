@@ -20,13 +20,21 @@ from typing import TYPE_CHECKING, Final, Literal
 
 import pyjj_bindings as _bindings
 
-from . import wscopy
+from . import lifecycle, wscopy
 from .errors import PyjjError
+from .ref_names import symbol
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
 
-    from pyjj_bindings import CheckoutStats, CommitId, ReadonlyRepo, UserSettings, Workspace
+    from pyjj_bindings import (
+        CheckoutStats,
+        Commit,
+        CommitId,
+        ReadonlyRepo,
+        UserSettings,
+        Workspace,
+    )
 
 #: `revsets.workspace-add`'s default in jj's bundled config.
 DEFAULT_PARENTS: Final = "heads(::@ & immutable())"
@@ -289,13 +297,57 @@ def update_stale(workspace: Workspace, settings: UserSettings, args: str | None 
     working copy was not stale. `args` is the command line to record.
 
     Load `workspace` without the usual snapshot, which refuses a stale
-    working copy.
+    working copy. A read-only one follows too, unless it has changes on
+    disk.
     """
+    if lifecycle.is_read_only(settings) and workspace.has_unrecorded_changes(settings):
+        lifecycle.refuse_read_only(settings)
     _repo, checked_out = workspace.recover_stale(settings, args)
     if checked_out is not None:
         # jj snapshots once more: the checkout may have imported git refs.
         workspace.snapshot(settings, args)
     return checked_out
+
+
+class MoveRefused(PyjjError):
+    """`move` will not touch this workspace. Nothing was written."""
+
+
+def move(workspace: Workspace, repo: ReadonlyRepo, settings: UserSettings, name: str,
+         commit: Commit, events: lifecycle.Events) -> None:
+    """Put workspace `name` on `commit` from `workspace`: its `@` becomes
+    a new empty commit there, and its files follow. pyjj's own; it is how
+    a workspace that `pyjj.read-only` marks moves.
+
+    Raises `MoveRefused` when that workspace has changes on disk or in
+    its `@`, or is not where the repository has it. `workspace` itself is
+    refused too: `new` moves that one.
+    """
+    if name == workspace.workspace_name:
+        raise MoveRefused(f"Workspace '{name}' is this one; use `pyjj new`")
+    root = recorded_path(workspace, name)
+    if root is None or not Path(root, ".jj").is_dir():
+        raise MoveRefused(f"Cannot move unreachable workspace '{name}'")
+    other_settings = lifecycle.settings_at(root)
+    other = _bindings.Workspace.load(other_settings, root)
+    if other.has_unrecorded_changes(other_settings):
+        raise MoveRefused(f"Cannot move workspace '{name}': it has changes on disk",
+                          hints=[f"They are in {root}."])
+    at = repo.get_commit(_bindings.CommitId(repo.view()[name]))
+    if not at.is_empty(repo) or at.description:
+        raise MoveRefused(f"Cannot move workspace '{name}': its @ holds work",
+                          hints=[f"Look at it: `pyjj show '{symbol(name)}@'`."])
+    if [i.hex() for i in at.parent_ids] != [commit.id.hex()]:
+        tx = repo.start_transaction(settings, events.command)
+        try:
+            tx.check_out(name, commit)
+            tx.rebase_descendants()
+            lifecycle.write(tx, f"move workspace {symbol(name)} to commit {commit.id.hex()}",
+                            settings, workspace, repo, events)
+        finally:
+            # Freed on this thread, whatever keeps the frame.
+            del tx
+    other.recover_stale(other_settings, events.command)
 
 
 def ordered_patterns(patterns: Iterable[str]) -> list[str]:

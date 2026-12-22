@@ -315,6 +315,7 @@ class Repo:
         warning, for a write that records a remote's state, as the CLI's
         fetch does.
         """
+        lifecycle.refuse_read_only(self._settings)
         self.snapshot()
         transaction = self._repo.start_transaction(self._settings)
         atomic = Atomic(self, transaction, allow_immutable=allow_immutable)

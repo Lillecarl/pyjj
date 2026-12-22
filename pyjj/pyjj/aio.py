@@ -469,6 +469,11 @@ class AsyncRepo:
         with self._exclusive("set_sparse_patterns"):
             await self._run(lambda: self._sync.set_sparse_patterns(patterns))
 
+    async def move_workspace(self, name: str, revision: AsyncRevsetLike) -> None:
+        target = _plain(revision)
+        with self._exclusive("move_workspace"):
+            await _own_thread(functools.partial(self._sync.move_workspace, name, target))
+
     async def rename_workspace(self, new_name: str) -> None:
         with self._exclusive("rename_workspace"):
             await _own_thread(functools.partial(self._sync.rename_workspace, new_name))

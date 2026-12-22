@@ -14,11 +14,12 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 import pyjj_bindings as _bindings
 
 from . import extensions
+from .errors import PyjjError
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -41,6 +42,15 @@ if TYPE_CHECKING:
     Layers = Callable[[UserSettings, Workspace | None], UserSettings]
 
 _log = logging.getLogger("pyjj")
+
+#: Config, pyjj's own: this workspace mirrors a revision, and no command
+#: writes from it. Set it in the workspace: ``config set --workspace``.
+READ_ONLY: Final = "pyjj.read-only"
+
+
+class ReadOnlyWorkspace(PyjjError):
+    """A write from a workspace `pyjj.read-only` marks. Nothing was
+    written."""
 
 
 class Events:
@@ -66,6 +76,11 @@ class Events:
         if checked_out is not None:
             _log.warning("the working copy was stale; updated it to %s",
                          checked_out.hex()[:12])
+
+    def left_unrecorded(self) -> None:
+        """A read-only workspace has changes on disk, left out of `@`."""
+        _log.warning("this workspace is read-only, and has changes on disk "
+                     "that are not in @")
 
     def snapshotted(self, stats: SnapshotStats, repo: ReadonlyRepo) -> None:
         """The working copy went into `@`; `repo` is the result."""
@@ -146,17 +161,37 @@ def settings_or_user(root: str, layers: Layers = with_identity) -> UserSettings:
         return layers(_bindings.UserSettings(), None)
 
 
+def is_read_only(settings: UserSettings) -> bool:
+    return settings.get_bool(READ_ONLY) is True
+
+
+def refuse_read_only(settings: UserSettings) -> None:
+    """Every write asks this first. `settings` are the ones of the
+    workspace the write runs in."""
+    if is_read_only(settings):
+        raise ReadOnlyWorkspace(
+            f"This workspace is read-only (`{READ_ONLY}`).",
+            hints=["Work in a workspace of your own: `pyjj workspace add <path>`."])
+
+
 def snapshot(
     workspace: Workspace, settings: UserSettings, events: Events, *, at: str | None = None,
-) -> tuple[ReadonlyRepo, SnapshotStats]:
+) -> tuple[ReadonlyRepo, SnapshotStats | None]:
     """The steps before a command (`workspace_helper`): merge concurrent
     operations, load the repository, recover a stale working copy where
     `snapshot.auto-update-stale` asks for it, take the working copy in,
     then what `git` did to branches and tags.
 
     `at` loads that operation instead of merging the heads: `"@"` refuses
-    several.
+    several. A read-only workspace is only loaded: no stats, and nothing
+    comes in from disk or from Git.
     """
+    if is_read_only(settings):
+        repo = (load_head(workspace, events) if at is None
+                else workspace.load_at_operation(at))
+        if workspace.has_unrecorded_changes(settings):
+            events.left_unrecorded()
+        return repo, None
     # lock_git_import_export: from the load to the end of the snapshot
     with workspace.git_import_export_lock():
         repo = (load_head(workspace, events) if at is None

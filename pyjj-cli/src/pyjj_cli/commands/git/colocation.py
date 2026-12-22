@@ -41,6 +41,7 @@ def _status(settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace, repo: pyjj.
 
 
 def _enable(settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace, repo: pyjj.raw.ReadonlyRepo) -> int:
+    pyjj.lifecycle.refuse_read_only(settings)
     try:
         moved = pyjj.colocation.enable(ws, repo, settings)
     except OSError as e:
@@ -59,6 +60,7 @@ def _enable(settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace, repo: pyjj.
 
 
 def _disable(settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace, repo: pyjj.raw.ReadonlyRepo) -> int:
+    pyjj.lifecycle.refuse_read_only(settings)
     moved = pyjj.colocation.disable(ws, settings)
     if moved is None:
         print("Workspace is already not colocated with Git.", file=sys.stderr)

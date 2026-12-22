@@ -103,6 +103,18 @@ pyjj --no-pager workspace remove ws1     # forget + delete the directory
   another workspace. Before forgetting a workspace with unfinished undescribed work,
   check `pyjj status` there.
 
+## Read-only workspaces (pyjj only)
+
+`pyjj config set --workspace pyjj.read-only true`, run inside a workspace, makes it a
+mirror nobody works in. There:
+
+- Writes fail: `Error: This workspace is read-only (`pyjj.read-only`).` Fix: `pyjj
+  workspace add <path>` and work there. Do not lift the setting to get past it.
+- Reads work, record nothing, and warn when files on disk differ from `@`.
+- `pyjj workspace update-stale` works while the files are unchanged.
+- From another workspace, `repo.move_workspace("default", "main")` (Python API) puts it
+  on a new empty `@` and checks the files out. Refuses when it has changes.
+
 ## Renaming
 
 ```bash

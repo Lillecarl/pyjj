@@ -654,6 +654,14 @@ that cannot honour a global refuses it first: `refuse_no_integrate`,
 `refuse_past_operation`, `refuse_ignored_working_copy`,
 `check_working_copy_writable`. Which one: read jj's command.
 
+`pyjj.read-only` (workspace config, pyjj's own) marks a workspace that
+mirrors a revision. `lifecycle.refuse_read_only` refuses every write:
+`_start_transaction` and `check_working_copy_writable` ask it for the
+CLI, `Repo._check_writable` and `Repo.atomic` for scripts. A command that
+writes without either (`op abandon`) calls it itself. Reads take no
+snapshot there and warn about changes on disk. Only
+`Repo.move_workspace`, from another workspace, moves its `@` and files.
+
 A command says what it did in `_finish(report=)`, never before: the
 write can still be refused. `test_a_refused_write_does_not_claim_to_have_worked`
 runs the write commands under a hook that refuses.

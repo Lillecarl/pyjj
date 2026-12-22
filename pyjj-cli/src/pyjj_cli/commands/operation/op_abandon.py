@@ -17,7 +17,9 @@ def op_abandon(args: argparse.Namespace) -> int:
     """`jj op abandon`. It loads no repository, as jj does not, so it can
     get past one that no longer loads."""
     refuse_past_operation(args)
-    ws = pyjj.raw.Workspace.load(settings_for(args), _workspace_path(args))
+    settings = settings_for(args)
+    pyjj.lifecycle.refuse_read_only(settings)
+    ws = pyjj.raw.Workspace.load(settings, _workspace_path(args))
     stats = ws.op_abandon(args.operation, args.ignore_working_copy)
     if not stats.changed:
         print("Nothing changed.", file=sys.stderr)

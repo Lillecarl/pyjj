@@ -514,9 +514,13 @@ def _may_update_working_copy() -> bool:
 def check_working_copy_writable(args: argparse.Namespace, *,
                                 past_operation: bool = False,
                                 hints: Sequence[str] = ()) -> None:
-    """jj's check of that name, for a command that is about the files.
-    With `past_operation` it may read its repository at one. `hints` say
-    what to do instead."""
+    """jj's check of that name, for a command that is about the files,
+    and the refusal of a read-only workspace. With `past_operation` the
+    command changes another workspace, not this one: it may read its
+    repository at an operation, and run from a read-only workspace.
+    `hints` say what to do instead."""
+    if not past_operation:
+        pyjj.lifecycle.refuse_read_only(settings_for(args))
     if _may_update_working_copy() or (past_operation and _INTEGRATE and args.at_operation is not None):
         return
     if args.at_operation is not None:
@@ -588,7 +592,8 @@ def _open(settings: pyjj.raw.UserSettings, args: argparse.Namespace,
     repo, stats = pyjj.lifecycle.snapshot(ws, settings, events, at=at_op)
     global _SNAPSHOT
     _SNAPSHOT = stats
-    report_refused(stats, ws)  # print_snapshot_stats
+    if stats is not None:
+        report_refused(stats, ws)  # print_snapshot_stats
     return ws, repo
 
 
@@ -805,8 +810,10 @@ def _start_transaction(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSetti
 
     Every write goes through here rather than through
     `repo.start_transaction` directly, so no command can quietly leave
-    its operation without provenance.
+    its operation without provenance, or write from a read-only
+    workspace.
     """
+    pyjj.lifecycle.refuse_read_only(settings)
     return repo.start_transaction(settings, _operation_args())
 
 
@@ -1705,6 +1712,13 @@ class CliEvents(pyjj.lifecycle.Events):
     @override
     def recovered(self, checked_out: pyjj.raw.CommitId | None) -> None:
         report_recovery(checked_out)
+
+    @override
+    def left_unrecorded(self) -> None:
+        print("Warning: This workspace is read-only, and has changes on disk that "
+              "are not in @.\n"
+              f"Hint: `{PROG} --config {pyjj.lifecycle.READ_ONLY}=false status` lists them.",
+              file=sys.stderr)
 
     @override
     def snapshotted(self, stats: pyjj.raw.SnapshotStats, repo: pyjj.raw.ReadonlyRepo) -> None:
