@@ -37,7 +37,7 @@ jj pushes with `--no-verify`, so a repo's git `pre-push` hook never runs. pyjj-o
 
 ### Fast-forward-only trunk
 
-`main`, `master`, `trunk` (config `pyjj.fast-forward-bookmarks`) with a non-`@git` remote counterpart refuse any sideways or backward move, before anything is written:
+`main`, `master`, `trunk` and the bookmark a `trunk()` alias like `develop@origin` names (config `pyjj.fast-forward-bookmarks`) with a non-`@git` remote counterpart refuse any sideways or backward move, before anything is written:
 ```
 Error: Refusing to move backwards or sideways fast-forward-only bookmark main
 Hint: Use --allow-nonff to allow it.

@@ -1,8 +1,9 @@
 """Fast-forward-only bookmarks: a published trunk moves forward only.
 
 A name in `pyjj.fast-forward-bookmarks` (default jj's `trunk()`
-candidates: `main`, `master`, `trunk`) is protected once it has a
-remote counterpart on a remote other than `git`. Every colocated
+candidates `main`, `master` and `trunk`, plus the bookmark a
+`trunk()` alias such as `develop@origin` names) is protected once it
+has a remote counterpart on a remote other than `git`. Every colocated
 bookmark has a `@git` mirror, so that one does not count, and a repo
 that was never pushed stays unconstrained. A protected bookmark may be
 created or moved to a descendant of where it was; moving it backwards
@@ -19,6 +20,7 @@ or a script's `tx.set_bookmark`.
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -26,6 +28,9 @@ if TYPE_CHECKING:
 
 CONFIG_KEY = "pyjj.fast-forward-bookmarks"
 DEFAULT_NAMES = ("main", "master", "trunk")
+TRUNK_KEY = 'revset-aliases."trunk()"'
+_REMOTE_SYMBOL = re.compile(
+    r"""(?:"(?P<quoted>[^"\\]+)"|(?P<name>[^\s"'@()|&~:]+))@(?:"[^"\\]+"|[^\s"'@()|&~:]+)""")
 
 
 class NonFastForwardError(Exception):
@@ -39,12 +44,27 @@ class NonFastForwardError(Exception):
         super().__init__(self.message)
 
 
+def trunk_bookmark(settings: pyjj_bindings.UserSettings) -> str | None:
+    """The bookmark a `trunk()` alias names, when the alias is one remote
+    bookmark (`develop@origin`), the form `git clone` writes. Read from
+    the alias text: evaluating it would also match any other bookmark
+    that happens to sit on the same commit."""
+    alias = settings.get_string(TRUNK_KEY)
+    match = _REMOTE_SYMBOL.fullmatch(alias.strip()) if alias else None
+    if match is None:
+        return None
+    return match["quoted"] if match["quoted"] is not None else match["name"]
+
+
 def protected_names(settings: pyjj_bindings.UserSettings,
                     base_repo: pyjj_bindings.ReadonlyRepo) -> list[str]:
     """The configured names that have a remote counterpart beside `@git`."""
     names = settings.get_string_list(CONFIG_KEY)
     if names is None:
         names = list(DEFAULT_NAMES)
+        trunk = trunk_bookmark(settings)
+        if trunk is not None and trunk not in names:
+            names.append(trunk)
     published = {rb.name for rb in base_repo.remote_bookmarks() if rb.remote != "git"}
     return [name for name in names if name in published]
 

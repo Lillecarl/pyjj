@@ -124,6 +124,18 @@ def test_config_names_the_protected_bookmarks(repo):
     repo.ok("bookmark", "set", "main", "-r", "@---", "--allow-backwards")
 
 
+@pytest.mark.parametrize("alias", ["develop@origin", '"develop"@"origin"'])
+def test_the_bookmark_trunk_names_is_protected(repo, alias):
+    repo.ok("bookmark", "create", "develop", "-r", "main")
+    repo.ok("git", "push", "--bookmark", "develop")
+    repo.ok("bookmark", "set", "develop", "-r", "main-", "--allow-backwards")
+    repo.ok("undo")
+    repo.config(f"[revset-aliases]\n'trunk()' = '{alias}'\n")
+    result = repo.run("bookmark", "set", "develop", "-r", "main-", "--allow-backwards")
+    assert result.returncode == 1
+    assert "fast-forward-only bookmark develop" in result.stderr
+
+
 def test_a_fetch_follows_the_remote_backwards(repo):
     """A rewritten remote trunk is the remote's decision, not this
     command's: fetch adopts it."""

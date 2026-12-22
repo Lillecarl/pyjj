@@ -66,7 +66,7 @@ Without `--abort-on-conflict` a conflicting rewrite succeeds (exit 0) and leaves
 
 ### Fast-forward-only trunk
 
-A bookmark named in `pyjj.fast-forward-bookmarks` (default `main`, `master`, `trunk`) is protected once a remote other than `git` has a bookmark of that name. A never-pushed repo is unconstrained. The check reads the transaction's final view, so every command that moves the bookmark is covered: `bookmark set`, `abandon`, `--ignore-immutable` rewrites, `undo`, `op restore`.
+A bookmark named in `pyjj.fast-forward-bookmarks` (default `main`, `master`, `trunk`, plus the bookmark a `trunk()` alias like `develop@origin` names) is protected once a remote other than `git` has a bookmark of that name. A never-pushed repo is unconstrained. The check reads the transaction's final view, so every command that moves the bookmark is covered: `bookmark set`, `abandon`, `--ignore-immutable` rewrites, `undo`, `op restore`.
 
 Refused, before anything is written (exit 1):
 
