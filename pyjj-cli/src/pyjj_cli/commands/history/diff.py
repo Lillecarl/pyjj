@@ -15,14 +15,12 @@ from ..common import (
     _resolve_one,
     _warn_unmatched_paths,
     _wc_commit,
-    command,
     read_repo,
 )
 
 if TYPE_CHECKING:
     import argparse
 
-@command
 def diff(args: argparse.Namespace) -> int:
     """`jj diff` — compare file contents between revisions."""
     with read_repo(args) as (settings, ws, repo):

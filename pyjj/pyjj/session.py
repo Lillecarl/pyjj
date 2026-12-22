@@ -58,6 +58,7 @@ import anyio.to_thread
 import pyjj_bindings as _bindings
 
 from . import extensions, fast_forward
+from .errors import PyjjError
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Callable, Coroutine, Iterator, Sequence
@@ -96,14 +97,6 @@ def _in_thread(fn: Callable[_P, _T]) -> Callable[_P, Coroutine[Any, Any, _T]]:
     run.__name__ = f"{fn.__name__}_async"
     run.__qualname__ = f"{fn.__qualname__}_async"
     return run
-
-
-class PyjjError(Exception):
-    """Something this API refused, worded for the caller.
-
-    Distinct from `pyjj.JjError`, which carries jj's own wording: this
-    one names the argument that was wrong or the policy that refused.
-    """
 
 
 class RevisionError(PyjjError, LookupError):

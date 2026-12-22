@@ -14,7 +14,7 @@ import tempfile
 from collections.abc import Callable, Container, Iterable, Iterator, Mapping, Sequence
 from datetime import datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
-from typing import TYPE_CHECKING, Any, Final, Literal, Protocol, cast, overload
+from typing import TYPE_CHECKING, Any, Final, Literal, Protocol, cast
 
 import pyjj
 from typing_extensions import override
@@ -83,23 +83,33 @@ def join_message_paragraphs(paragraphs: Iterable[str]) -> str:
 Handler = Callable[["argparse.Namespace"], int]
 
 
-class CommandError(Exception):
+class CommandError(pyjj.PyjjError):
     """A refusal of the command's own. `exit_code` is 2 for a command line
     that cannot be right (jj's `cli_error`), else 1 (`user_error`)."""
 
+    #: What stands before the message, and the line after the hints.
+    lead = "Error"
+    footer = ""
+
     def __init__(self, message: str, *, hints: Sequence[str] = (),
-                 exit_code: int = 1) -> None:
-        super().__init__(message)
-        self.message = message
-        self.hints = tuple(hints)
+                 causes: Sequence[str] = (), exit_code: int = 1) -> None:
+        super().__init__(message, hints=hints, causes=causes)
         self.exit_code = exit_code
+
+
+class ConfigFailure(CommandError):
+    """A configuration this run cannot use, in jj's `Config error:` form."""
+
+    lead = "Config error"
+    footer = ("For help, see https://docs.jj-vcs.dev/latest/config/ "
+              f"or use `{PROG} help -k config`.")
 
 
 class TrialStop(Exception):
     """`_finish` declined to commit under `--dry-run`/`--abort-on-conflict`.
 
-    Control flow, not an error: `command` returns `exit_code` without an
-    `Error:` line, so it must stay outside the `CommandError` hierarchy.
+    Control flow, not an error: `run_command` returns `exit_code` without
+    an `Error:` line.
     """
 
     def __init__(self, exit_code: int) -> None:
@@ -107,68 +117,42 @@ class TrialStop(Exception):
         self.exit_code = exit_code
 
 
-@overload
-def command(fn: Handler, *, catch: tuple[type[BaseException], ...] = ()) -> Handler: ...
-@overload
-def command(
-    fn: None = None, *, catch: tuple[type[BaseException], ...] = (),
-) -> Callable[[Handler], Handler]: ...
-def command(
-    fn: Handler | None = None, *, catch: tuple[type[BaseException], ...] = (),
-) -> Handler | Callable[[Handler], Handler]:
-    """Run a command body, mapping known errors to `Error:` + exit 1.
+def run_command(handler: Handler, args: argparse.Namespace) -> int:
+    """A command's exit code. This is the one place an error becomes an
+    `Error:` line, so a command raises and never prints one itself.
 
-    Every command used to retype the same `try/except` tail: catch the
-    error, print `Error: <message>` to stderr, return 1. That tail lives
-    here now; bodies just do the work and return their exit code --
-    explicit `return 2` usage refusals pass through untouched.
-
-    The base pair `(pyjj.JjError, CommandError)` is always caught.
-    `catch` names extra exception types a body can raise besides the
-    pair (`OSError` for filesystem touchers, `ValueError` for argument
-    plumbing, the workspace-load errors for `_load`-phase failures).
-    Anything not listed -- `ConfigArgsError`, `SystemExit`,
-    `KeyboardInterrupt` -- propagates exactly as if the body ran
-    unwrapped.
+    An `OSError` is the user's file or directory at fault, as in jj.
+    `BrokenPipeError` is not: `main` ends the run quietly.
     """
-    def decorate(fn: Handler) -> Handler:
-        @functools.wraps(fn)
-        def run(args: argparse.Namespace) -> int:
-            try:
-                return fn(args)
-            except TrialStop as stop:
-                return stop.exit_code
-            except (pyjj.JjError, CommandError, *catch) as e:
-                print_error(e)
-                return e.exit_code if isinstance(e, CommandError) else 1
-        return run
-    return decorate(fn) if fn is not None else decorate
+    try:
+        return handler(args)
+    except TrialStop as stop:
+        return stop.exit_code
+    except BrokenPipeError:
+        raise
+    except (pyjj.JjError, pyjj.PyjjError, OSError) as e:
+        sys.stdout.flush()
+        print_error(e)
+        return e.exit_code if isinstance(e, CommandError) else 1
 
 
 def print_error(e: BaseException) -> None:
-    """`Error: <message>` on stderr, then any `Hint:` lines a binding
-    error carries. Every caught error prints through here, so no command
-    drops the hints jj would print."""
-    hinted = isinstance(e, (pyjj.JjError, CommandError, pyjj.bookmark_moves.BookmarkExists))
-    print(f"Error: {e.message if hinted else e}", file=sys.stderr)
-    if hinted:
-        for hint in e.hints:
-            print(f"Hint: {_JJ_COMMAND.sub(f'`{PROG} ', hint)}", file=sys.stderr)
-
-
-class ConfigArgsError(Exception):
-    """A `--config`/`--config-file` layer failed to load.
-
-    Raised after the `Config error: ` text is already printed; `main()`
-    catches it and returns 1. Control flow, not a message carrier --
-    handlers let it propagate rather than catching it alongside
-    `CommandError`.
-    """
-
-
-#: The footer jj prints under every config failure.
-CONFIG_HELP_FOOTER: Final = ("For help, see https://docs.jj-vcs.dev/latest/config/ "
-                             f"or use `{PROG} help -k config`.")
+    """The message, what caused it and what to do about it, on stderr, in
+    jj's form."""
+    told = e if isinstance(e, (pyjj.JjError, pyjj.PyjjError)) else pyjj.PyjjError(str(e))
+    own = isinstance(e, CommandError)
+    print(f"{e.lead if own else 'Error'}: {told.message}", file=sys.stderr)
+    causes = told.causes if isinstance(told, pyjj.PyjjError) else ()
+    if len(causes) == 1:
+        print(f"Caused by: {causes[0]}", file=sys.stderr)
+    elif causes:
+        print("Caused by:", file=sys.stderr)
+        for number, cause in enumerate(causes, 1):
+            print(f"{number}: {cause}", file=sys.stderr)
+    for hint in told.hints:
+        print(f"Hint: {_JJ_COMMAND.sub(f'`{PROG} ', hint)}", file=sys.stderr)
+    if own and e.footer:
+        print(e.footer, file=sys.stderr)
 
 
 # The `--config`/`--config-file` layers in argv order, set once per
@@ -194,18 +178,14 @@ def apply_config_args(settings: pyjj.raw.UserSettings, workspace: pyjj.raw.Works
     `_load`, or directly where there is no repository yet), so no
     command can quietly miss a layer jj would honour. With neither flag
     given the settings come back untouched -- rebuilding would restart
-    the change-id RNG. On failure prints jj's `Config error: ` text and
-    raises `ConfigArgsError`, which `main()` turns into exit 1 before
-    the command reads or writes anything.
+    the change-id RNG. A layer that cannot be read is a `ConfigFailure`,
+    before the command reads or writes anything.
     """
     layers = list(_CONFIG_ARGS)
     try:
         if workspace is not None:
             seen = settings.with_command_args(layers)
             layers = pyjj.extensions.identity_config(seen, workspace) + layers
-    except pyjj.extensions.ExtensionError as e:
-        print_error(e)
-        raise ConfigArgsError from e
     except pyjj.JjError:
         # The command-line layer is at fault; the rebuild below reports it.
         pass
@@ -213,9 +193,7 @@ def apply_config_args(settings: pyjj.raw.UserSettings, workspace: pyjj.raw.Works
         try:
             settings = settings.with_command_args(layers)
         except pyjj.JjError as e:
-            print(f"Config error: {getattr(e, 'message', str(e))}\n{CONFIG_HELP_FOOTER}",
-                  file=sys.stderr)
-            raise ConfigArgsError from e
+            raise ConfigFailure(e.message) from e
     for warning in settings.warnings:
         # Settings are built twice per command (see `_load`); warn once.
         if warning not in _CONFIG_WARNED:
@@ -247,14 +225,14 @@ def select_fields(selection: str | None, default: Iterable[str], catalogue: Sequ
     if signed and len(signed) != len(names):
         raise CommandError(
             "--dot-fields takes either a plain list or a list of +/- "
-            "adjustments, not both")
+            "adjustments, not both", exit_code=2)
     chosen = set(default) if signed else set()
     for name in names:
         bare = name[1:] if name[0] in "+-" else name
         if bare not in catalogue:
             raise CommandError(
                 f"unknown --dot-fields name {bare!r}; known fields are "
-                + ", ".join(catalogue))
+                + ", ".join(catalogue), exit_code=2)
         if name[0] == "-":
             chosen.discard(bare)
         else:
@@ -265,25 +243,16 @@ def select_fields(selection: str | None, default: Iterable[str], catalogue: Sequ
 def _dot_preamble(
         args: argparse.Namespace,
         default: Iterable[str], catalogue: Sequence[str],
-) -> tuple[bool, list[str]] | None:
+) -> tuple[bool, list[str]]:
     """Shared `--dot` gating: field selection, and the
     `--dot-fields requires --dot` guard.
 
-    Returns `(dot, fields)`, or `None` after printing the refusal --
-    call sites `return 2` on `None`, the usage exit code.
+    Returns `(dot, fields)`.
     """
-    dot = getattr(args, "dot", False)
-    if dot:
-        try:
-            fields = select_fields(getattr(args, "dot_fields", None),
-                                   default, catalogue)
-        except CommandError as e:
-            print_error(e)
-            return None
-        return True, fields
+    if getattr(args, "dot", False):
+        return True, select_fields(getattr(args, "dot_fields", None), default, catalogue)
     if getattr(args, "dot_fields", None):
-        print("Error: --dot-fields requires --dot", file=sys.stderr)
-        return None
+        raise CommandError("--dot-fields requires --dot", exit_code=2)
     return False, []
 
 
@@ -1715,17 +1684,11 @@ def immutable_summary(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettin
         raise
 
 
-def maybe_add_gitignore(ws: pyjj.raw.Workspace) -> int:
-    """Keep a colocated Git worktree from tracking jj's own files, as
-    `cli/src/commands/git/mod.rs::maybe_add_gitignore` does. Returns
-    the exit code."""
-    try:
-        pyjj.workspaces.ignore_jj_dir(ws)
-    except OSError as e:
-        print("Error: Failed to write .jj/.gitignore file", file=sys.stderr)
-        print(f"Caused by: {e}", file=sys.stderr)
-        return 1
-    return 0
+def check_gitignore(failed: OSError | None) -> None:
+    """Raise jj's error when `.jj/.gitignore` could not be written."""
+    if failed is not None:
+        raise CommandError("Failed to write .jj/.gitignore file",
+                           causes=[str(failed)]) from failed
 
 
 def _export_git_refs(tx: pyjj.raw.Transaction, ws: pyjj.raw.Workspace) -> None:
@@ -1827,7 +1790,7 @@ def _finish(tx: pyjj.raw.Transaction, description: str, settings: pyjj.raw.UserS
         try:
             pyjj.fast_forward.check(tx, base_repo, settings)
         except pyjj.NonFastForwardError as e:
-            raise CommandError(f"{e.message}\nHint: Use --allow-nonff to allow it.") from e
+            raise CommandError(e.message, hints=["Use --allow-nonff to allow it."]) from e
     hooks = _hook_args()
     if pyjj.extensions.has_hooks(pyjj.HookPoint.BEFORE_WRITE, settings):
         context = pyjj.WriteContext(settings, ws, hooks, description=description,
@@ -1990,21 +1953,6 @@ def _split_changed(changed: Mapping[str, tuple[bytes | None, bytes | None]]) -> 
     before = {path: before for path, (before, _after) in changed.items()}
     after = {path: after for path, (_before, after) in changed.items()}
     return before, after
-
-def _render_or_error(template: Template, context: Mapping[str, object]) -> str | None:
-    """Render a template row, or print jj's render failure.
-
-    Returns the rendered text, or `None` after flushing stdout and
-    printing `Error: template render failed: ...` -- call sites return
-    1 on `None`. The template language, context vocabulary, and output
-    bytes are untouched; only the failure edge is shared.
-    """
-    try:
-        return template.render(context)
-    except CommandError as e:
-        sys.stdout.buffer.flush()
-        print_error(e)
-        return None
 
 def _rev(args: argparse.Namespace, attr: str, default: str = "@") -> str:
     """A revision argument with jj's default.

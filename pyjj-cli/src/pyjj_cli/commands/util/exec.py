@@ -10,12 +10,13 @@ from __future__ import annotations
 
 import os
 import subprocess
-import sys
 from typing import TYPE_CHECKING
 
 import pyjj
 
-from ...commands.common import _workspace_path, apply_config_args
+from ..common import _workspace_path, apply_config_args
+
+from ..common import CommandError
 
 if TYPE_CHECKING:
     import argparse
@@ -23,8 +24,7 @@ if TYPE_CHECKING:
 
 def util_exec(args: argparse.Namespace) -> int:
     if not getattr(args, "command_name", None):
-        print("Error: Command argument is required", file=sys.stderr)
-        return 2
+        raise CommandError("Command argument is required", exit_code=2)
 
     env = os.environ.copy()
     try:
@@ -40,6 +40,5 @@ def util_exec(args: argparse.Namespace) -> int:
     try:
         return subprocess.run([args.command_name, *args.command_args], env=env).returncode
     except OSError as e:
-        print(f"Error: Failed to execute external command "
-              f"'{args.command_name}': {e}", file=sys.stderr)
-        return 1
+        raise CommandError(f"Failed to execute external command "
+                           f"'{args.command_name}': {e}") from e

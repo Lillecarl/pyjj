@@ -5,20 +5,11 @@ from __future__ import annotations
 import sys
 from typing import TYPE_CHECKING
 
-import pyjj
-
-from ..common import (
-    _finish,
-    Status,
-    command,
-    report_fetched,
-    write_tx,
-)
+from ..common import Status, _finish, report_fetched, write_tx
 
 if TYPE_CHECKING:
     import argparse
 
-@command(catch=(pyjj.WorkspaceLoadError, pyjj.RepoLoadError,))
 def git_import(args: argparse.Namespace) -> int:
     """`jj git import` — update repo with changes from the underlying Git repo."""
     with write_tx(args) as (settings, ws, repo, tx):

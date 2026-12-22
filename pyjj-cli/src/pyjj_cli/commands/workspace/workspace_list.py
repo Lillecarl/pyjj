@@ -9,11 +9,10 @@ import pyjj
 
 from ...formatter import render_block
 from ..common import (
-    _summary_bookmarks,
     _commit_context,
     _commit_summary_spans,
     _resolve_template,
-    command,
+    _summary_bookmarks,
     read_repo,
     use_color,
 )
@@ -21,7 +20,6 @@ from ..common import (
 if TYPE_CHECKING:
     import argparse
 
-@command(catch=(pyjj.WorkspaceLoadError, pyjj.RepoLoadError,))
 def workspace_list(args: argparse.Namespace) -> int:
     with read_repo(args) as (settings, ws, repo):
         view = repo.view()

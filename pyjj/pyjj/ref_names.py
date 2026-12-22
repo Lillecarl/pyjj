@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Final, Literal
 
 from pyjj_bindings import NamePatterns, format_ref_symbol, parse_names_or_remote_symbols
 
-from .session import PyjjError
+from .errors import PyjjError
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence

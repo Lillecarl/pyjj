@@ -7,19 +7,12 @@ from typing import TYPE_CHECKING
 
 import pyjj
 
-from ..common import (
-    PROG,
-    _finish,
-    command,
-    read_repo,
-    write_tx,
-)
+from ..common import PROG, _finish, read_repo, write_tx
 
 if TYPE_CHECKING:
     import argparse
 
 
-@command
 def git_remote(args: argparse.Namespace) -> int:
     """`jj git remote` — manage Git remotes."""
     match args.remote_command:

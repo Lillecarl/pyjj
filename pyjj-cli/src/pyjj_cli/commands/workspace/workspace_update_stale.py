@@ -10,7 +10,6 @@ from pyjj import workspaces
 from ..common import (
     _operation_args,
     _workspace_path,
-    command,
     report_recovery,
     settings_for,
 )
@@ -19,7 +18,6 @@ if TYPE_CHECKING:
     import argparse
 
 
-@command(catch=(pyjj.WorkspaceLoadError, pyjj.RepoLoadError,))
 def workspace_update_stale(args: argparse.Namespace) -> int:
     """`jj workspace update-stale`.
 

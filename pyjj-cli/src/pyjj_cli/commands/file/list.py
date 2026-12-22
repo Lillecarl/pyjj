@@ -10,14 +10,12 @@ from ..common import (
     _resolve_template,
     _ui_path_formatter,
     _warn_unmatched_paths,
-    command,
     read_repo,
 )
 
 if TYPE_CHECKING:
     import argparse
 
-@command
 def file_list(args: argparse.Namespace) -> int:
     """`jj file list` — the paths a revision holds.
 

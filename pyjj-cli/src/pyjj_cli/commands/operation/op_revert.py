@@ -4,13 +4,12 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from ..common import Status, _finish, _restore_what, command, write_tx
+from ..common import Status, _finish, _restore_what, write_tx
 
 if TYPE_CHECKING:
     import argparse
 
 
-@command
 def op_revert(args: argparse.Namespace) -> int:
     """`jj op revert [OPERATION]`: undo one operation, keep the rest.
 

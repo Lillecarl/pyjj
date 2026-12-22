@@ -13,8 +13,7 @@ from ..common import (
     _report_working_copy,
     _wc_commit,
     apply_config_args,
-    command,
-    print_error,
+    check_gitignore,
     refuse_no_integrate,
     refuse_past_operation,
     report_fetched,
@@ -40,14 +39,6 @@ def report_trunk(created: pyjj.create.Created) -> None:
         print(f"Setting the revset alias `trunk()` to `{created.trunk}`.", file=sys.stderr)
 
 
-def gitignore_failed(created: pyjj.create.Created) -> bool:
-    if created.gitignore_error is None:
-        return False
-    print("Error: Failed to write .jj/.gitignore file", file=sys.stderr)
-    print(f"Caused by: {created.gitignore_error}", file=sys.stderr)
-    return True
-
-
 def _report_attempt(root: Path, retried_hash: pyjj.create.ObjectHash | None) -> None:
     if retried_hash is not None:
         print(f"Remote repository uses the {retried_hash} object format. "
@@ -55,7 +46,6 @@ def _report_attempt(root: Path, retried_hash: pyjj.create.ObjectHash | None) -> 
     print(f'Fetching into new repo in "{root}"', file=sys.stderr)
 
 
-@command(catch=(pyjj.create.CreateRefused,))
 def git_clone(args: argparse.Namespace) -> int:
     """`jj git clone <source> [destination]` — clone a Git repo."""
     refuse_no_integrate()
@@ -69,11 +59,9 @@ def git_clone(args: argparse.Namespace) -> int:
             object_hash=args.object_hash, args=_operation_args(),
             on_attempt=_report_attempt, on_message=report_git_message)
     except pyjj.GitObjectFormatMismatchError as e:
-        print_error(e)
         if args.object_hash is not None:
-            print("Hint: Remove `--object-hash` to clone with the remote's object format.",
-                  file=sys.stderr)
-        return 1
+            e.hints = ["Remove `--object-hash` to clone with the remote's object format."]
+        raise
     if created.missing_branches:
         print("Warning: No matching branches found on remote: "
               f"{pyjj.ref_names.symbols(created.missing_branches)}", file=sys.stderr)
@@ -81,8 +69,7 @@ def git_clone(args: argparse.Namespace) -> int:
         report_fetched(Status(created.repo, settings), created.imported)
     if not created.import_recorded:
         print("Nothing changed.", file=sys.stderr)
-    if gitignore_failed(created):
-        return 1
+    check_gitignore(created.gitignore_error)
     report_trunk(created)
     report_checked_out(settings, created)
     return 0

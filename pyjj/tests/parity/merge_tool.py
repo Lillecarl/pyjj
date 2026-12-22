@@ -28,6 +28,8 @@ import shutil
 import sys
 
 MARKER_MIN = 7
+# A label may follow: `<<<<<<< conflict 1 of 2`.
+_AFTER_MARKER = (b"", b" ", b"\n", b"\r")
 
 
 def find_region_span(content: bytes) -> tuple[int, int] | None:
@@ -41,11 +43,11 @@ def find_region_span(content: bytes) -> tuple[int, int] | None:
     for line in content.splitlines(keepends=True):
         if start is None and line.startswith(b"<" * MARKER_MIN):
             stripped = line.lstrip(b"<")
-            if not stripped or stripped[:1] in (b"\n", b"\r"):
+            if stripped[:1] in _AFTER_MARKER:
                 start = pos
         elif start is not None and line.startswith(b">" * MARKER_MIN):
             stripped = line.lstrip(b">")
-            if not stripped or stripped[:1] in (b"\n", b"\r"):
+            if stripped[:1] in _AFTER_MARKER:
                 end = pos + len(line)
                 break
         pos += len(line)

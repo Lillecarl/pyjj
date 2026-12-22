@@ -8,17 +8,16 @@ import pyjj
 
 from ..common import (
     PROG,
-    _summary_bookmarks,
     _cli_fileset,
     _commit_summary_spans,
     _conflict_spans,
     _formatter,
+    _summary_bookmarks,
     _summary_spans,
     _ui_path_formatter,
     _warn_unmatched_paths,
     _wc_commit,
     _write_lines,
-    command,
     last_snapshot,
     read_repo,
 )
@@ -29,7 +28,6 @@ if TYPE_CHECKING:
     from ...formatter import Formatter
 
 
-@command(catch=(pyjj.WorkspaceLoadError, pyjj.RepoLoadError,))
 def status(args: argparse.Namespace) -> int:
     """`jj status` — the working copy, its parents, and what changed."""
     with read_repo(args) as (settings, ws, repo):

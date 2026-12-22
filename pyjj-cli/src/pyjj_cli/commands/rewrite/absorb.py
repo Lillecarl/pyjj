@@ -6,9 +6,8 @@ import sys
 from typing import TYPE_CHECKING
 
 from ..common import (
+    CommandError,
     Status,
-    _summary_lines,
-    _ui_path_formatter,
     _changed_files,
     _cli_fileset,
     _finish,
@@ -16,8 +15,9 @@ from ..common import (
     _resolve_one,
     _run_diff_tool,
     _split_changed,
+    _summary_lines,
+    _ui_path_formatter,
     _warn_unmatched_paths,
-    command,
     immutable_summary,
     write_tx,
 )
@@ -25,7 +25,6 @@ from ..common import (
 if TYPE_CHECKING:
     import argparse
 
-@command
 def absorb(args: argparse.Namespace) -> int:
     """`jj absorb --from X --into Y [FILESETS]` — move hunks into ancestors."""
     with write_tx(args) as (settings, ws, repo, tx):
@@ -42,9 +41,7 @@ def absorb(args: argparse.Namespace) -> int:
                 _changed_files(repo, settings, parent, source))
             selections = _run_diff_tool(settings, tool, before, after)
         elif getattr(args, "interactive", False):
-            print("Error: no diff editor specified; pass --tool",
-                  file=sys.stderr)
-            return 2
+            raise CommandError("no diff editor specified; pass --tool", exit_code=2)
         # The destinations are computed inside the binding, so the
         # immutability check has to happen there too.
         with immutable_summary(repo, settings):

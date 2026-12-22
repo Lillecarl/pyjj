@@ -7,13 +7,12 @@ from typing import TYPE_CHECKING
 
 import pyjj
 
-from ..common import _workspace_path, command, refuse_past_operation, settings_for
+from ..common import _workspace_path, refuse_past_operation, settings_for
 
 if TYPE_CHECKING:
     import argparse
 
 
-@command
 def op_abandon(args: argparse.Namespace) -> int:
     """`jj op abandon`. It loads no repository, as jj does not, so it can
     get past one that no longer loads."""

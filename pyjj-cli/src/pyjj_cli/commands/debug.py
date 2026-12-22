@@ -18,13 +18,7 @@ import pyjj_bindings
 import pyjj
 
 from . import common
-from .common import (
-    _resolve_one,
-    _workspace_path,
-    command,
-    read_repo,
-    settings_for,
-)
+from .common import CommandError, _resolve_one, _workspace_path, read_repo, settings_for
 
 if TYPE_CHECKING:
     import argparse
@@ -43,7 +37,6 @@ def _usage(message: str) -> int:
     return 2
 
 
-@command
 def debug_copy_detection(args: argparse.Namespace) -> int:
     with read_repo(args) as (settings, _ws, repo):
         commit = _resolve_one(repo, settings, args.revision)
@@ -51,7 +44,6 @@ def debug_copy_detection(args: argparse.Namespace) -> int:
     return 0
 
 
-@command
 def debug_fileset(args: argparse.Namespace) -> int:
     with read_repo(args) as (settings, ws, _repo):
         sys.stdout.write(pyjj_bindings.debug_fileset(
@@ -59,14 +51,12 @@ def debug_fileset(args: argparse.Namespace) -> int:
     return 0
 
 
-@command(catch=(pyjj.WorkspaceLoadError,))
 def debug_index(args: argparse.Namespace) -> int:
     _settings, ws = _no_snapshot(args)
     sys.stdout.write(pyjj_bindings.debug_index(ws))
     return 0
 
 
-@command(catch=(pyjj.WorkspaceLoadError,))
 def debug_reindex(args: argparse.Namespace) -> int:
     _settings, ws = _no_snapshot(args)
     count = pyjj_bindings.debug_reindex(ws)
@@ -74,7 +64,6 @@ def debug_reindex(args: argparse.Namespace) -> int:
     return 0
 
 
-@command
 def debug_index_changed_paths(args: argparse.Namespace) -> int:
     with read_repo(args) as (_settings, ws, repo):
         indexed = pyjj_bindings.debug_index_changed_paths(ws, repo, args.limit)
@@ -85,7 +74,6 @@ def debug_index_changed_paths(args: argparse.Namespace) -> int:
     return 0
 
 
-@command(catch=(pyjj.WorkspaceInitError,))
 def debug_init_simple(args: argparse.Namespace) -> int:
     common.refuse_no_integrate()
     common.refuse_ignored_working_copy(args)
@@ -95,37 +83,31 @@ def debug_init_simple(args: argparse.Namespace) -> int:
         destination.mkdir(exist_ok=True)
         destination = destination.resolve()
     except OSError as e:
-        print("Error: Failed to create workspace", file=sys.stderr)
-        print(f"Caused by: {e.strerror}", file=sys.stderr)
-        return 1
+        raise CommandError("Failed to create workspace", causes=[e.strerror or str(e)]) from e
     pyjj_bindings.debug_init_simple(common.apply_config_args(pyjj.raw.UserSettings()),
                                     str(destination))
     print(f'Initialized repo in "{os.path.relpath(destination)}"', file=sys.stderr)
     return 0
 
 
-@command
 def debug_local_working_copy(args: argparse.Namespace) -> int:
     with read_repo(args) as (_settings, ws, _repo):
         sys.stdout.write(pyjj_bindings.debug_local_working_copy(ws))
     return 0
 
 
-@command(catch=(pyjj.WorkspaceLoadError,))
 def debug_working_copy(args: argparse.Namespace) -> int:
     _settings, ws = _no_snapshot(args)
     sys.stdout.write(pyjj_bindings.debug_working_copy(ws))
     return 0
 
 
-@command(catch=(pyjj.WorkspaceLoadError,))
 def debug_object_commit(args: argparse.Namespace) -> int:
     _settings, ws = _no_snapshot(args)
     sys.stdout.write(pyjj_bindings.debug_object_commit(ws, args.id))
     return 0
 
 
-@command(catch=(pyjj.WorkspaceLoadError,))
 def debug_object_operation(args: argparse.Namespace) -> int:
     _settings, ws = _no_snapshot(args)
     sys.stdout.write(pyjj_bindings.debug_object_operation(ws, args.id))
@@ -152,7 +134,6 @@ class _UsageError(Exception):
 def _object(
     fn: Callable[..., _T], required: bool, name: str, write: Callable[[_T], object],
 ):
-    @command(catch=(pyjj.WorkspaceLoadError,))
     def run(args: argparse.Namespace) -> int:
         try:
             ws, id_, commit = _object_target(args, required)
@@ -171,7 +152,6 @@ debug_object_tree = _object(pyjj_bindings.debug_object_tree, True, "dir",
                             lambda text: sys.stdout.write(text))
 
 
-@command(catch=(pyjj.WorkspaceLoadError,))
 def debug_object_view(args: argparse.Namespace) -> int:
     if args.id is None and args.op is None:
         return _usage("the following required arguments were not "
@@ -183,7 +163,6 @@ def debug_object_view(args: argparse.Namespace) -> int:
     return 0
 
 
-@command
 def debug_revset(args: argparse.Namespace) -> int:
     with read_repo(args) as (settings, _ws, repo):
         sys.stdout.write(pyjj_bindings.debug_revset(
@@ -192,7 +171,6 @@ def debug_revset(args: argparse.Namespace) -> int:
     return 0
 
 
-@command
 def debug_stacked_table(args: argparse.Namespace) -> int:
     sys.stdout.write(pyjj_bindings.debug_stacked_table(args.dir, args.key_size))
     return 0
@@ -207,8 +185,7 @@ def debug_template(args: argparse.Namespace) -> int:
     try:
         tree = SandboxedEnvironment().parse(args.template)
     except TemplateSyntaxError as e:
-        print(f"Error: Failed to parse template: {e}", file=sys.stderr)
-        return 1
+        raise CommandError(f"Failed to parse template: {e}") from e
     print(_pretty(tree))
     return 0
 
@@ -234,7 +211,6 @@ def _pretty(value: object, indent: int = 0) -> str:
     return repr(value)
 
 
-@command
 def debug_tree(args: argparse.Namespace) -> int:
     if args.dir is not None and args.id is None:
         return _usage("the following required arguments were not "
@@ -249,7 +225,6 @@ def debug_tree(args: argparse.Namespace) -> int:
 
 
 def _watchman(subcommand: str):
-    @command
     def run(args: argparse.Namespace) -> int:
         with read_repo(args) as (settings, ws, _repo):
             out, status, error = pyjj_bindings.debug_watchman(

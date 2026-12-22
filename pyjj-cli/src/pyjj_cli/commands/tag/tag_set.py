@@ -7,20 +7,11 @@ from typing import TYPE_CHECKING
 
 import pyjj
 
-from ..common import (
-    CommandError,
-    Status,
-    _is_empty,
-    _finish,
-    _resolve_one,
-    command,
-    write_tx,
-)
+from ..common import CommandError, Status, _finish, _is_empty, _resolve_one, write_tx
 
 if TYPE_CHECKING:
     import argparse
 
-@command
 def tag_set(args: argparse.Namespace) -> int:
     with write_tx(args) as (settings, ws, repo, tx):
         target = _resolve_one(repo, settings, args.revision)

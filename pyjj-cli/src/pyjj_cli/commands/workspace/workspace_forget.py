@@ -5,20 +5,14 @@ from __future__ import annotations
 import sys
 from typing import TYPE_CHECKING
 
-import pyjj
 from pyjj import workspaces
 from pyjj.ref_names import symbol
 
-from ..common import (
-    _finish,
-    command,
-    write_tx,
-)
+from ..common import _finish, write_tx
 
 if TYPE_CHECKING:
     import argparse
 
-@command(catch=(pyjj.WorkspaceLoadError, pyjj.RepoLoadError,))
 def workspace_forget(args: argparse.Namespace) -> int:
     with write_tx(args) as (settings, ws, repo, tx):
         view = repo.view()

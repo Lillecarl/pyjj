@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Literal
 
 import pyjj
 
-from ..common import CommandError, command, prompt_yes_no
+from ..common import CommandError, prompt_yes_no
 
 if TYPE_CHECKING:
     import argparse
@@ -25,7 +25,7 @@ def _missing(scope: Literal["repo", "workspace"]) -> list[tuple[Path, Path]]:
     try:
         entries = sorted(Path(root).iterdir())
     except OSError as e:
-        raise CommandError(f"Failed to read {root}\nCaused by: {e}") from e
+        raise CommandError(f"Failed to read {root}", causes=[str(e)]) from e
     missing: list[tuple[Path, Path]] = []
     for entry in entries:
         if not entry.is_dir():
@@ -45,7 +45,6 @@ def _missing(scope: Literal["repo", "workspace"]) -> list[tuple[Path, Path]]:
     return missing
 
 
-@command
 def config_gc(args: argparse.Namespace) -> int:
     """`jj config gc`: offer to delete the config of repositories and
     workspaces that no longer exist."""

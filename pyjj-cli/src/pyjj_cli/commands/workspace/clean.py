@@ -10,7 +10,12 @@ from typing import TYPE_CHECKING
 import pyjj
 from pyjj.workspace_clean import Action, Decision, Reason, apply, decide_all, keep_in_use
 
-from ..common import check_working_copy_writable, _format_timestamp, _workspace_path, command, settings_for
+from ..common import (
+    _format_timestamp,
+    _workspace_path,
+    check_working_copy_writable,
+    settings_for,
+)
 from .remove import report_deleted
 from .workspace_forget import report_unlinked
 
@@ -42,7 +47,6 @@ def as_json(d: Decision) -> dict[str, str | None]:
             "action": d.action, "reason": wording(d)}
 
 
-@command(catch=(pyjj.WorkspaceLoadError, pyjj.RepoLoadError,))
 def workspace_clean(args: argparse.Namespace) -> int:
     check_working_copy_writable(args)
     settings = settings_for(args)

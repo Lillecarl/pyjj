@@ -5,13 +5,12 @@ from __future__ import annotations
 import sys
 from typing import TYPE_CHECKING
 
-from ..common import _operation_args, command, read_repo, report_rebased_by_merge
+from ..common import _operation_args, read_repo, report_rebased_by_merge
 
 if TYPE_CHECKING:
     import argparse
 
 
-@command
 def op_integrate(args: argparse.Namespace) -> int:
     """`jj op integrate`: make an operation part of the operation log."""
     with read_repo(args, snapshot=False) as (_settings, ws, repo):

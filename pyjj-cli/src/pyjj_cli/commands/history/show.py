@@ -12,12 +12,10 @@ from ..common import (
     _diff_base,
     _indent,
     _print_diff,
-    _render_or_error,
     _resolve_all,
     _resolve_template,
     _signature_spans,
     _tags_by_commit,
-    command,
     read_repo,
     use_color,
 )
@@ -29,7 +27,6 @@ if TYPE_CHECKING:
     import pyjj
 from pyjj.ref_names import symbol
 
-@command
 def show(args: argparse.Namespace) -> int:
     """`jj show` — a commit's metadata and its diff."""
     with read_repo(args) as (settings, ws, repo):
@@ -79,10 +76,7 @@ def show(args: argparse.Namespace) -> int:
                 context["description_indented"] = _indent(
                     commit.description.rstrip() or "(no description set)"
                 )
-                rendered = _render_or_error(template, context)
-                if rendered is None:
-                    return 1
-                print(rendered)
+                print(template.render(context))
                 if not getattr(args, "no_patch", False):
                     _print_diff(args, ws, settings, _diff_base(repo, settings, commit),
                                 commit, None)

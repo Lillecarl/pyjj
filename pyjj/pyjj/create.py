@@ -20,7 +20,7 @@ import pyjj_bindings as _bindings
 from .config_files import config_path, read_config, set_key, write_config
 from .ref_names import symbol as ref_symbol
 from .remotes import absolute_url
-from .session import PyjjError
+from .errors import PyjjError
 from .workspaces import ignore_jj_dir
 
 if TYPE_CHECKING:
@@ -42,12 +42,7 @@ ObjectHash = Literal["sha1", "sha256"]
 
 class CreateRefused(PyjjError):
     """`init` or `clone` will not create a repository here. Nothing was
-    changed. The message and `hint` are jj's."""
-
-    def __init__(self, message: str, hint: str | None = None) -> None:
-        super().__init__(message)
-        self.message = message
-        self.hint = hint
+    changed. The message and `hints` are jj's."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -148,8 +143,8 @@ def init(
             raise CreateRefused(
                 "Did not create a jj repo because there is an existing Git repo in this "
                 "directory.",
-                "To create a repo backed by the existing Git repo, run `jj git init "
-                "--colocate` instead.")
+                hints=["To create a repo backed by the existing Git repo, run `jj git init "
+                       "--colocate` instead."])
         git_dir = root / ".git"
     if git_dir is None:
         make = (_bindings.Workspace.init_colocated_git if colocate

@@ -5,17 +5,11 @@ from __future__ import annotations
 import sys
 from typing import TYPE_CHECKING
 
-from ..common import (
-    _finish,
-    _select_refs,
-    command,
-    write_tx,
-)
+from ..common import _finish, _select_refs, write_tx
 
 if TYPE_CHECKING:
     import argparse
 
-@command
 def tag_delete(args: argparse.Namespace) -> int:
     """`jj tag delete NAMES...`: names are string patterns, glob by default."""
     with write_tx(args) as (settings, ws, repo, tx):

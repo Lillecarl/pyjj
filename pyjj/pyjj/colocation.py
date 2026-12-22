@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING
 import pyjj_bindings as _bindings
 
 from . import workspaces as _workspaces
-from .session import PyjjError
+from .errors import PyjjError
 
 if TYPE_CHECKING:
     from pyjj_bindings import ReadonlyRepo, UserSettings, Workspace
@@ -29,13 +29,8 @@ __all__ = ["ColocationRefused", "Moved", "Status", "disable", "enable", "status"
 
 
 class ColocationRefused(PyjjError):
-    """The switch cannot be made. `cause` is the filesystem error
+    """The switch cannot be made. `causes` holds the filesystem error
     behind it, when there is one."""
-
-    def __init__(self, message: str, cause: OSError | None = None) -> None:
-        super().__init__(message)
-        self.message = message
-        self.cause = cause
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,7 +94,8 @@ def enable(workspace: Workspace, repo: ReadonlyRepo, settings: UserSettings) -> 
                 raise ColocationRefused("Cannot colocate a workspace backed by an external "
                                         f"Git repository at {target}") from e
             raise ColocationRefused("Failed to move Git repository from .jj/repo/store/git "
-                                    "to workspace root directory.", e) from e
+                                    "to workspace root directory.",
+                                    causes=[e.strerror or str(e)]) from e
         (store / "git_target").write_text("../../../.git")
         _set_bare(root / ".git", bare=False)
     moved = _load(settings, root)
@@ -122,7 +118,7 @@ def disable(workspace: Workspace, settings: UserSettings) -> Moved | None:
             os.rename(root / ".git", store / "git")
         except OSError as e:
             raise ColocationRefused("Failed to move Git repository to .jj/repo/store/git",
-                                    e) from e
+                                    causes=[e.strerror or str(e)]) from e
         _set_bare(store / "git", bare=True)
         (store / "git_target").write_text("git")
     Path(root, ".jj", ".gitignore").unlink(missing_ok=True)

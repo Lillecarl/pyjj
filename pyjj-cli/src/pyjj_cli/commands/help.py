@@ -7,6 +7,8 @@ import sys
 from importlib.resources import files
 from typing import Final
 
+from .common import CommandError
+
 #: jj's documentation topics, in jj's order: `KEYWORDS` in
 #: `cli/src/commands/help.rs`. `data/help/<name>.md` is the page, a copy
 #: of jj's `docs/<name>.md`; a parity test compares each with what the
@@ -34,8 +36,7 @@ def help_command(args: argparse.Namespace) -> int:
     for name in args.topic:
         found = _subparser(parser, name)
         if found is None:
-            print(f"Error: Unknown command `{name}`", file=sys.stderr)
-            return 2
+            raise CommandError(f"Unknown command `{name}`", exit_code=2)
         parser = found
     add_globals(parser)
     parser.print_help()

@@ -15,7 +15,6 @@ from ..common import (
     _parent_commits,
     _print_diff_files,
     _warn_unmatched_paths,
-    print_error,
     read_repo,
     use_color,
 )
@@ -60,26 +59,21 @@ def interdiff(args: argparse.Namespace) -> int:
     binding rebases A's tree onto B's parents first.
     """
     if getattr(args, "from_", None) is None and getattr(args, "to", None) is None:
-        print("Error: --from or --to is required", file=sys.stderr)
-        return 2
-    try:
-        with read_repo(args) as (settings, ws, repo):
-            source = _resolve_side(repo, settings, getattr(args, "from_", None))
-            target = _resolve_side(repo, settings, getattr(args, "to", None))
-            paths = _cli_fileset(settings, ws, getattr(args, "paths", None)) or None
-            if paths:
-                # The parents count, for a file either side deletes.
-                _warn_unmatched_paths(ws, paths, [
-                    *(p for c in source.roots for p in _parent_commits(repo, c)),
-                    *source.heads,
-                    *(p for c in target.roots for p in _parent_commits(repo, c)),
-                    *target.heads])
-            files = repo.interdiff_sets_files(source.roots, source.heads,
-                                              target.roots, target.heads,
-                                              settings, paths)
-    except (pyjj.JjError, CommandError) as e:
-        print_error(e)
-        return 1
+        raise CommandError("--from or --to is required", exit_code=2)
+    with read_repo(args) as (settings, ws, repo):
+        source = _resolve_side(repo, settings, getattr(args, "from_", None))
+        target = _resolve_side(repo, settings, getattr(args, "to", None))
+        paths = _cli_fileset(settings, ws, getattr(args, "paths", None)) or None
+        if paths:
+            # The parents count, for a file either side deletes.
+            _warn_unmatched_paths(ws, paths, [
+                *(p for c in source.roots for p in _parent_commits(repo, c)),
+                *source.heads,
+                *(p for c in target.roots for p in _parent_commits(repo, c)),
+                *target.heads])
+        files = repo.interdiff_sets_files(source.roots, source.heads,
+                                          target.roots, target.heads,
+                                          settings, paths)
 
     # jj compares the descriptions too, and prints that block first.
     sys.stdout.flush()

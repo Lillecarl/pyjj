@@ -12,18 +12,16 @@ from typing import TYPE_CHECKING
 
 import pyjj
 
-from .common import _load, command
+from .common import CommandError, _load
 
 if TYPE_CHECKING:
     import argparse
 
 
-@command
 def workflow(args: argparse.Namespace) -> int:
     error = getattr(args, "_workflow_error", None)
     if error is not None:
-        print(f"Error: {error}", file=sys.stderr)
-        return 1
+        raise CommandError(str(error))
     found = pyjj.extensions.workflows()
     if args._workflow is None:
         if not found:

@@ -10,11 +10,10 @@ import pyjj
 from ..common import (
     CommandError,
     Status,
-    report_fetched,
-    report_git_message,
     _finish,
     _select_refs,
-    command,
+    report_fetched,
+    report_git_message,
     write_tx,
 )
 
@@ -84,7 +83,6 @@ def fetch(tx: pyjj.raw.Transaction, repo: pyjj.raw.ReadonlyRepo,
               f"remote: {pyjj.ref_names.symbols(missing)}", file=sys.stderr)
 
 
-@command(catch=(pyjj.WorkspaceLoadError, pyjj.RepoLoadError,))
 def git_fetch(args: argparse.Namespace) -> int:
     """`jj git fetch` — fetch from a Git remote."""
     branches = getattr(args, "branches", None)

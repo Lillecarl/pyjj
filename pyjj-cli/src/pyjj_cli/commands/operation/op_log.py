@@ -18,7 +18,6 @@ from ..common import (
     _duration,
     _pyjj_template,
     _resolve_template,
-    command,
     dot_attribute,
     read_repo,
     use_color,
@@ -209,13 +208,9 @@ def _dot_attributes(op: pyjj.raw.Operation, current: bool, fields: Iterable[str]
     return {field: dot_attribute(values[field]) for field in fields}
 
 
-@command
 def op_log(args: argparse.Namespace) -> int:
     """`jj op log` — the repository's own history of transactions."""
-    pre = _dot_preamble(args, _DOT_DEFAULT, _DOT_CATALOGUE)
-    if pre is None:
-        return 2
-    dot, dot_fields = pre
+    dot, dot_fields = _dot_preamble(args, _DOT_DEFAULT, _DOT_CATALOGUE)
 
     with read_repo(args) as (settings, ws, repo):
         ops = repo.operation_log()

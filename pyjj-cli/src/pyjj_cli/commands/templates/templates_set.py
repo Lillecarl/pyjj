@@ -6,6 +6,8 @@ import subprocess
 import sys
 from typing import TYPE_CHECKING
 
+from ..common import CommandError
+
 if TYPE_CHECKING:
     import argparse
 
@@ -48,8 +50,7 @@ def templates_set(args: argparse.Namespace) -> int:
 
     ok, msg = _validate_template(value)
     if not ok:
-        print(f"Error: template validation failed: {msg}", file=sys.stderr)
-        return 1
+        raise CommandError(f"template validation failed: {msg}")
 
     key = f"pyjj.templates.{name}"
     scope = "--repo" if is_repo else "--user"

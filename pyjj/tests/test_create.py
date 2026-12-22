@@ -60,7 +60,7 @@ def test_init_without_colocation_hides_git(tmp_path) -> None:
 def test_init_refuses_a_git_repo_it_may_not_colocate_with(tmp_path, source) -> None:
     with pytest.raises(pyjj.CreateRefused) as refused:
         pyjj.init(source, colocate=False)
-    assert refused.value.hint is not None
+    assert refused.value.hints
     assert not (source / ".jj").exists()
     with pytest.raises(ValueError, match="git_repo"):
         pyjj.init(tmp_path / "repo", git_repo=source, colocate=True)

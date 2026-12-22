@@ -6,12 +6,9 @@ Mirrors `cli/src/commands/util/gc.rs`. The whole sweep lives in
 
 from __future__ import annotations
 
-import sys
 from typing import TYPE_CHECKING
 
-import pyjj
-
-from ...commands.common import CommandError, print_error, read_repo
+from ..common import CommandError, read_repo
 
 if TYPE_CHECKING:
     import argparse
@@ -28,14 +25,8 @@ def util_gc(args: argparse.Namespace) -> int:
     elif expire == "now":
         max_age = 0
     else:
-        print("Error: --expire only accepts 'now'", file=sys.stderr)
-        return 1
+        raise CommandError("--expire only accepts 'now'")
 
-    try:
-        with read_repo(args) as (_settings, _ws, repo):
-            repo.gc(max_age)
-    except (pyjj.JjError, pyjj.WorkspaceLoadError, pyjj.RepoLoadError,
-            CommandError) as e:
-        print_error(e)
-        return 1
+    with read_repo(args) as (_settings, _ws, repo):
+        repo.gc(max_age)
     return 0

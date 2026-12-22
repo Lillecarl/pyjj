@@ -7,12 +7,7 @@ from typing import TYPE_CHECKING
 
 import pyjj
 
-from ..common import (
-    _finish,
-    _wc_commit,
-    command,
-    write_tx,
-)
+from ..common import CommandError, _finish, _wc_commit, write_tx
 from .fetch import _remotes, fetch
 
 if TYPE_CHECKING:
@@ -23,7 +18,6 @@ def _short(commit_id: pyjj.raw.CommitId) -> str:
     return commit_id.hex()[:12]
 
 
-@command(catch=(pyjj.WorkspaceLoadError, pyjj.RepoLoadError,))
 def git_pull(args: argparse.Namespace) -> int:
     """Fetch, then move an idle working copy onto the bookmark it sat under.
 
@@ -102,5 +96,4 @@ def git_pull(args: argparse.Namespace) -> int:
         if refusal is None:
             print("Already up to date.", file=sys.stderr)
             return 0
-        print(f"Error: fetched, but cannot pull: {refusal}", file=sys.stderr)
-        return 1
+        raise CommandError(f"fetched, but cannot pull: {refusal}")

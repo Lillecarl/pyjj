@@ -7,13 +7,12 @@ from typing import TYPE_CHECKING
 
 import pyjj
 
-from ..common import _check_rewritable, _finish, _resolve_all, command, write_tx
+from ..common import _check_rewritable, _finish, _resolve_all, write_tx
 
 if TYPE_CHECKING:
     import argparse
 
 
-@command
 def simplify_parents(args: argparse.Namespace) -> int:
     """`jj simplify-parents`: remove parents reachable through another parent.
 

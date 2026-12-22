@@ -15,7 +15,6 @@ from ..common import (
     _resolve_one,
     _ui_path_formatter,
     _warn_unmatched_paths,
-    command,
     read_repo,
 )
 
@@ -31,7 +30,6 @@ _DEFAULT_KIND = "regex"
 _GLOB_CHARS = "*?["
 
 
-@command
 def file_search(args: argparse.Namespace) -> int:
     """`jj file search` — the lines whose content matches a pattern.
 

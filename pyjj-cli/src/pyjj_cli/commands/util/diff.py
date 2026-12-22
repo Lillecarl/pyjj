@@ -6,8 +6,6 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-import pyjj
-
 from ..common import (
     CommandError,
     _color_words_rows,
@@ -15,7 +13,6 @@ from ..common import (
     _diff_formats,
     _render_diff,
     _unified_hunk_lines,
-    print_error,
     settings_for,
     use_color,
 )
@@ -40,35 +37,23 @@ def util_diff(args: argparse.Namespace) -> int:
     snapshot, no workspace needed, so `settings_for` (not `_load`)
     builds the settings.
     """
-    try:
-        settings = settings_for(args)
-    except (pyjj.JjError, CommandError) as e:
-        print_error(e)
-        return 1
+    settings = settings_for(args)
     before_path = args.path1
     after_path = args.path2
     try:
         before = Path(before_path).read_bytes()
     except OSError as e:
-        print(f"Error: Cannot access {before_path}\n"
-              f"Caused by: {e.strerror} (os error {e.errno})",
-              file=sys.stderr)
-        return 1
+        raise CommandError(f"Cannot access {before_path}\n"
+                           f"Caused by: {e.strerror} (os error {e.errno})") from e
     try:
         after = Path(after_path).read_bytes()
     except OSError as e:
-        print(f"Error: Cannot access {after_path}\n"
-              f"Caused by: {e.strerror} (os error {e.errno})",
-              file=sys.stderr)
-        return 1
+        raise CommandError(f"Cannot access {after_path}\n"
+                           f"Caused by: {e.strerror} (os error {e.errno})") from e
     # Formats first: jj errors on a bad `--tool` or conflicting flags
     # even when the files are identical, and only then takes the
     # identical-files early return.
-    try:
-        _short, long = _diff_formats(args)
-    except CommandError as e:
-        print_error(e)
-        return 1
+    _short, long = _diff_formats(args)
     if before == after:
         return 0
     if long not in ("git", "color_words"):

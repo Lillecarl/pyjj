@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Literal
 
 import pyjj_bindings as _bindings
 
-from .session import PyjjError
+from .errors import PyjjError
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Sequence

@@ -473,4 +473,4 @@ def test_arrange_refuses_a_set_with_gaps(workspace, settings, seeded_repo):
     gap = repo.resolve_single(settings, "@-")
     with pytest.raises(mutations.ArrangeRefused, match="gaps") as caught:
         mutations.arrange_targets(repo, settings, "@ | @--")
-    assert caught.value.hint == f"Revision {gap.id.hex()[:12]} would need to be in the set."
+    assert caught.value.hints == (f"Revision {gap.id.hex()[:12]} would need to be in the set.",)

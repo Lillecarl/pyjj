@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Final, Literal
 import pyjj_bindings as _bindings
 
 from . import wscopy
-from .session import PyjjError
+from .errors import PyjjError
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
@@ -151,12 +151,7 @@ FORGET_HINT: Final = ("Use `jj workspace forget` to stop tracking a workspace "
 
 class RemoveRefused(PyjjError):
     """`jj workspace remove` will not delete this workspace. Nothing was
-    changed. The message and `hint` are jj's."""
-
-    def __init__(self, message: str, hint: str | None = None) -> None:
-        super().__init__(message)
-        self.message = message
-        self.hint = hint
+    changed. The message and `hints` are jj's."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -196,11 +191,11 @@ def removal_target(settings: UserSettings, workspace: Workspace, name: str) -> R
     repo_path = Path(os.path.realpath(workspace.repo_path))
     recorded = workspace.workspace_path(name)
     if recorded is None:
-        raise RemoveRefused(f"Cannot remove unreachable workspace '{name}'", FORGET_HINT)
+        raise RemoveRefused(f"Cannot remove unreachable workspace '{name}'", hints=[FORGET_HINT])
     if not os.path.exists(recorded):
-        raise RemoveRefused(f"Cannot access workspace '{name}' directory\n"
-                            "Caused by: No such file or directory (os error 2)",
-                            FORGET_HINT)
+        raise RemoveRefused(f"Cannot access workspace '{name}' directory",
+                            causes=["No such file or directory (os error 2)"],
+                            hints=[FORGET_HINT])
     canon = Path(os.path.realpath(recorded))
     if holds_repository(workspace, name):
         raise RemoveRefused(f"Cannot remove workspace '{name}' because it "
@@ -211,7 +206,7 @@ def removal_target(settings: UserSettings, workspace: Workspace, name: str) -> R
         raise RemoveRefused(getattr(e, "message", str(e))) from e
     if Path(os.path.realpath(other.repo_path)) != repo_path:
         raise RemoveRefused(f"Cannot remove workspace '{name}' because it "
-                            "belongs to another repository", FORGET_HINT)
+                            "belongs to another repository", hints=[FORGET_HINT])
     return RemovalTarget(name, other, canon)
 
 

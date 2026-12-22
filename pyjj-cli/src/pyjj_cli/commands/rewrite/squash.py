@@ -7,13 +7,13 @@ import sys
 from typing import TYPE_CHECKING
 
 from ..common import (
-    Status,
     CommandError,
+    Status,
     _changed_files,
     _check_rewritable,
     _cli_fileset,
-    _finish,
     _commit_location,
+    _finish,
     _resolve_all,
     _resolve_one,
     _rev,
@@ -21,7 +21,6 @@ from ..common import (
     _run_editor,
     _split_changed,
     _warn_unmatched_paths,
-    command,
     complete_newline,
     write_tx,
 )
@@ -32,7 +31,6 @@ if TYPE_CHECKING:
 
     import pyjj
 
-@command
 def squash(args: argparse.Namespace) -> int:
     try:
         with write_tx(args) as (settings, ws, repo, tx):
@@ -109,9 +107,7 @@ def squash(args: argparse.Namespace) -> int:
 
             _finish(tx, into, settings, ws, repo, trial=args, report=report)
     except subprocess.CalledProcessError as e:
-        print(f"Error: diff editor exited with status {e.returncode}",
-              file=sys.stderr)
-        return 1
+        raise CommandError(f"diff editor exited with status {e.returncode}") from e
     return 0
 
 
@@ -187,11 +183,13 @@ def _description(args: argparse.Namespace, settings: pyjj.raw.UserSettings,
             except CommandError as e:
                 # More than jj says: an agent with no terminal does not know
                 # why an editor opened, nor how to squash without one (#62).
-                raise CommandError(
-                    f"{e.message}\nHint: The squash abandons a described commit, so "
+                e.hints = (
+                    *e.hints,
+                    "The squash abandons a described commit, so "
                     "its description and the destination's are combined in the "
                     "editor. Pass `-m`, `--use-destination-message` or "
-                    "`--keep-emptied` to squash without it.") from None
+                    "`--keep-emptied` to squash without it.")
+                raise
         text = candidates[0] if candidates else ""
     if getattr(args, "editor", False):
         return _run_editor(settings, text)

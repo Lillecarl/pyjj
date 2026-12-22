@@ -7,19 +7,18 @@ import sys
 from typing import TYPE_CHECKING
 
 from ..common import (
+    CommandError,
     _check_rewritable,
     _cli_paths,
     _finish,
     _resolve_one,
     _run_editor_raw,
-    command,
     write_tx,
 )
 
 if TYPE_CHECKING:
     import argparse
 
-@command
 def file_edit(args: argparse.Namespace) -> int:
     with write_tx(args) as (settings, ws, repo, tx):
         rev = getattr(args, "revision", "@")
@@ -29,16 +28,12 @@ def file_edit(args: argparse.Namespace) -> int:
         _check_rewritable(tx, settings, [commit])
         kind = commit.file_kind(path)
         if kind == "dir":
-            print(f"Error: Path is a directory: {path}", file=sys.stderr)
-            return 1
+            raise CommandError(f"Path is a directory: {path}")
         if kind in ("symlink", "submodule"):
-            print(f"Error: Path '{path}' is not a regular file",
-                  file=sys.stderr)
-            return 1
+            raise CommandError(f"Path '{path}' is not a regular file")
         if kind == "other-conflict":
-            print(f"Error: Path '{path}' has a non-file conflict and "
-                  f"cannot be edited", file=sys.stderr)
-            return 1
+            raise CommandError(f"Path '{path}' has a non-file conflict and "
+                               f"cannot be edited")
         if kind == "file-conflict":
             old = bytes(commit.materialize_conflict(settings, path))
         elif kind == "file":
@@ -54,9 +49,7 @@ def file_edit(args: argparse.Namespace) -> int:
                 settings, old.decode("utf-8", "surrogateescape")).encode(
                     "utf-8", "surrogateescape")
         except subprocess.CalledProcessError as e:
-            print(f"Error: editor exited with status {e.returncode}",
-                  file=sys.stderr)
-            return 1
+            raise CommandError(f"editor exited with status {e.returncode}") from e
         if new == old and kind != "absent":
             # Untouched -- including untouched conflict markers, which
             # `resolve_conflict` would otherwise rewrite verbatim. An

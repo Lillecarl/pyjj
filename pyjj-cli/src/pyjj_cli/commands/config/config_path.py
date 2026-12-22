@@ -2,12 +2,9 @@
 
 from __future__ import annotations
 
-import sys
 from typing import TYPE_CHECKING
 
-import pyjj
-
-from ..common import CommandError, print_error
+from ..common import CommandError
 from .config_set import _scope, _workspace_root
 from pyjj.config_files import config_path
 
@@ -19,14 +16,8 @@ def config_path_command(args: argparse.Namespace) -> int:
     """`jj config path --repo|--user|--workspace`."""
     scope = _scope(args)
     if scope is None:
-        print("Error: No config target given; pass --user, --repo or --workspace",
-              file=sys.stderr)
-        return 2
-    try:
-        root = _workspace_root(args) if scope != "user" else None
-        # jj creates the scope here rather than reporting nothing.
-        print(config_path(root, scope, create=True))
-    except (pyjj.JjError, CommandError, OSError) as e:
-        print_error(e)
-        return 1
+        raise CommandError("No config target given; pass --user, --repo or --workspace", exit_code=2)
+    root = _workspace_root(args) if scope != "user" else None
+    # jj creates the scope here rather than reporting nothing.
+    print(config_path(root, scope, create=True))
     return 0

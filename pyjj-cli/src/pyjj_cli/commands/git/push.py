@@ -22,7 +22,6 @@ from ..common import (
     _ignore_immutable,
     _run_hooks,
     _start_transaction,
-    command,
     prompt_yes_no,
     refuse_no_integrate,
     report_git_message,
@@ -72,7 +71,6 @@ def _refused(e: _push.PushRefused, repo: pyjj.raw.ReadonlyRepo,
     return CommandError(e.message, hints=hints, exit_code=2 if e.is_usage else 1)
 
 
-@command
 def git_push(args: argparse.Namespace) -> int:
     """`jj git push` -- push bookmarks and tags to Git remotes."""
     refuse_no_integrate("; use --dry-run")

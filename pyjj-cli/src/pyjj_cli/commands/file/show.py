@@ -5,22 +5,17 @@ from __future__ import annotations
 import sys
 from typing import TYPE_CHECKING
 
-import pyjj
-
 from ..common import (
     _cli_fileset,
     _resolve_one,
     _resolve_template,
     _warn_unmatched_paths,
-    command,
-    print_error,
     read_repo,
 )
 
 if TYPE_CHECKING:
     import argparse
 
-@command
 def file_show(args: argparse.Namespace) -> int:
     """`jj file show` — the content of the paths a revision holds.
 
@@ -48,11 +43,7 @@ def file_show(args: argparse.Namespace) -> int:
         # jj warns and prints what did match, rather than failing.
         _warn_unmatched_paths(ws, fileset, [commit])
         for p in commit.list_files(fileset):
-            try:
-                content = commit.read_file(p)
-                header(p)
-                sys.stdout.buffer.write(content)
-            except pyjj.JjError as e:
-                print_error(e)
-                return 1
+            content = commit.read_file(p)
+            header(p)
+            sys.stdout.buffer.write(content)
         return 0

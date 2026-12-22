@@ -14,7 +14,6 @@ from ..common import (
     _resolve_all,
     _run_bulk_editor,
     _run_editor,
-    command,
     complete_newline,
     join_message_paragraphs,
     write_tx,
@@ -25,7 +24,6 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
 
-@command
 def describe(args: argparse.Namespace) -> int:
     """`jj describe`: every revision gets the message, or its own section
     in one editor buffer."""

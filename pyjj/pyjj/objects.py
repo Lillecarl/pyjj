@@ -24,7 +24,8 @@ import pyjj_bindings as _bindings
 from typing_extensions import TypeVar, override
 
 from . import hunk as _hunk
-from .session import PyjjError, RevisionError
+from .errors import PyjjError
+from .session import RevisionError
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence

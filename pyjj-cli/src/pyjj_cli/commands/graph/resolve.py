@@ -61,7 +61,7 @@ def resolve(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, text: 
     try:
         nodes, edges, abandoned = parse_dot_graph(text)
     except DotError as e:
-        raise CommandError(str(e)) from e
+        raise CommandError(e.message) from e
     if not nodes:
         raise CommandError("the graph declares no nodes")
 
@@ -88,7 +88,7 @@ def resolve(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, text: 
         kept, resolved_edges, abandons = resolve_abandons(
             nodes, edges, current, abandoned)
     except PlanError as e:
-        raise CommandError(str(e)) from e
+        raise CommandError(e.message) from e
 
     # Grandparent-resolution can surface a parent no edge named -- the
     # parent of an abandoned node nobody else points at. It still has
@@ -107,5 +107,5 @@ def resolve(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, text: 
     try:
         steps = resolve_plan(kept, resolved_edges, current)
     except PlanError as e:
-        raise CommandError(str(e)) from e
+        raise CommandError(e.message) from e
     return steps, abandons, commits

@@ -21,7 +21,8 @@ from pyjj_bindings import JjError, parse_ref_symbol
 from .bookmark_moves import BookmarkExists
 from .bookmark_moves import ensure_new as ensure_new_name
 from .ref_names import GIT_REMOTE, select, symbol, symbols
-from .session import PyjjError, single_commit
+from .errors import PyjjError
+from .session import single_commit
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
@@ -82,11 +83,9 @@ class PushRefused(PyjjError):
     `is_usage` marks a request that cannot be right in any repository.
     """
 
-    def __init__(self, message: str, *, hints: Sequence[str] = (),
+    def __init__(self, message: str, *, hints: Sequence[str] = (), causes: Sequence[str] = (),
                  commit: Commit | None = None, is_usage: bool = False) -> None:
-        super().__init__(message)
-        self.message = message
-        self.hints = tuple(hints)
+        super().__init__(message, hints=hints, causes=causes)
         self.commit = commit
         self.is_usage = is_usage
 
@@ -509,7 +508,7 @@ def _parse_named(spec: str) -> tuple[str, str]:
     try:
         return parse_ref_symbol(name, "bookmark"), revision
     except JjError as e:
-        raise PushRefused(f"Could not parse '{name}' as a bookmark name\nCaused by: {e.message}",
+        raise PushRefused(f"Could not parse '{name}' as a bookmark name", causes=[e.message],
                           hints=hints, is_usage=True) from e
 
 

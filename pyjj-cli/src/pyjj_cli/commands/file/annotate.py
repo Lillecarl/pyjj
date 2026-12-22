@@ -15,7 +15,6 @@ from ..common import (
     _resolve_one,
     _resolve_template,
     _short_id_spans,
-    command,
     read_repo,
     use_color,
 )
@@ -23,7 +22,6 @@ from ..common import (
 if TYPE_CHECKING:
     import argparse
 
-@command
 def file_annotate(args: argparse.Namespace) -> int:
     """`jj file annotate` — which commit last touched each line.
 

@@ -5,12 +5,11 @@ from __future__ import annotations
 import os
 import shlex
 import subprocess
-import sys
 from typing import TYPE_CHECKING, Literal
 
 import pyjj
 
-from ..common import CommandError, apply_config_args, print_error
+from ..common import CommandError, apply_config_args
 from .config_set import _workspace_root
 from pyjj.config_files import Scope, config_path, write_config
 
@@ -44,31 +43,22 @@ def config_edit(args: argparse.Namespace) -> int:
         ("file", getattr(args, "file", None) is not None),
     ) if flag]
     if not scopes:
-        print("Error: config edit requires one of --user, --repo, "
-              "--workspace or --file", file=sys.stderr)
-        return 2
+        raise CommandError("config edit requires one of --user, --repo, "
+                           "--workspace or --file", exit_code=2)
     scope = scopes[0]
-    try:
-        settings = apply_config_args(pyjj.raw.UserSettings())
-        if scope == "file":
-            from pathlib import Path
-            path = Path(getattr(args, "file"))
-            if path.parent and str(path.parent):
-                path.parent.mkdir(parents=True, exist_ok=True)
-        else:
-            root = None
-            if scope != "user":
-                root = _workspace_root(args)
-            path = config_path(root, scope, create=True)
-    except (pyjj.JjError, CommandError, OSError) as e:
-        print_error(e)
-        return 1
+    settings = apply_config_args(pyjj.raw.UserSettings())
+    if scope == "file":
+        from pathlib import Path
+        path = Path(getattr(args, "file"))
+        if path.parent and str(path.parent):
+            path.parent.mkdir(parents=True, exist_ok=True)
+    else:
+        root = None
+        if scope != "user":
+            root = _workspace_root(args)
+        path = config_path(root, scope, create=True)
     if not path.exists():
-        try:
-            write_config(path, {})
-        except OSError as e:
-            print_error(e)
-            return 1
+        write_config(path, {})
     proc = subprocess.run([*_editor_argv(settings), str(path)])
     return proc.returncode
 

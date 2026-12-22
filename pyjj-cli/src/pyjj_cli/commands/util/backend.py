@@ -11,20 +11,15 @@ from typing import TYPE_CHECKING
 
 import pyjj
 
-from ...commands.common import CommandError, _workspace_path, apply_config_args, print_error
+from ..common import _workspace_path, apply_config_args
 
 if TYPE_CHECKING:
     import argparse
 
 
 def util_backend_name(args: argparse.Namespace) -> int:
-    try:
-        settings = apply_config_args(pyjj.raw.UserSettings())
-        ws = pyjj.raw.Workspace.load(settings, _workspace_path(args))
-        repo = ws.load_at_head()
-    except (pyjj.JjError, pyjj.WorkspaceLoadError, pyjj.RepoLoadError,
-            CommandError) as e:
-        print_error(e)
-        return 1
+    settings = apply_config_args(pyjj.raw.UserSettings())
+    ws = pyjj.raw.Workspace.load(settings, _workspace_path(args))
+    repo = ws.load_at_head()
     print(repo.backend_name)
     return 0

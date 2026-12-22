@@ -44,6 +44,7 @@ from typing_extensions import override
 from . import repo as _repo
 from . import session as _session
 from . import view_diff
+from .errors import PyjjError
 
 if TYPE_CHECKING:
     from pyjj_bindings import ReadonlyRepo, Transaction, UserSettings, Workspace
@@ -53,7 +54,7 @@ if TYPE_CHECKING:
     from .view_diff import BookmarkChange
 
 
-class ExtensionError(Exception):
+class ExtensionError(PyjjError):
     """An extension failed to load, or one of its hooks raised."""
 
 
@@ -135,8 +136,7 @@ class HookRefusal(ExtensionError):
     def __init__(self, hook: str, reason: str) -> None:
         self.hook = hook
         self.reason = reason
-        self.message = f"Refused by extension hook {hook}: {reason}"
-        super().__init__(self.message)
+        super().__init__(f"Refused by extension hook {hook}: {reason}")
 
 
 class HookPoint(StrEnum):

@@ -50,6 +50,8 @@ from pydantic import (
     model_validator,
 )
 
+from .errors import PyjjError
+
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
@@ -60,6 +62,10 @@ Side = Literal["new", "old"]
 HUNK_ID_PREFIX: Final = "hunk-"
 CONTEXT_LINES: Final = 3
 SHORT_ID_HEX: Final = 12
+
+
+class SpecError(PyjjError, ValueError):
+    """A hunk spec that cannot be read, or names what the change lacks."""
 
 
 def normalize_hunk_id(value: str) -> str | None:
@@ -296,13 +302,13 @@ def _find_hunk(path: str, key: int | str, hunks: list[Hunk]) -> Hunk:
     if isinstance(key, int):
         if key < len(hunks):
             return hunks[key]
-        raise ValueError(f"{path}: no hunk {key}; the file has {len(hunks)}")
+        raise SpecError(f"{path}: no hunk {key}; the file has {len(hunks)}")
     matches = [h for h in hunks if h.id.startswith(key)]
     if len(matches) == 1:
         return matches[0]
     if matches:
-        raise ValueError(f"{path}: hunk id {key!r} matches {len(matches)} hunks; give more of it")
-    raise ValueError(f"{path}: no hunk {key!r}; `pyjj hunk list` shows the ids")
+        raise SpecError(f"{path}: hunk id {key!r} matches {len(matches)} hunks; give more of it")
+    raise SpecError(f"{path}: no hunk {key!r}; `pyjj hunk list` shows the ids")
 
 
 def _line_picks(path: str, side: Side, lines: Iterable[int | tuple[int, int]],
@@ -324,7 +330,7 @@ def _line_picks(path: str, side: Side, lines: Iterable[int | tuple[int, int]],
             else:
                 other = "old" if side == "new" else "new"
                 where = f"it has no {kind} lines; select with '{other}'"
-            raise ValueError(f"{path}: {side} {shown} holds no {kind} line; {where}")
+            raise SpecError(f"{path}: {side} {shown} holds no {kind} line; {where}")
         for hunk, offset in chosen:
             one = frozenset({offset})
             pick = _Pick(one, frozenset()) if side == "new" else _Pick(frozenset(), one)
@@ -374,7 +380,7 @@ def select_content(path: str, before: bytes | None, after: bytes | None,
         return FileSelection(before)
     old, new = before or b"", after or b""
     if is_binary(old) or is_binary(new):
-        raise ValueError(f"{path}: binary file; select it with action keep or reset")
+        raise SpecError(f"{path}: binary file; select it with action keep or reset")
     hunks = get_hunks(old, new)
     picks: dict[int, _Pick] = {}
     for key in spec.hunks:
@@ -411,7 +417,7 @@ def collect_file_contents_for_commit(
     contents: dict[str, tuple[bytes | None, bytes | None]] = {}
     for path in paths:
         if commit.file_kind(path).endswith("conflict"):
-            raise ValueError(f"{path}: the file has a conflict; resolve it first")
+            raise SpecError(f"{path}: the file has a conflict; resolve it first")
         after = commit.read_file(path) if commit.file_exists(path) else None
         contents[path] = (befores.get(path), after)
     return contents
@@ -433,7 +439,7 @@ def select_changes(repo: pyjj_bindings.ReadonlyRepo, commit: pyjj_bindings.Commi
     unknown = sorted(set(spec.files) - set(contents))
     if unknown:
         changed = ", ".join(sorted(contents)) or "nothing"
-        raise ValueError(f"{', '.join(unknown)}: not changed in this revision "
+        raise SpecError(f"{', '.join(unknown)}: not changed in this revision "
                          f"(paths are repo-relative); it changes {changed}")
     overrides: dict[str, bytes | None] = {}
     notes: list[str] = []
@@ -446,24 +452,24 @@ def select_changes(repo: pyjj_bindings.ReadonlyRepo, commit: pyjj_bindings.Commi
 
 
 def parse_spec(text: str) -> Spec:
-    """A spec from JSON or YAML text. Raises `ValueError` on a bad spec."""
+    """A spec from JSON or YAML text. Raises `SpecError` on a bad spec."""
     if not text.strip():
-        raise ValueError("Spec is empty")
+        raise SpecError("Spec is empty")
     try:
         data = json.loads(text)
     except json.JSONDecodeError as json_error:
         try:
             data = yaml.safe_load(text)
         except yaml.YAMLError as yaml_error:
-            raise ValueError(
+            raise SpecError(
                 f"Failed to parse spec as JSON ({json_error}) or YAML ({yaml_error})"
             ) from yaml_error
     if not isinstance(data, dict):
-        raise ValueError("Spec must be a JSON object")
+        raise SpecError("Spec must be a JSON object")
     try:
         return Spec.model_validate(data)
     except ValidationError as error:
-        raise ValueError("bad spec:\n" + "\n".join(
+        raise SpecError("bad spec:\n" + "\n".join(
             f"  {'.'.join(str(part) for part in issue['loc']) or 'spec'}: "
             f"{issue['msg'].removeprefix('Value error, ')}"
             for issue in error.errors())) from None
@@ -474,7 +480,7 @@ def load_spec_from_input(spec_str: str | None, spec_file: str | None) -> Spec:
     if spec_file:
         return parse_spec(Path(spec_file).read_text())
     if spec_str is None:
-        raise ValueError("Spec is required")
+        raise SpecError("Spec is required")
     if spec_str == "-":
         return parse_spec(sys.stdin.read())
     return parse_spec(spec_str)

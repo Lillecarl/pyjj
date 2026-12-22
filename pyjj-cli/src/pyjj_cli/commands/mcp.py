@@ -5,6 +5,8 @@ from __future__ import annotations
 import sys
 from typing import TYPE_CHECKING, Final
 
+from .common import CommandError
+
 if TYPE_CHECKING:
     import argparse
 
@@ -38,8 +40,7 @@ def mcp(args: argparse.Namespace) -> int:
         from argparse2mcp import create
         from argparse2mcp.server import serve_stdio
     except ImportError as e:
-        print(f"Error: `pyjj mcp` needs argparse2mcp ({e})", file=sys.stderr)
-        return 1
+        raise CommandError(f"`pyjj mcp` needs argparse2mcp ({e})") from e
     from pyjj_cli.__main__ import build_parser
     from pyjj_cli.cli.command_line import add_globals
 

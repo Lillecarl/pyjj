@@ -9,8 +9,6 @@ from ..common import (
     CommandError,
     _check_rewritable,
     _finish,
-    command,
-    print_error,
     write_tx,
 )
 
@@ -18,7 +16,6 @@ if TYPE_CHECKING:
     import argparse
 
 
-@command
 def arrange(args: argparse.Namespace) -> int:
     """`jj arrange [REVSETS]` — reorder and abandon commits in a TUI.
 
@@ -31,9 +28,8 @@ def arrange(args: argparse.Namespace) -> int:
 
         from pyjjui import mutations
     except ImportError:
-        print("Error: pyjj arrange needs pyjjui installed "
-              "(pip install 'pyjj-cli[tui]')", file=sys.stderr)
-        return 1
+        raise CommandError("pyjj arrange needs pyjjui installed "
+                           "(pip install 'pyjj-cli[tui]')") from None
     with write_tx(args) as (settings, ws, repo, tx):
         revs = [*(args.revisions or []), *(args.revision_flags or [])]
         revset = ("|".join(f"({r})" for r in revs) if revs
@@ -41,12 +37,7 @@ def arrange(args: argparse.Namespace) -> int:
         if revset is None:
             raise CommandError("revsets.arrange is not set")
         _check_rewritable(tx, settings, repo.revset(settings, revset))
-        try:
-            prepared = mutations.arrange_targets(repo, settings, revset)
-        except mutations.ArrangeRefused as e:
-            print_error(e)
-            print(f"Hint: {e.hint}", file=sys.stderr)
-            return 1
+        prepared = mutations.arrange_targets(repo, settings, revset)
         if prepared is None:
             print("No revisions to arrange.", file=sys.stderr)
             return 0
@@ -59,8 +50,7 @@ def arrange(args: argparse.Namespace) -> int:
 
         plan = ArrangeApp().run()
         if plan is None:
-            print("Error: Canceled by user", file=sys.stderr)
-            return 1
+            raise CommandError("Canceled by user")
         mutations.apply_arrange_plan(tx, repo, settings, plan)
         _finish(tx, "arrange revisions", settings, ws, repo)
         return 0

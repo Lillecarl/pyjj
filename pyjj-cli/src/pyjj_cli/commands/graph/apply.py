@@ -32,7 +32,6 @@ from ..common import (
     _finish,
     _load,
     _start_transaction,
-    print_error,
 )
 from .resolve import read_graph, resolve
 
@@ -53,18 +52,14 @@ def _current_id(tx: pyjj.raw.Transaction, settings: pyjj.raw.UserSettings, chang
 
 
 def apply(args: argparse.Namespace) -> int:
-    try:
-        settings, ws, repo = _load(args)
-    except (pyjj.WorkspaceLoadError, pyjj.RepoLoadError) as e:
-        print_error(e)
-        return 1
+    settings, ws, repo = _load(args)
 
     try:
         steps, abandons, commits = resolve(repo, settings,
                                            read_graph(getattr(args, "file")))
     except CommandError as e:
-        print_error(e)
-        return 2
+        e.exit_code = 2
+        raise
 
     if not steps and not abandons:
         print("Nothing to do: the repository already matches the graph.")
@@ -119,11 +114,6 @@ def apply(args: argparse.Namespace) -> int:
             print("Hint: re-run with --allow-conflicts to keep the result",
                   file=sys.stderr)
         return stop.exit_code
-    except (pyjj.JjError, CommandError) as e:
-        # Nothing committed: the transaction is dropped, so the
-        # repository is exactly as it was -- no rollback to run.
-        print_error(e)
-        return 1
 
     if getattr(args, "format", "text") == "json":
         print(json.dumps({"applied": applied, "rolled_back": False,

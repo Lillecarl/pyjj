@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-import sys
 from typing import TYPE_CHECKING
 
 from ..common import (
-    check_working_copy_writable,
     CommandError,
     Status,
     _cli_fileset,
@@ -14,14 +12,13 @@ from ..common import (
     _ui_path_formatter,
     _warn_unmatched_paths,
     _wc_commit,
-    command,
+    check_working_copy_writable,
     read_repo,
 )
 
 if TYPE_CHECKING:
     import argparse
 
-@command
 def file_untrack(args: argparse.Namespace) -> int:
     """`jj file untrack <paths>`: stop tracking paths in the working copy.
 
@@ -32,8 +29,7 @@ def file_untrack(args: argparse.Namespace) -> int:
     """
     paths = list(getattr(args, "paths", []) or [])
     if not paths:
-        print("Error: Paths to untrack are required", file=sys.stderr)
-        return 2
+        raise CommandError("Paths to untrack are required", exit_code=2)
     with read_repo(args) as (settings, ws, repo):
         check_working_copy_writable(args)
         fileset = _cli_fileset(settings, ws, paths)

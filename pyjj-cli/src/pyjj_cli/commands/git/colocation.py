@@ -7,19 +7,13 @@ from typing import TYPE_CHECKING
 
 import pyjj
 
-from ..common import (
-    _finish,
-    _start_transaction,
-    command,
-    read_repo,
-)
+from ..common import CommandError, _finish, _start_transaction, read_repo
 from ..workspace.workspace_forget import report_unlinked
 
 if TYPE_CHECKING:
     import argparse
 
 
-@command(catch=(pyjj.WorkspaceLoadError, pyjj.RepoLoadError,))
 def git_colocation(args: argparse.Namespace) -> int:
     """`jj git colocation` — manage colocation status."""
     handler = {"status": _status, "enable": _enable,
@@ -49,12 +43,8 @@ def _status(settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace, repo: pyjj.
 def _enable(settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace, repo: pyjj.raw.ReadonlyRepo) -> int:
     try:
         moved = pyjj.colocation.enable(ws, repo, settings)
-    except pyjj.colocation.ColocationRefused as e:
-        return _error(e.message, e.cause)
     except OSError as e:
-        print("Error: Failed to write .jj/.gitignore file", file=sys.stderr)
-        print(f"Caused by: {e}", file=sys.stderr)
-        return 1
+        raise CommandError("Failed to write .jj/.gitignore file", causes=[str(e)]) from e
     if moved is None:
         print("Workspace is already colocated with Git.", file=sys.stderr)
         return 0
@@ -69,10 +59,7 @@ def _enable(settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace, repo: pyjj.
 
 
 def _disable(settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace, repo: pyjj.raw.ReadonlyRepo) -> int:
-    try:
-        moved = pyjj.colocation.disable(ws, settings)
-    except pyjj.colocation.ColocationRefused as e:
-        return _error(e.message, e.cause)
+    moved = pyjj.colocation.disable(ws, settings)
     if moved is None:
         print("Workspace is already not colocated with Git.", file=sys.stderr)
         return 0
@@ -85,10 +72,3 @@ def _disable(settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace, repo: pyjj
     print("Workspace successfully converted into a non-colocated Jujutsu/Git "
           "workspace.", file=sys.stderr)
     return 0
-
-
-def _error(message: str, cause: OSError | None = None) -> int:
-    print(f"Error: {message}", file=sys.stderr)
-    if cause is not None:
-        print(f"Caused by: {cause.strerror}", file=sys.stderr)
-    return 1

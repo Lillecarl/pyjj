@@ -9,13 +9,7 @@ from typing import TYPE_CHECKING
 import pyjj
 from pyjj import workspaces
 
-from ..common import (
-    check_working_copy_writable,
-    CommandError,
-    command,
-    print_error,
-    read_repo,
-)
+from ..common import check_working_copy_writable, read_repo
 from .workspace_forget import report_unlinked
 
 if TYPE_CHECKING:
@@ -63,7 +57,6 @@ def remove_targets(settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace,
                                      [target.root for target in targets], heads))
 
 
-@command(catch=(pyjj.WorkspaceLoadError, pyjj.RepoLoadError,))
 def workspace_remove(args: argparse.Namespace) -> int:
     check_working_copy_writable(args, hints=[workspaces.FORGET_HINT])
     with read_repo(args) as (settings, ws, repo):
@@ -75,17 +68,7 @@ def workspace_remove(args: argparse.Namespace) -> int:
         if not known:
             print("Nothing changed.", file=sys.stderr)
             return 0
-        try:
-            targets = [workspaces.removal_target(settings, ws, name) for name in known]
-        except workspaces.RemoveRefused as e:
-            print_error(e)
-            if e.hint is not None:
-                print(f"Hint: {e.hint}", file=sys.stderr)
-            return 1
-        try:
-            heads = snapshot_targets(settings, targets)
-            remove_targets(settings, ws, targets, heads)
-        except (pyjj.JjError, CommandError) as e:
-            print_error(e)
-            return 1
+        targets = [workspaces.removal_target(settings, ws, name) for name in known]
+        heads = snapshot_targets(settings, targets)
+        remove_targets(settings, ws, targets, heads)
         return 0

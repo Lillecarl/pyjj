@@ -20,7 +20,6 @@ from ..common import (
     _ui_path_formatter,
     _warn_unmatched_paths,
     _write_lines,
-    command,
     use_color,
     write_tx,
 )
@@ -36,7 +35,6 @@ _EMPTY_OR_UNCHANGED = (
     "(run with --debug to see the exact invocation).")
 
 
-@command
 def resolve(args: argparse.Namespace) -> int:
     """`jj resolve [-r REV] [--tool NAME] [FILESETS]`: run a 3-way merge
     tool per conflicted file. A file the tool fails on, or leaves empty or
@@ -56,14 +54,8 @@ def resolve(args: argparse.Namespace) -> int:
                 conflicts.append(p)
         conflicts.sort()
         if not conflicts:
-            if paths:
-                print("Error: No conflicts found at the given path(s)",
-                      file=sys.stderr)
-            else:
-                print("Error: No conflicts found at this revision",
-                      file=sys.stderr)
-            # jj's cli_error: a usage-class failure, exit 2.
-            return 2
+            where = "the given path(s)" if paths else "this revision"
+            raise CommandError(f"No conflicts found at {where}", exit_code=2)
 
         if args.list_:
             fmt = _formatter(settings)
@@ -72,9 +64,7 @@ def resolve(args: argparse.Namespace) -> int:
             return 0
 
         if not args.tool:
-            print("Error: no merge tool specified; pass --tool",
-                  file=sys.stderr)
-            return 2
+            raise CommandError("no merge tool specified; pass --tool", exit_code=2)
 
         _check_rewritable(tx, settings, [commit])
         failure = None
@@ -122,10 +112,10 @@ def _run_tool(settings: pyjj.raw.UserSettings, tool: str, commit: pyjj.raw.Commi
             if not out or (edits_markers and out == markers):
                 raise CommandError(_EMPTY_OR_UNCHANGED)
         except (CommandError, pyjj.JjError) as e:
-            cause = f"Caused by: {e.message}"
             if not resolutions:
-                raise CommandError(f"Failed to resolve conflicts\n{cause}") from e
+                raise CommandError("Failed to resolve conflicts", causes=[e.message]) from e
             return resolutions, CommandError(
-                f"Stopped due to error after resolving {len(resolutions)} conflicts\n{cause}")
+                f"Stopped due to error after resolving {len(resolutions)} conflicts",
+                causes=[e.message])
         resolutions[path] = out
     return resolutions, None

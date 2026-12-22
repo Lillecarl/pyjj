@@ -190,9 +190,7 @@ def main(argv: list[str] | None = None) -> int:
     common.set_color_choice(colour if isinstance(colour, str) else None)
     handler = _load_handler(handler_ref)
     try:
-        return handler(args)
-    except common.ConfigArgsError:
-        return 1
+        return common.run_command(handler, args)
     except BrokenPipeError:
         # jj's `BROKEN_PIPE_EXIT_CODE`: the reader left (`| head`), which
         # is a reason to stop, not an error. Point stdout at /dev/null so

@@ -24,9 +24,15 @@ snapshots before it writes, and `repo.snapshot()` does it on request.
 from __future__ import annotations
 
 import sys
+import traceback
 from typing import TYPE_CHECKING
 
-from .common import CommandError, ConfigArgsError, _workspace_path, print_error, settings_for
+from .common import (
+    CommandError,
+    ConfigFailure,
+    _workspace_path,
+    settings_for,
+)
 
 if TYPE_CHECKING:
     import argparse
@@ -45,9 +51,7 @@ def python_repl(args: argparse.Namespace) -> int:
             with open(source, encoding="utf-8") as handle:
                 text = handle.read()
         except OSError as e:
-            print(f"Error: cannot read {source}: {e.strerror}",
-                  file=sys.stderr)
-            return 2
+            raise CommandError(f"cannot read {source}: {e.strerror}", exit_code=2) from e
         name = source
 
     import pyjj_bindings
@@ -70,7 +74,7 @@ def python_repl(args: argparse.Namespace) -> int:
             settings = settings_for(args)
             workspace = pyjj.raw.Workspace.load(settings, _workspace_path(args))
             namespace["repo"] = pyjj.Repo.from_raw(workspace, settings)
-        except ConfigArgsError:
+        except ConfigFailure:
             raise
         except Exception as e:  # noqa: BLE001
             # Not fatal: a script may be about to `git init`, or may
@@ -85,8 +89,11 @@ def python_repl(args: argparse.Namespace) -> int:
         exec(compile(text, name, "exec"), namespace)  # noqa: S102
     except SystemExit as e:
         return int(e.code or 0)
-    except CommandError as e:
-        print_error(e)
+    except CommandError:
+        raise
+    except (pyjj.JjError, pyjj.PyjjError, OSError):
+        # The script is the user's, so the traceback is the answer.
+        traceback.print_exc()
         return 1
     finally:
         sys.argv = saved

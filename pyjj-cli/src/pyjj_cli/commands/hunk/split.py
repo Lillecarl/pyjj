@@ -12,7 +12,6 @@ from ..common import (
     _finish,
     _resolve_one,
     _rev,
-    command,
     complete_newline,
     write_tx,
 )
@@ -21,16 +20,10 @@ from .helpers import _hunk_spec, _print_notes
 if TYPE_CHECKING:
     import argparse
 
-@command(catch=(ValueError,))
 def hunk_split(args: argparse.Namespace) -> int:
     """`pyjj hunk split [-r REV] <spec> -m <message>` — split with hunk/line spec."""
     with write_tx(args) as (settings, ws, repo, tx):
-        resolved = _hunk_spec(args, "hunk split", require_message=True)
-        if resolved is None:
-            return 2
-        spec, message = resolved
-        if message is None:
-            return 2
+        spec, message = _hunk_spec(args, "hunk split", require_message=True)
         target = _resolve_one(repo, settings, _rev(args, "revision"))
         _check_rewritable(tx, settings, [target])
         selection = hunk_mod.select_changes(repo, target, spec)

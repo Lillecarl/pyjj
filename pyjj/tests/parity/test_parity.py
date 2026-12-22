@@ -482,13 +482,13 @@ def test_resolve_no_conflicts_is_an_error(pair: RepoPair) -> None:
 def test_resolve_partial_region_leaves_conflict(pair: RepoPair) -> None:
     multi_hunk_conflict(pair)
     # Resolving only the first region of a two-region conflict still
-    # leaves the file conflicted (partial resolution): op recorded, but
-    # real jj exits nonzero afterwards.
+    # leaves the file conflicted (partial resolution).
     pair.op(
         jj=["resolve", "--tool", "parity-merge"],
         merge_spec={"op": "resolve_first_region", "text": "chosen-a"},
-        may_fail=True,
     )
+    assert b"chosen-a" in (pair.cli_repo / "f.txt").read_bytes()
+    assert b"<<<<<<<" in (pair.cli_repo / "f.txt").read_bytes()
     pair.assert_parity()
 
 

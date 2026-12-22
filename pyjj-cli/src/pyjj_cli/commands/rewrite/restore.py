@@ -7,6 +7,7 @@ import sys
 from typing import TYPE_CHECKING
 
 from ..common import (
+    CommandError,
     _changed_files,
     _check_rewritable,
     _cli_fileset,
@@ -18,7 +19,6 @@ from ..common import (
     _selection_is_empty,
     _split_changed,
     _warn_unmatched_paths,
-    command,
     write_tx,
 )
 
@@ -28,7 +28,6 @@ if TYPE_CHECKING:
     import pyjj
 
 
-@command
 def restore(args: argparse.Namespace) -> int:
     try:
         with write_tx(args) as (settings, ws, repo, tx):
@@ -40,9 +39,7 @@ def restore(args: argparse.Namespace) -> int:
                 # rest of the destination alone. Doing that here needs jj's
                 # fileset matcher on the Python side, which pyjj-cli does
                 # not have yet, so it refuses rather than guessing.
-                print("Error: --tool cannot be combined with FILESETS yet",
-                      file=sys.stderr)
-                return 2
+                raise CommandError("--tool cannot be combined with FILESETS yet", exit_code=2)
 
             # Naming either side defaults the other to `@`. Naming neither
             # restores `@` -- or `--changes-in`'s revision -- from the merge
@@ -73,9 +70,7 @@ def restore(args: argparse.Namespace) -> int:
             _finish(tx, f"restore into commit {dst.id.hex()}", settings, ws, repo,
                     restore_descendants=getattr(args, "restore_descendants", False), trial=args)
     except subprocess.CalledProcessError as e:
-        print(f"Error: diff editor exited with status {e.returncode}",
-              file=sys.stderr)
-        return 1
+        raise CommandError(f"diff editor exited with status {e.returncode}") from e
     return 0
 
 

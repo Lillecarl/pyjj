@@ -8,10 +8,9 @@ from typing import TYPE_CHECKING
 from ..common import (
     CommandError,
     Status,
+    _commit_location,
     _finish,
     _insert_between,
-    _commit_location,
-    command,
     write_tx,
 )
 
@@ -20,7 +19,6 @@ if TYPE_CHECKING:
 
     import pyjj
 
-@command
 def revert(args: argparse.Namespace) -> int:
     """`jj revert -r REV --onto REV` — apply reverse of revisions."""
     with write_tx(args) as (settings, ws, repo, tx):

@@ -369,12 +369,8 @@ def arrange(
     return new_repo
 
 
-class ArrangeRefused(Exception):
-    """Why `jj arrange` will not open, with jj's hint when it has one."""
-
-    def __init__(self, message: str, hint: str | None = None):
-        super().__init__(message)
-        self.hint = hint
+class ArrangeRefused(pyjj.PyjjError):
+    """Why `jj arrange` will not open."""
 
 
 def arrange_targets(
@@ -395,7 +391,7 @@ def arrange_targets(
     if gaps:
         raise ArrangeRefused(
             "Cannot arrange revset with gaps in.",
-            f"Revision {gaps[0].id.hex()[:12]} would need to be in the set.")
+            hints=[f"Revision {gaps[0].id.hex()[:12]} would need to be in the set."])
 
     commits = {c.id.hex(): c for c in targets}
     parents = {hex: [p.hex() for p in c.parent_ids]

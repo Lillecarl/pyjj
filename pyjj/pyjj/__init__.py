@@ -144,7 +144,7 @@ from .revset import bookmark as bookmark
 from .revset import quote as quote
 from .revset import symbol as symbol
 from .session import ConflictError as ConflictError
-from .session import PyjjError as PyjjError
+from .errors import PyjjError as PyjjError
 from .session import RevisionError as RevisionError
 from .workspaces import RemoveRefused as RemoveRefused
 

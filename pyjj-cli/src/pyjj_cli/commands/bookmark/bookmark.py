@@ -21,7 +21,6 @@ from ..common import (
     _resolve_template,
     _select_refs,
     _sort_ref_items,
-    command,
     read_repo,
     write_tx,
 )
@@ -31,7 +30,6 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
 
-@command
 def bookmark_list(args: argparse.Namespace) -> int:
     with read_repo(args) as (settings, ws, repo):
         template = _resolve_template(settings, ws, args, "bookmark_list")
@@ -43,7 +41,6 @@ def bookmark_list(args: argparse.Namespace) -> int:
         return 0
 
 
-@command(catch=(pyjj.PyjjError,))
 def bookmark_create(args: argparse.Namespace) -> int:
     with write_tx(args) as (settings, ws, repo, tx):
         target = _resolve_one(repo, settings, args.revision)
@@ -60,7 +57,6 @@ def bookmark_create(args: argparse.Namespace) -> int:
         return 0
 
 
-@command
 def bookmark_set(args: argparse.Namespace) -> int:
     with write_tx(args) as (settings, ws, repo, tx):
         target = _resolve_one(repo, settings, args.revision)
@@ -92,7 +88,6 @@ def bookmark_set(args: argparse.Namespace) -> int:
         return 0
 
 
-@command
 def bookmark_move(args: argparse.Namespace) -> int:
     if not args.names and not args.from_:
         raise CommandError("bookmark move requires bookmark names or --from", exit_code=2)
@@ -124,7 +119,6 @@ def bookmark_move(args: argparse.Namespace) -> int:
         return 0
 
 
-@command
 def bookmark_delete(args: argparse.Namespace) -> int:
     with write_tx(args) as (settings, ws, repo, tx):
         matched = _select_refs(args.names, (b.name for b in repo.bookmarks()), "bookmark")
@@ -138,7 +132,6 @@ def bookmark_delete(args: argparse.Namespace) -> int:
         return 0
 
 
-@command
 def bookmark_forget(args: argparse.Namespace) -> int:
     """Drop bookmarks without marking them deleted for the next push.
     Their remote ones stop being tracked, or go too with
@@ -172,7 +165,6 @@ def bookmark_forget(args: argparse.Namespace) -> int:
         return 0
 
 
-@command(catch=(pyjj.PyjjError,))
 def bookmark_rename(args: argparse.Namespace) -> int:
     with write_tx(args) as (settings, ws, repo, tx):
         notices = pyjj.bookmark_moves.rename(

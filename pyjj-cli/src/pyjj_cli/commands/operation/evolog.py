@@ -12,9 +12,6 @@ import pyjj
 
 from ...formatter import Line, render_block, separate
 from ..common import (
-    CommandError,
-    _summary_bookmarks,
-    _summary_tags,
     _commit_body_spans,
     _commit_glyph,
     _commit_header_spans,
@@ -27,12 +24,12 @@ from ..common import (
     _immutable_ids,
     _is_empty,
     _pyjj_template,
-    _render_or_error,
     _resolve_all,
     _resolve_template,
     _short_id,
+    _summary_bookmarks,
+    _summary_tags,
     dot_attribute,
-    print_error,
     read_repo,
     use_color,
 )
@@ -72,38 +69,31 @@ def _operation_spans(operation: pyjj.raw.Operation):
 
 
 def evolog(args: argparse.Namespace) -> int:
-    pre = _dot_preamble(args, _DOT_DEFAULT, _DOT_CATALOGUE)
-    if pre is None:
-        return 2
-    dot, dot_fields = pre
+    dot, dot_fields = _dot_preamble(args, _DOT_DEFAULT, _DOT_CATALOGUE)
 
-    try:
-        with read_repo(args) as (settings, ws, repo):
-            revisions = getattr(args, "revisions", None) or ["@"]
-            if isinstance(revisions, str):
-                revisions = [revisions]
-            commits = _resolve_all(repo, settings, revisions)
-            if not commits:
-                print("No revisions to show")
-                return 0
+    with read_repo(args) as (settings, ws, repo):
+        revisions = getattr(args, "revisions", None) or ["@"]
+        if isinstance(revisions, str):
+            revisions = [revisions]
+        commits = _resolve_all(repo, settings, revisions)
+        if not commits:
+            print("No revisions to show")
+            return 0
 
-            limit = getattr(args, "limit", None)
-            if limit == 0:
-                limit = None
-            no_graph = getattr(args, "no_graph", False)
-            # A squash gives a commit two predecessors, so an evolution log
-            # is a graph. jj groups the rows before drawing them and takes
-            # the limit afterwards; without the graph it keeps the raw walk
-            # order instead.
-            start = [c.id for c in commits]
-            entries = (
-                repo.evolution_log(start, limit=limit)
-                if no_graph
-                else repo.evolution_graph(start, limit=limit)
-            )
-    except (pyjj.JjError, CommandError) as e:
-        print_error(e)
-        return 1
+        limit = getattr(args, "limit", None)
+        if limit == 0:
+            limit = None
+        no_graph = getattr(args, "no_graph", False)
+        # A squash gives a commit two predecessors, so an evolution log
+        # is a graph. jj groups the rows before drawing them and takes
+        # the limit afterwards; without the graph it keeps the raw walk
+        # order instead.
+        start = [c.id for c in commits]
+        entries = (
+            repo.evolution_log(start, limit=limit)
+            if no_graph
+            else repo.evolution_graph(start, limit=limit)
+        )
 
     # `jj evolog` compares a version with the one it was rewritten
     # from, not with its parent, so `--patch` asks for an interdiff.
@@ -188,11 +178,7 @@ def evolog(args: argparse.Namespace) -> int:
                              f"{text}\n{patch}" if patch else text))
 
         if jinja_template is not None:
-            rendered = _render_or_error(
-                jinja_template,
-                _context(repo, settings, commit, operation))
-            if rendered is None:
-                return 1
+            rendered = jinja_template.render(_context(repo, settings, commit, operation))
             # A template is the whole entry, as it is for `log`.
             emit([[(line, "")] for line in rendered.splitlines() or [""]])
             continue

@@ -32,105 +32,91 @@ from .common import (
     _resolve_all,
     _start_transaction,
     exit_status,
-    print_error,
 )
 
 if TYPE_CHECKING:
     import argparse
 
 
-def _failed_runs(spec: str, failures: int) -> int:
+def _report_failed_runs(spec: str, failures: int) -> None:
     """`--keep-changes` defers the failures to one error after the write."""
-    if not failures:
-        return 0
-    print(f"Error: the command '{spec}' failed {failures} time(s).", file=sys.stderr)
-    return 1
+    if failures:
+        raise CommandError(f"the command '{spec}' failed {failures} time(s).")
 
 
 def run(args: argparse.Namespace) -> int:
     """`jj run [-r REVSETS] [-j JOBS] COMMAND [ARGS...]`."""
-    try:
-        settings, ws, repo = _load(args)
-    except (pyjj.WorkspaceLoadError, pyjj.RepoLoadError) as e:
-        print_error(e)
-        return 1
+    settings, ws, repo = _load(args)
 
-    try:
-        expressions = (list(args.revisions or [])
-                       or [settings.get_string("revsets.run") or "reachable(@, mutable())"])
-        commits = _resolve_all(repo, settings, expressions)
-        # Not write_tx: the transaction spans the subprocess loop and the
-        # load carries this command's exit-2 error mapping.
-        tx = _start_transaction(repo, settings)
-        ignore_changes = getattr(args, "ignore_changes", False)
-        ignore_errors = getattr(args, "ignore_errors", False)
-        keep_changes = getattr(args, "keep_changes", False)
-        failures = 0
-        if not ignore_changes:
-            _check_rewritable(tx, settings, commits)
-        jobs = _run.jobs(settings, args.jobs)
-        passthrough = getattr(args, "passthrough", False)
-        if passthrough and jobs > 1:
-            raise CommandError(
-                "cannot use --passthrough with more than one job")
-        argv = [args.command, *args.args]
-        spec = " ".join(argv)
+    expressions = (list(args.revisions or [])
+                   or [settings.get_string("revsets.run") or "reachable(@, mutable())"])
+    commits = _resolve_all(repo, settings, expressions)
+    # Not write_tx: the transaction spans the subprocess loop.
+    tx = _start_transaction(repo, settings)
+    ignore_changes = getattr(args, "ignore_changes", False)
+    ignore_errors = getattr(args, "ignore_errors", False)
+    keep_changes = getattr(args, "keep_changes", False)
+    failures = 0
+    if not ignore_changes:
+        _check_rewritable(tx, settings, commits)
+    jobs = _run.jobs(settings, args.jobs)
+    passthrough = getattr(args, "passthrough", False)
+    if passthrough and jobs > 1:
+        raise CommandError(
+            "cannot use --passthrough with more than one job")
+    argv = [args.command, *args.args]
+    spec = " ".join(argv)
 
-        subdir = "" if args.root else _run.subdirectory(ws.workspace_root, os.getcwd())
-        new_trees: dict[str, pyjj.raw.TreeId] = {}
-        outcomes = _run.execute(
-            ws, commits, argv, jobs=jobs, clean=args.clean,
-            sparse=_run.sparsity(ws, getattr(args, "sparse_patterns", "copy")),
-            subdir=subdir, keep_changes=keep_changes,
-            # Under --passthrough the streams go straight to the
-            # terminal, so TTY-aware programs work.
-            capture=not passthrough)
-        for done in outcomes:
-            commit = done.commit
-            if done.skipped:
-                print(f"Skipped commit {commit.id.hex()}: directory does "
-                      f"not exist: {subdir}", file=sys.stderr)
-                continue
-            # Buffered and emitted whole, so one revision's output never
-            # interleaves with another's.
-            if done.stdout:
-                sys.stdout.buffer.write(done.stdout)
-                sys.stdout.buffer.flush()
-            if done.stderr:
-                sys.stderr.buffer.write(done.stderr)
-                sys.stderr.buffer.flush()
-            if done.failed and not ignore_errors:
-                failure = (f"the command '{spec}' failed with "
-                           f"{exit_status(done.returncode or 0)}\nHint: Failed revision: "
-                           f"{_commit_summary(repo, settings, commit)}")
-                if not keep_changes:
-                    outcomes.close()
-                    raise CommandError(failure)
-                print(f"Warning: {failure}", file=sys.stderr)
-                failures += 1
-            if done.tree is not None and not ignore_changes:
-                new_trees[commit.id.hex()] = done.tree
+    subdir = "" if args.root else _run.subdirectory(ws.workspace_root, os.getcwd())
+    new_trees: dict[str, pyjj.raw.TreeId] = {}
+    outcomes = _run.execute(
+        ws, commits, argv, jobs=jobs, clean=args.clean,
+        sparse=_run.sparsity(ws, getattr(args, "sparse_patterns", "copy")),
+        subdir=subdir, keep_changes=keep_changes,
+        # Under --passthrough the streams go straight to the
+        # terminal, so TTY-aware programs work.
+        capture=not passthrough)
+    for done in outcomes:
+        commit = done.commit
+        if done.skipped:
+            print(f"Skipped commit {commit.id.hex()}: directory does "
+                  f"not exist: {subdir}", file=sys.stderr)
+            continue
+        # Buffered and emitted whole, so one revision's output never
+        # interleaves with another's.
+        if done.stdout:
+            sys.stdout.buffer.write(done.stdout)
+            sys.stdout.buffer.flush()
+        if done.stderr:
+            sys.stderr.buffer.write(done.stderr)
+            sys.stderr.buffer.flush()
+        if done.failed and not ignore_errors:
+            failure = f"the command '{spec}' failed with {exit_status(done.returncode or 0)}"
+            hint = f"Failed revision: {_commit_summary(repo, settings, commit)}"
+            if not keep_changes:
+                outcomes.close()
+                raise CommandError(failure, hints=[hint])
+            print(f"Warning: {failure}\nHint: {hint}", file=sys.stderr)
+            failures += 1
+        if done.tree is not None and not ignore_changes:
+            new_trees[commit.id.hex()] = done.tree
 
-        if ignore_changes or not new_trees:
-            # The command changed nothing anywhere. jj drops the empty
-            # transaction rather than committing it -- `finish()` in
-            # `cli/src/cli_util.rs` returns early on `!has_changes()` --
-            # so no operation is written, and the only trace is the
-            # message every other no-op rewrite prints.
-            print("Nothing changed.", file=sys.stderr)
-            return _failed_runs(spec, failures)
+    if ignore_changes or not new_trees:
+        # The command changed nothing anywhere. jj drops the empty
+        # transaction rather than committing it -- `finish()` in
+        # `cli/src/cli_util.rs` returns early on `!has_changes()` --
+        # so no operation is written, and the only trace is the
+        # message every other no-op rewrite prints.
+        print("Nothing changed.", file=sys.stderr)
+        _report_failed_runs(spec, failures)
+        return 0
 
-        count, moved = tx.run_rewrite(
-            [c.id for c in commits], new_trees,
-            restore_descendants=args.restore_descendants)
-        status = Status(tx, settings)
-        status.line(f"Rewrote {count} commits.")
-        status.rebased(moved, PRESERVED if args.restore_descendants else "")
-        _finish(tx, f"run: rewrite {count} commits", settings, ws, repo)
-        return _failed_runs(spec, failures)
-    except (CommandError, pyjj.PyjjError) as e:
-        print_error(e)
-        return 1
-    except pyjj.JjError as e:
-        print_error(e)
-        return 1
+    count, moved = tx.run_rewrite(
+        [c.id for c in commits], new_trees,
+        restore_descendants=args.restore_descendants)
+    status = Status(tx, settings)
+    status.line(f"Rewrote {count} commits.")
+    status.rebased(moved, PRESERVED if args.restore_descendants else "")
+    _finish(tx, f"run: rewrite {count} commits", settings, ws, repo)
+    _report_failed_runs(spec, failures)
+    return 0

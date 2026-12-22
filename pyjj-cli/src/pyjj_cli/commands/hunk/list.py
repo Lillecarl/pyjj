@@ -9,12 +9,7 @@ from typing import TYPE_CHECKING, Any
 import pyjj.hunk as hunk_mod
 import yaml
 
-from ..common import (
-    _cli_paths,
-    _resolve_one,
-    command,
-    read_repo,
-)
+from ..common import _cli_paths, _resolve_one, read_repo
 
 if TYPE_CHECKING:
     import argparse
@@ -44,7 +39,6 @@ def _text_lines(hunk: hunk_mod.Hunk, width: int) -> list[str]:
     return rows
 
 
-@command(catch=(ValueError,))
 def hunk_list(args: argparse.Namespace) -> int:
     """`pyjj hunk list [-r REV] [--format json|yaml|text] [PATHS...]`."""
     with read_repo(args) as (settings, ws, repo):

@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Literal
 
 import pyjj_bindings as _bindings
 
-from .session import PyjjError
+from .errors import PyjjError
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -39,11 +39,9 @@ class ConvergeRefused(PyjjError):
     """jj would have asked. `missing` names the attributes to pass;
     empty when the question was which change to converge."""
 
-    def __init__(self, message: str, *, hint: str | None = None,
+    def __init__(self, message: str, *, hints: Sequence[str] = (),
                  missing: Sequence[Attribute] = ()) -> None:
-        super().__init__(message if hint is None else f"{message}\nHint: {hint}")
-        self.message = message
-        self.hint = hint
+        super().__init__(message, hints=hints)
         self.missing = tuple(missing)
 
 
@@ -69,8 +67,8 @@ def only(found: Sequence[DivergentChange]) -> DivergentChange:
     if len(found) != 1:
         raise ConvergeRefused(
             "Cannot automatically choose which change to converge",
-            hint="Run `jj converge` in interactive mode, or specify a revset "
-                 "that resolves to only one change ID")
+            hints=["Run `jj converge` in interactive mode, or specify a revset "
+                   "that resolves to only one change ID"])
     return found[0]
 
 

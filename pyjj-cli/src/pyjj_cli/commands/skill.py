@@ -11,9 +11,10 @@ said plainly rather than as a missing file.
 
 from __future__ import annotations
 
-import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
+
+from .common import CommandError
 
 if TYPE_CHECKING:
     import argparse
@@ -58,9 +59,7 @@ def skill_path(args: argparse.Namespace) -> int:
     name = getattr(args, "name", None) or "pyjj"
     found = locate(name)
     if found is None:
-        print(f"Error: no skill {name!r} installed here "
-              f"(looked under share/skills/pyjj-cli and the source tree)",
-              file=sys.stderr)
-        return 1
+        raise CommandError(f"no skill {name!r} installed here "
+                           f"(looked under share/skills/pyjj-cli and the source tree)")
     print(str(found))
     return 0

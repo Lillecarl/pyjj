@@ -7,6 +7,7 @@ import sys
 from typing import TYPE_CHECKING
 
 from ..common import (
+    CommandError,
     _changed_files,
     _cli_fileset,
     _finish,
@@ -14,7 +15,6 @@ from ..common import (
     _run_editor,
     _split_changed,
     _wc_commit,
-    command,
     complete_newline,
     write_tx,
 )
@@ -24,7 +24,6 @@ if TYPE_CHECKING:
 
     import pyjj
 
-@command
 def commit(args: argparse.Namespace) -> int:
     """`jj commit`: describe @, then put the selected paths (or all of @'s
     change) into it and create a new working-copy child on top."""
@@ -32,17 +31,13 @@ def commit(args: argparse.Namespace) -> int:
         with write_tx(args) as (settings, ws, repo, tx):
             tool = getattr(args, "tool", None)
             if args.interactive and not tool:
-                print("Error: no diff editor specified; pass --tool",
-                      file=sys.stderr)
-                return 2
+                raise CommandError("no diff editor specified; pass --tool", exit_code=2)
             if tool and args.paths_pos:
                 # jj shows the editor only the matched paths and leaves the
                 # rest of the commit alone. Doing that here needs jj's
                 # fileset matcher on the Python side, which pyjj-cli does
                 # not have yet, so it refuses rather than guessing.
-                print("Error: --tool cannot be combined with FILESETS yet",
-                      file=sys.stderr)
-                return 2
+                raise CommandError("--tool cannot be combined with FILESETS yet", exit_code=2)
             paths = _cli_fileset(settings, ws, args.paths_pos)
             wc = _wc_commit(repo, ws)
             description = _description(args, settings, wc)
@@ -77,9 +72,7 @@ def commit(args: argparse.Namespace) -> int:
             tx.set_wc_commit(ws.workspace_name, child.id)
             _finish(tx, f"commit {wc.id.hex()}", settings, ws, repo)
     except subprocess.CalledProcessError as e:
-        print(f"Error: diff editor exited with status {e.returncode}",
-              file=sys.stderr)
-        return 1
+        raise CommandError(f"diff editor exited with status {e.returncode}") from e
     return 0
 
 

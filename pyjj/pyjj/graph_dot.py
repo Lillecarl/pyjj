@@ -27,6 +27,8 @@ from typing import TYPE_CHECKING, Literal
 
 import pygraphviz
 
+from .errors import PyjjError
+
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
@@ -52,11 +54,11 @@ def _edge_type(style: str | None) -> str:
     return next((kind for s, kind in _EDGE_TYPE.items() if s in styles), "direct")
 
 
-class DotError(ValueError):
+class DotError(PyjjError, ValueError):
     """A graph this module cannot read, or cannot read unambiguously."""
 
 
-class PlanError(ValueError):
+class PlanError(PyjjError, ValueError):
     """A graph that cannot become a sequence of rebases."""
 
 

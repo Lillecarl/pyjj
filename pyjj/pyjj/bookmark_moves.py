@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from .ref_names import GIT_REMOTE, select, symbol
-from .session import PyjjError
+from .errors import PyjjError
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -32,11 +32,6 @@ __all__ = ["BookmarkExists", "Notice", "advance_description", "advancing", "crea
 
 class BookmarkExists(PyjjError):
     """A new bookmark's name is taken. `hints` are jj's."""
-
-    def __init__(self, message: str, hint: str) -> None:
-        super().__init__(message)
-        self.message = message
-        self.hints = (hint,)
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,12 +54,12 @@ def ensure_new(repo: ReadonlyRepo, name: str, *, exists_hint: str) -> None:
     bookmark a remote still tracks."""
     shown = symbol(name)
     if repo.get_bookmark(name) is not None:
-        raise BookmarkExists(f"Bookmark already exists: {shown}", exists_hint)
+        raise BookmarkExists(f"Bookmark already exists: {shown}", hints=[exists_hint])
     if is_tracked(repo, name):
         raise BookmarkExists(
             f"Tracked remote bookmarks exist for deleted bookmark: {shown}",
-            "Use `jj bookmark set` to recreate the local bookmark. Run `jj bookmark untrack "
-            f"{shown}` to disassociate them.")
+            hints=["Use `jj bookmark set` to recreate the local bookmark. Run `jj bookmark "
+                   f"untrack {shown}` to disassociate them."])
 
 
 def create(tx: Transaction, settings: UserSettings, name: str, target: CommitId) -> list[Notice]:

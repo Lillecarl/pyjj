@@ -134,6 +134,14 @@ def make_bare_remote(base: Path) -> Path:
     return remote_dir
 
 
+def refuse_traceback(argv: list[str], stderr: str) -> None:
+    """A crash exits 1, as a refusal does, so an exit code cannot tell
+    them apart. A script the command ran may crash; pyjj's own frames
+    are in `pyjj_cli`."""
+    _, _, frames = stderr.partition("Traceback (most recent call last)")
+    assert "/pyjj_cli/" not in frames, f"{argv} crashed:\n{stderr}"
+
+
 class RepoPair:
     """One scenario's worth of parallel repos: `cli/repo` driven by the jj
     binary, `py/repo` driven by pyjj through driver.py subprocesses."""
@@ -261,6 +269,7 @@ class RepoPair:
         env.pop("PARITY_MERGE_SPEC", None)
         self._last_stderr = proc.stderr
         self._last_stdout = proc.stdout
+        refuse_traceback(argv, proc.stderr)
         if proc.returncode != 0 and not may_fail:
             raise AssertionError(
                 f"command failed ({proc.returncode}): {argv}\n"
@@ -344,6 +353,7 @@ class RepoPair:
             env=env, capture_output=True, text=True, cwd=str(self.py_repo),
             stdin=subprocess.DEVNULL,
         )
+        refuse_traceback(argv, py.stderr)
         if check:
             for name, proc in (("jj", cli), ("pyjj", py)):
                 if proc.returncode != 0:

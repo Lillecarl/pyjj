@@ -2,15 +2,12 @@
 
 from __future__ import annotations
 
-import sys
 from typing import TYPE_CHECKING
 
-import pyjj
-
 from ..common import (
-    check_working_copy_writable,
+    CommandError,
     _run_editor_raw,
-    command,
+    check_working_copy_writable,
     read_repo,
 )
 from .update import update_sparse_patterns
@@ -19,7 +16,6 @@ if TYPE_CHECKING:
     import argparse
 
 
-@command(catch=(pyjj.WorkspaceLoadError, pyjj.RepoLoadError,))
 def sparse_edit(args: argparse.Namespace) -> int:
     """`jj sparse edit`: the patterns one per line in the editor, the
     root as `.`."""
@@ -37,10 +33,8 @@ def sparse_edit(args: argparse.Namespace) -> int:
             try:
                 patterns.append(_parse_relative_path(line))
             except ValueError as e:
-                print(f"Error: Failed to parse sparse pattern: {line}",
-                      file=sys.stderr)
-                print(f"Caused by: {e}", file=sys.stderr)
-                return 1
+                raise CommandError(f"Failed to parse sparse pattern: {line}",
+                                   causes=[str(e)]) from e
         update_sparse_patterns(ws, repo, patterns)
         return 0
 

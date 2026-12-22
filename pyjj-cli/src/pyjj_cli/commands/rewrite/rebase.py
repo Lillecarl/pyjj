@@ -15,7 +15,6 @@ from ..common import (
     _finish,
     _resolve_all,
     _resolve_in_arg_order,
-    command,
     write_tx,
 )
 
@@ -23,7 +22,6 @@ if TYPE_CHECKING:
     import argparse
     from collections.abc import Iterable
 
-@command
 def rebase(args: argparse.Namespace) -> int:
     with write_tx(args) as (settings, ws, repo, tx):
         # Determine source mode: -r (commit_ids), -s (root_ids), -b (branch roots)
@@ -57,8 +55,7 @@ def rebase(args: argparse.Namespace) -> int:
         _check_rewritable(tx, settings, target_commit_ids + target_root_ids)
         location = _commit_location(tx, repo, settings, args, "rebased commits")
         if location is None:
-            print("Error: no destination specified (use -d, -o, -A or -B)", file=sys.stderr)
-            return 2
+            raise CommandError("no destination specified (use -d, -o, -A or -B)", exit_code=2)
         new_parent_ids, new_child_ids = location
 
         if branches:

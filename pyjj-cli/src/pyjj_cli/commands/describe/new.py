@@ -4,15 +4,12 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-import pyjj
-
 from ..common import (
     Status,
     _commit_location,
     _finish,
     _insert_between,
     _wc_commit,
-    command,
     complete_newline,
     write_tx,
 )
@@ -20,7 +17,6 @@ from ..common import (
 if TYPE_CHECKING:
     import argparse
 
-@command(catch=(pyjj.WorkspaceLoadError, pyjj.RepoLoadError,))
 def new(args: argparse.Namespace) -> int:
     """`jj new [REVSETS]`: create an empty change.
 

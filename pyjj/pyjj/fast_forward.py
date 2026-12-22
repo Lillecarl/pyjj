@@ -23,6 +23,8 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING
 
+from .errors import PyjjError
+
 if TYPE_CHECKING:
     import pyjj_bindings
 
@@ -33,15 +35,14 @@ _REMOTE_SYMBOL = re.compile(
     r"""(?:"(?P<quoted>[^"\\]+)"|(?P<name>[^\s"'@()|&~:]+))@(?:"[^"\\]+"|[^\s"'@()|&~:]+)""")
 
 
-class NonFastForwardError(Exception):
+class NonFastForwardError(PyjjError):
     """A transaction would move a fast-forward-only bookmark otherwise."""
 
     def __init__(self, refused: list[tuple[str, str]]) -> None:
         self.refused = refused
-        self.message = "\n".join(
+        super().__init__("\n".join(
             f"Refusing to {how} fast-forward-only bookmark {name}"
-            for name, how in refused)
-        super().__init__(self.message)
+            for name, how in refused))
 
 
 def trunk_bookmark(settings: pyjj_bindings.UserSettings) -> str | None:

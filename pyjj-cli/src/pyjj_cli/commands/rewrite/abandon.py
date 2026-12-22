@@ -14,14 +14,12 @@ from ..common import (
     _check_rewritable,
     _finish,
     _resolve_all,
-    command,
     write_tx,
 )
 
 if TYPE_CHECKING:
     import argparse
 
-@command
 def abandon(args: argparse.Namespace) -> int:
     with write_tx(args) as (settings, ws, repo, tx):
         revsets = (list(args.revisions_pos or [])

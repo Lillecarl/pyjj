@@ -4,18 +4,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from ..common import (
-    _check_rewritable,
-    _finish,
-    _resolve_one,
-    command,
-    write_tx,
-)
+from ..common import _check_rewritable, _finish, _resolve_one, write_tx
 
 if TYPE_CHECKING:
     import argparse
 
-@command
 def edit(args: argparse.Namespace) -> int:
     with write_tx(args) as (settings, ws, repo, tx):
         target = _resolve_one(

@@ -7,6 +7,7 @@ import sys
 from typing import TYPE_CHECKING
 
 from ..common import (
+    CommandError,
     _changed_files,
     _check_rewritable,
     _finish,
@@ -15,7 +16,6 @@ from ..common import (
     _run_diff_tool,
     _selection_is_empty,
     _split_changed,
-    command,
     write_tx,
 )
 
@@ -23,16 +23,13 @@ if TYPE_CHECKING:
     import argparse
 
 
-@command
 def diffedit(args: argparse.Namespace) -> int:
     """`jj diffedit`: edit a revision's own changes, or the diff between
     two revisions. Either way the edit lands on the destination side."""
     try:
         with write_tx(args) as (settings, ws, repo, tx):
             if not args.tool:
-                print("Error: no diff editor specified; pass --tool",
-                      file=sys.stderr)
-                return 2
+                raise CommandError("no diff editor specified; pass --tool", exit_code=2)
             revision = getattr(args, "revision", None)
             if args.from_ or args.into:
                 to_commit = _resolve_one(repo, settings, _rev(args, "into"))
@@ -65,7 +62,5 @@ def diffedit(args: argparse.Namespace) -> int:
                 restore_descendants=getattr(args, "restore_descendants", False), trial=args,
             )
     except subprocess.CalledProcessError as e:
-        print(f"Error: diff editor exited with status {e.returncode}",
-              file=sys.stderr)
-        return 1
+        raise CommandError(f"diff editor exited with status {e.returncode}") from e
     return 0

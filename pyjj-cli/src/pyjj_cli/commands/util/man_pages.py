@@ -10,7 +10,6 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from ..common import print_error
 from .markdown_help import (
     _children,
     _name,
@@ -31,15 +30,11 @@ def util_install_man_pages(args: argparse.Namespace) -> int:
     parser = build_parser()
     add_globals(parser)
     man1 = Path(args.path) / "man1"
-    try:
-        man1.mkdir(parents=True, exist_ok=True)
-        for path, sub, about in _walk(parser, parser.prog,
-                                      parser.description or ""):
-            name = path.replace(" ", "-")
-            (man1 / f"{name}.1").write_text(_page(name, path, sub, about))
-    except OSError as e:
-        print_error(e)
-        return 1
+    man1.mkdir(parents=True, exist_ok=True)
+    for path, sub, about in _walk(parser, parser.prog,
+                                  parser.description or ""):
+        name = path.replace(" ", "-")
+        (man1 / f"{name}.1").write_text(_page(name, path, sub, about))
     return 0
 
 

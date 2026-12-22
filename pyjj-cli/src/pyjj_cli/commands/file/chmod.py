@@ -10,14 +10,12 @@ from ..common import (
     _finish,
     _resolve_one,
     _warn_unmatched_paths,
-    command,
     write_tx,
 )
 
 if TYPE_CHECKING:
     import argparse
 
-@command
 def file_chmod(args: argparse.Namespace) -> int:
     with write_tx(args) as (settings, ws, repo, tx):
         commit = target = _resolve_one(repo, settings, args.revision)

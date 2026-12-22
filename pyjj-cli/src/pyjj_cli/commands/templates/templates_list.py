@@ -6,8 +6,6 @@ import subprocess
 import sys
 from typing import TYPE_CHECKING
 
-from ..common import print_error
-
 if TYPE_CHECKING:
     import argparse
 
@@ -21,11 +19,7 @@ def templates_list(args: argparse.Namespace) -> int:
         cmd.append("--repo")
     cmd.append("pyjj.templates")
     cwd = getattr(args, "repository", None) or "."
-    try:
-        result = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
-    except OSError as e:
-        print_error(e)
-        return 1
+    result = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
     if result.returncode != 0:
         print(result.stderr, file=sys.stderr, end="")
         return result.returncode

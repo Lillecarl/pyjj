@@ -10,6 +10,8 @@ from __future__ import annotations
 import sys
 from typing import TYPE_CHECKING
 
+from ..common import CommandError
+
 if TYPE_CHECKING:
     import argparse
 
@@ -24,9 +26,7 @@ def util_completion(args: argparse.Namespace) -> int:
 
     shell = args.shell
     if shell not in _SHELLS:
-        print(f"Error: pyjj cannot generate {shell} completions; "
-              f"argcomplete supports {', '.join(sorted(_SHELLS))}",
-              file=sys.stderr)
-        return 1
+        raise CommandError(f"pyjj cannot generate {shell} completions; "
+                           f"argcomplete supports {', '.join(sorted(_SHELLS))}")
     sys.stdout.write(argcomplete.shellcode(["pyjj"], shell=_SHELLS[shell]))
     return 0

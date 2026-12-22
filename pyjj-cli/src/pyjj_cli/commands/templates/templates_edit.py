@@ -9,14 +9,13 @@ import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from ..common import _pyjj_template, command, read_repo
+from ..common import _pyjj_template, read_repo
 from .templates_set import _validate_template
 
 if TYPE_CHECKING:
     import argparse
 
 
-@command
 def templates_edit(args: argparse.Namespace) -> int:
     with read_repo(args) as (settings, ws, _):
         name = getattr(args, "name")

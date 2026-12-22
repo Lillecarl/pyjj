@@ -11,14 +11,12 @@ from ..common import (
     _finish,
     _resolve_one,
     _ui_path_formatter,
-    command,
     write_tx,
 )
 
 if TYPE_CHECKING:
     import argparse
 
-@command
 def file_delete(args: argparse.Namespace) -> int:
     with write_tx(args) as (settings, ws, repo, tx):
         rev = getattr(args, "revision", "@")

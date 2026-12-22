@@ -260,7 +260,7 @@ class PyjjuiApp(App[None]):
         try:
             prepared = mutations.arrange_targets(repo, settings, revset)
         except mutations.ArrangeRefused as exc:
-            self.notify(f"{exc} {exc.hint}", title="Cannot arrange",
+            self.notify(" ".join([exc.message, *exc.hints]), title="Cannot arrange",
                         severity="error")
             return
         except pyjj.JjError as exc:

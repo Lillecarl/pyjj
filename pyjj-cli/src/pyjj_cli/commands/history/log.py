@@ -41,15 +41,12 @@ from ..common import (
     _is_empty,
     _pyjj_template,
     _ref_name_spans,
-    _render_or_error,
     _resolve_template,
     _short_id,
     _short_id_spans,
     _summary_bookmarks,
     _summary_tags,
-    command,
     dot_attribute,
-    print_error,
     read_repo,
     remote_state,
     unpushed,
@@ -233,7 +230,6 @@ def _spans_millennia(nodes: Iterable[pyjj.raw.GraphNode]) -> bool:
     return (min(years)[:1]) != (max(years)[:1])
 
 
-@command(catch=(pyjj.WorkspaceLoadError, pyjj.RepoLoadError,))
 def log(args: argparse.Namespace) -> int:
     with read_repo(args) as (settings, ws, repo):
         paths = _cli_fileset(settings, ws, getattr(args, "filesets", None))
@@ -244,32 +240,20 @@ def log(args: argparse.Namespace) -> int:
         if limit == 0:
             limit = None
 
-        pre = _dot_preamble(args, _DOT_DEFAULT, _DOT_CATALOGUE)
-        if pre is None:
-            return 2
-        dot, dot_fields = pre
+        dot, dot_fields = _dot_preamble(args, _DOT_DEFAULT, _DOT_CATALOGUE)
         if not dot and getattr(args, "dot_key", "commit_id") != "commit_id":
-            print("Error: --dot-key requires --dot", file=sys.stderr)
-            return 2
+            raise CommandError("--dot-key requires --dot", exit_code=2)
 
         if getattr(args, "count", False):
-            try:
-                found = repo.revset(settings, revset_expr, files=paths)
-            except pyjj.JjError as e:
-                print_error(e)
-                return 1
+            found = repo.revset(settings, revset_expr, files=paths)
             print(len(found) if limit is None else min(len(found), limit))
             return 0
 
         # jj puts these branches first only when it draws the graph.
         prioritize = (None if getattr(args, "no_graph", False)
                       else settings.get_string("revsets.log-graph-prioritize"))
-        try:
-            nodes = repo.log_graph(settings, revset_expr, limit=limit, files=paths,
-                                   prioritize=prioritize)
-        except pyjj.JjError as e:
-            print_error(e)
-            return 1
+        nodes = repo.log_graph(settings, revset_expr, limit=limit, files=paths,
+                               prioritize=prioritize)
 
         view = repo.view()
         # jj's `current_working_copy` asks about this workspace alone, which
@@ -378,11 +362,9 @@ def log(args: argparse.Namespace) -> int:
                     _write(graph.elided(target))
 
             if jinja_template is not None:
-                rendered = _render_or_error(jinja_template, _context(
+                rendered = jinja_template.render(_context(
                     repo, settings, commit, names, tags, short_year,
                     hex_id in all_wc_ids, hex_id in wc_ids))
-                if rendered is None:
-                    return 1
                 # A template is the whole row, exactly like `jj log -T`:
                 # no indent under `--no-graph` either, or a message read
                 # back for `describe` gains two spaces per body line.
@@ -416,12 +398,7 @@ def log(args: argparse.Namespace) -> int:
 
         if dot:
             if getattr(args, "dot_key", "commit_id") == "change_id":
-                try:
-                    keys = _dot_keys(repo, items, by_id)
-                except CommandError as e:
-                    sys.stdout.buffer.flush()
-                    print_error(e)
-                    return 1
+                keys = _dot_keys(repo, items, by_id)
                 _write(render_dot(
                     _rekey(items, keys),
                     {keys[hex_id]: text for hex_id, text in dot_labels.items()},

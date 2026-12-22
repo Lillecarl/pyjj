@@ -9,13 +9,7 @@ from typing import TYPE_CHECKING
 
 import pyjj
 
-from ..common import (
-    CommandError,
-    _compile_template,
-    _pyjj_template,
-    print_error,
-    settings_for,
-)
+from ..common import CommandError, _compile_template, _pyjj_template, settings_for
 from .config_set import _scope
 
 if TYPE_CHECKING:
@@ -48,12 +42,8 @@ def config_list(args: argparse.Namespace) -> int:
     prefix = getattr(args, "name", None)
     include_defaults = bool(getattr(args, "include_defaults", False))
     include_overridden = bool(getattr(args, "include_overridden", False))
-    try:
-        settings = settings_for(args)
-        layers = settings.config_layers()
-    except (pyjj.JjError, CommandError, OSError) as e:
-        print_error(e)
-        return 1
+    settings = settings_for(args)
+    layers = settings.config_layers()
 
     # jj marks what is overridden across every layer first, then keeps
     # the rows the flags ask for: a scoped value an env var hides stays
@@ -75,21 +65,16 @@ def config_list(args: argparse.Namespace) -> int:
     try:
         template = _compile_template(template_str)
     except Exception as e:
-        print(f"Error: template compile failed: {e}", file=sys.stderr)
-        return 1
+        raise CommandError(f"template compile failed: {e}") from e
 
     for row in rows:
-        try:
-            print(template.render(
-                name=row.name,
-                value=row.value,
-                overridden=row.overridden,
-                source=row.source,
-                path=row.path,
-            ))
-        except CommandError as e:
-            print_error(e)
-            return 1
+        print(template.render(
+            name=row.name,
+            value=row.value,
+            overridden=row.overridden,
+            source=row.source,
+            path=row.path,
+        ))
     if not rows:
         print("Warning: No config to list." if prefix is None
               else f"Warning: No matching config key for: {prefix}", file=sys.stderr)

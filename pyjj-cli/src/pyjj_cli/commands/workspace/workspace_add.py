@@ -11,14 +11,14 @@ import pyjj
 from pyjj import workspaces, wscopy
 
 from ..common import (
-    check_working_copy_writable,
     CommandError,
     _hook_args,
     _report_working_copy,
     _resolve_some,
     _run_hooks,
     _wc_commit,
-    command,
+    check_gitignore,
+    check_working_copy_writable,
     join_message_paragraphs,
     read_repo,
 )
@@ -26,7 +26,6 @@ from ..common import (
 if TYPE_CHECKING:
     import argparse
 
-@command(catch=(pyjj.WorkspaceLoadError, pyjj.RepoLoadError,))
 def workspace_add(args: argparse.Namespace) -> int:
     """`jj workspace add DESTINATION` — a second working copy on one repo."""
     check_working_copy_writable(args, past_operation=True)
@@ -65,15 +64,11 @@ def workspace_add(args: argparse.Namespace) -> int:
                   "working copy's parents instead.", file=sys.stderr)
         checked_out = _wc_commit(added.repo, new_ws)
         _report_working_copy(settings, new_ws, added.repo, checked_out, added.checkout)
-        code = 0
-        if added.gitignore_error is not None:
-            print("Error: Failed to write .jj/.gitignore file", file=sys.stderr)
-            print(f"Caused by: {added.gitignore_error}", file=sys.stderr)
-            code = 1
         if added.copied:
             print(f"Copied from {wscopy.FILE}: {', '.join(added.copied)}", file=sys.stderr)
         if pyjj.extensions.has_hooks(pyjj.HookPoint.WORKSPACE_ADDED, settings):
             _run_hooks(pyjj.HookPoint.WORKSPACE_ADDED, pyjj.WorkspaceAddedContext(
                 settings, new_ws, _hook_args(), source_root=Path(ws.workspace_root)),
                 written=True)
-        return code
+        check_gitignore(added.gitignore_error)
+        return 0

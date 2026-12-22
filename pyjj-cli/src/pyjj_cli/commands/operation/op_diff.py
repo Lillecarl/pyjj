@@ -17,7 +17,6 @@ import pyjj
 
 from ...formatter import Formatter, render_block
 from ..common import (
-    CommandError,
     Status,
     _commit_summary_spans,
     _description_diff_bytes,
@@ -29,7 +28,6 @@ from ..common import (
     _summary_bookmarks,
     _write_lines,
     op_summary_spans,
-    print_error,
     read_repo,
     use_color,
     write_tx,
@@ -57,10 +55,9 @@ def _restore_command(args: argparse.Namespace, which: str) -> int:
                 allow_cross_workspace=getattr(args, "allow_cross_workspace", False))
         except pyjj.CrossWorkspaceError as e:
             target = "operation" if which == "undo" else "undo operation"
-            print(f"Error: {e.message}\nHint: Use `--allow-cross-workspace` to "
-                  f"{which} it anyway, or use `jj op revert` to revert a specific "
-                  f"{target}", file=sys.stderr)
-            return 1
+            e.hints = [f"Use `--allow-cross-workspace` to {which} it anyway, or use "
+                       f"`jj op revert` to revert a specific {target}"]
+            raise
         status = Status(repo, settings)
         if which == "undo":
             if undone.description.startswith("remove workspace"):
@@ -257,18 +254,14 @@ def print_operation_diff(args: argparse.Namespace, settings: pyjj.raw.UserSettin
     beside it, and passes a buffer here rather than the terminal.
     """
     out = sys.stdout if out is None else out
-    try:
-        # A merge operation has several parents. They fold into one
-        # operation before a repo view can be loaded from them.
-        merged_from_op = repo.merge_operations(from_ops)
-        from_repo = repo.load_at_operation(merged_from_op)
-        to_repo = repo.load_at_operation(to_op)
-        result = to_repo.operation_diff(
-            from_repo, settings, getattr(args, "show_changes_in", None)
-        )
-    except (pyjj.JjError, pyjj.RepoLoadError, CommandError) as e:
-        print_error(e)
-        return 1
+    # A merge operation has several parents. They fold into one
+    # operation before a repo view can be loaded from them.
+    merged_from_op = repo.merge_operations(from_ops)
+    from_repo = repo.load_at_operation(merged_from_op)
+    to_repo = repo.load_at_operation(to_op)
+    result = to_repo.operation_diff(
+        from_repo, settings, getattr(args, "show_changes_in", None)
+    )
 
     # jj renders the summaries against the repository at the newer
     # operation, not the one the command is running at. That view
@@ -332,21 +325,16 @@ def print_operation_diff(args: argparse.Namespace, settings: pyjj.raw.UserSettin
 
 
 def op_diff(args: argparse.Namespace) -> int:
-    try:
-        with read_repo(args) as (settings, ws, repo):
+    with read_repo(args) as (settings, ws, repo):
 
-            def named(name: str | None) -> pyjj.raw.Operation:
-                return repo.resolve_operation("@" if name is None else name)
+        def named(name: str | None) -> pyjj.raw.Operation:
+            return repo.resolve_operation("@" if name is None else name)
 
-            if args.from_ is not None or args.to is not None:
-                from_ops = [named(args.from_)]
-                to_op = named(args.to)
-            else:
-                to_op = named(args.operation)
-                from_ops = to_op.parents()
-    except (pyjj.JjError, pyjj.WorkspaceLoadError, pyjj.RepoLoadError,
-            CommandError) as e:
-        print_error(e)
-        return 1
+        if args.from_ is not None or args.to is not None:
+            from_ops = [named(args.from_)]
+            to_op = named(args.to)
+        else:
+            to_op = named(args.operation)
+            from_ops = to_op.parents()
 
     return print_operation_diff(args, settings, ws, repo, from_ops, to_op)

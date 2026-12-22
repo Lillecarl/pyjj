@@ -2,23 +2,17 @@
 
 from __future__ import annotations
 
-import sys
 from typing import TYPE_CHECKING
 
-from ..common import (
-    command,
-    settings_for,
-)
+from ..common import CommandError, settings_for
 
 if TYPE_CHECKING:
     import argparse
 
-@command
 def config_get(args: argparse.Namespace) -> int:
     settings = settings_for(args)
     val = settings.get_value_text(args.name)
     if val is None:
-        print(f"Error: config {args.name} not set", file=sys.stderr)
-        return 1
+        raise CommandError(f"config {args.name} not set")
     print(val)
     return 0

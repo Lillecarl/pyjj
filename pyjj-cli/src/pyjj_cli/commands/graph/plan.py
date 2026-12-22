@@ -11,24 +11,21 @@ import json
 import sys
 from typing import TYPE_CHECKING
 
-import pyjj
-
-from ..common import CommandError, command, print_error, read_repo
+from ..common import CommandError, read_repo
 from .resolve import read_graph, resolve
 
 if TYPE_CHECKING:
     import argparse
 
 
-@command(catch=(pyjj.WorkspaceLoadError, pyjj.RepoLoadError,))
 def plan(args: argparse.Namespace) -> int:
     with read_repo(args) as (settings, ws, repo):
         try:
             steps, abandons, commits = resolve(repo, settings,
                                                read_graph(getattr(args, "file")))
         except CommandError as e:
-            print_error(e)
-            return 2
+            e.exit_code = 2
+            raise
 
         described = [
             {

@@ -7,20 +7,20 @@ import sys
 from typing import TYPE_CHECKING
 
 from ..common import (
+    CommandError,
     Status,
     _changed_files,
     _check_rewritable,
     _cli_fileset,
+    _commit_location,
     _finish,
     _parent_commits,
-    _commit_location,
     _resolve_one,
     _rev,
     _run_bulk_editor,
     _run_diff_tool,
     _split_changed,
     _warn_unmatched_paths,
-    command,
     complete_newline,
     write_tx,
 )
@@ -31,7 +31,6 @@ if TYPE_CHECKING:
 
     import pyjj
 
-@command
 def split(args: argparse.Namespace) -> int:
     try:
         with write_tx(args) as (settings, ws, repo, tx):
@@ -62,9 +61,7 @@ def split(args: argparse.Namespace) -> int:
                           file=sys.stderr)
                     selections: dict[str, bytes | None] = {}
                 elif not args.tool:
-                    print("Error: no diff editor specified; pass --tool",
-                          file=sys.stderr)
-                    return 2
+                    raise CommandError("no diff editor specified; pass --tool", exit_code=2)
                 else:
                     selections = _run_diff_tool(settings, args.tool, before, after)
                 first_builder = tx.split_selected_edited(target, selections)
@@ -167,9 +164,7 @@ def split(args: argparse.Namespace) -> int:
             _finish(tx, f"split commit {target.id.hex()}", settings, ws, repo,
                     trial=args, report=report)
     except subprocess.CalledProcessError as e:
-        print(f"Error: diff editor exited with status {e.returncode}",
-              file=sys.stderr)
-        return 1
+        raise CommandError(f"diff editor exited with status {e.returncode}") from e
     return 0
 
 

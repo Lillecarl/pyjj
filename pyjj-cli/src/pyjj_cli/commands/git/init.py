@@ -14,8 +14,7 @@ from ..common import (
     _operation_args,
     _relative_path,
     apply_config_args,
-    command,
-    print_error,
+    check_gitignore,
     refuse_ignored_working_copy,
     refuse_no_integrate,
     refuse_past_operation,
@@ -23,13 +22,12 @@ from ..common import (
     report_git_import,
     report_snapshot,
 )
-from .clone import gitignore_failed, report_checked_out, report_trunk
+from .clone import report_checked_out, report_trunk
 
 if TYPE_CHECKING:
     import argparse
 
 
-@command
 def git_init(args: argparse.Namespace) -> int:
     """`jj git init` — create a new jj repo backed by Git.
 
@@ -44,17 +42,10 @@ def git_init(args: argparse.Namespace) -> int:
     settings = apply_config_args(pyjj.raw.UserSettings())
     git_repo = getattr(args, "git_repo", None)
     colocate = True if args.colocate else False if args.no_colocate else None
-    try:
-        created = pyjj.create.init(
-            settings, args.destination, colocate=colocate, git_repo=git_repo or None,
-            object_hash=getattr(args, "object_hash", None), args=_operation_args())
-    except pyjj.create.CreateRefused as e:
-        print_error(e)
-        if e.hint:
-            print(f"Hint: {e.hint}", file=sys.stderr)
-        return 1
-    if gitignore_failed(created):
-        return 1
+    created = pyjj.create.init(
+        settings, args.destination, colocate=colocate, git_repo=git_repo or None,
+        object_hash=getattr(args, "object_hash", None), args=_operation_args())
+    check_gitignore(created.gitignore_error)
     _report_backing_repo(settings, created)
     where = _relative_path(Path.cwd(), Path(created.workspace.workspace_root))
     print(f'Initialized repo in "{where}"', file=sys.stderr)

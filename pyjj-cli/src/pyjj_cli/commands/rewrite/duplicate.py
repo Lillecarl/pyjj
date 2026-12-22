@@ -11,7 +11,6 @@ from ..common import (
     _commit_location,
     _finish,
     _resolve_all,
-    command,
     write_tx,
 )
 
@@ -21,7 +20,6 @@ if TYPE_CHECKING:
 
     import pyjj
 
-@command
 def duplicate(args: argparse.Namespace) -> int:
     with write_tx(args) as (settings, ws, repo, tx):
         revsets = (list(args.revisions_pos)
