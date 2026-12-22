@@ -585,13 +585,15 @@ class AsyncRepo:
     async def bisect(self, revisions: AsyncRevsetLike,
                      test: Sequence[str] | Callable[[Commit], bool | None], *,
                      find_good: bool = False, trust_endpoints: bool = False,
-                     check_out: bool = True) -> Bisected[AsyncCommit]:
+                     check_out: bool = True, isolated: bool = False,
+                     sandbox: bool = False) -> Bisected[AsyncCommit]:
         """A function `test` runs on a worker thread and gets the
         synchronous `Commit`, as `AsyncTransaction.run_each`'s does."""
         with self._exclusive("bisect"):
             done = await _own_thread(functools.partial(
                 self._sync.bisect, _resolved(revisions), test, find_good=find_good,
-                trust_endpoints=trust_endpoints, check_out=check_out))
+                trust_endpoints=trust_endpoints, check_out=check_out,
+                isolated=isolated, sandbox=sandbox))
         return Bisected(done.outcome, tuple(self._wrap(c) for c in done.commits),
                         tuple(self._wrap(c) for c in done.possibly))
 
@@ -882,14 +884,14 @@ class AsyncTransaction:
                        keep_changes: bool = False, ignore_changes: bool = False,
                        restore_descendants: bool = False, subdirectory: str = "",
                        sparse: Sparse = "copy", clean: bool = False,
-                       jobs: int | None = None) -> Ran[AsyncCommit]:
+                       jobs: int | None = None, sandbox: bool = False) -> Ran[AsyncCommit]:
         """A function `command` runs on the block's thread and gets the
         synchronous `Commit`."""
         done = await self._run(lambda: self._sync.run_each(
             command, _maybe(revisions), ignore_errors=ignore_errors,
             keep_changes=keep_changes, ignore_changes=ignore_changes,
             restore_descendants=restore_descendants, subdirectory=subdirectory,
-            sparse=sparse, clean=clean, jobs=jobs))
+            sparse=sparse, clean=clean, jobs=jobs, sandbox=sandbox))
         return Ran(tuple(RunResult(self._wrap(r.commit), r.returncode, r.stdout, r.stderr,
                                    r.changed) for r in done.results),
                    done.rewritten, done.rebased)

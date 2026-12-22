@@ -75,7 +75,7 @@ def run(args: argparse.Namespace) -> int:
         subdir=subdir, keep_changes=keep_changes,
         # Under --passthrough the streams go straight to the
         # terminal, so TTY-aware programs work.
-        capture=not passthrough)
+        capture=not passthrough, sandbox=args.sandbox)
     for done in outcomes:
         commit = done.commit
         if done.skipped:

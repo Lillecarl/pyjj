@@ -11,6 +11,7 @@ finishes, and the caller decides what to show and when to stop.
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -21,7 +22,7 @@ import pyjj_bindings as _bindings
 from .errors import PyjjError
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator, Sequence
+    from collections.abc import Callable, Generator, Mapping, Sequence
 
     from pyjj_bindings import Commit, TreeId, UserSettings, Workspace
 
@@ -106,11 +107,48 @@ def subdirectory(workspace_root: str, cwd: str | os.PathLike[str]) -> str:
         return ""
 
 
+def _sandboxed(argv: Sequence[str], slot: Path, workspace_root: str, subdir: str) -> list[str]:
+    """`argv` under bubblewrap, with `slot` mounted over the workspace root,
+    so that build tools find their caches at the path they recorded.
+
+    The mount hides `.jj` and `.git`, and it must: a `jj` inside would
+    otherwise snapshot the slot's files into the user's real `@`.
+    """
+    return ["bwrap", "--dev-bind", "/", "/", "--bind", str(slot), workspace_root,
+            "--chdir", str(Path(workspace_root, subdir)), "--die-with-parent", "--", *argv]
+
+
+def _check_sandbox(slot: Path, workspace_root: str) -> None:
+    """Raise unless bubblewrap works here. Its own failure exits 1, which
+    would read as the command's."""
+    if shutil.which("bwrap") is None:
+        raise PyjjError("--sandbox needs `bwrap` (bubblewrap) on PATH")
+    probe = subprocess.run(_sandboxed(["/bin/sh", "-c", ":"], slot, workspace_root, ""),
+                           stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False)
+    if probe.returncode != 0:
+        raise PyjjError("bwrap cannot make a sandbox here", causes=[probe.stderr.strip()])
+
+
+def _check_program(program: str, slot: Path, where: Path, workspace_root: str) -> None:
+    """Raise `OSError` for a program the sandbox could not start: bwrap
+    reports that as exit status 1 too."""
+    if os.sep not in program:
+        found = shutil.which(program) is not None
+    else:
+        path = Path(program)
+        if path.is_relative_to(workspace_root):
+            path = slot / path.relative_to(workspace_root)
+        found = os.access(where / path, os.X_OK)
+    if not found:
+        raise FileNotFoundError(f"no program `{program}` to run")
+
+
 def execute(workspace: Workspace, commits: Sequence[Commit],
             command: Sequence[str] | Callable[[Path, Commit], bool | None], *,
             jobs: int = 1, clean: bool = False, sparse: list[str] | None = None,
-            subdir: str = "", keep_changes: bool = False,
-            capture: bool = True) -> Generator[Outcome]:
+            subdir: str = "", keep_changes: bool = False, discard: bool = False,
+            capture: bool = True, env: Mapping[str, str] | None = None,
+            sandbox: bool = False) -> Generator[Outcome]:
     """Run `command` in a checkout of each commit, one at a time.
 
     `commits` come children first, as a revset yields them, and run
@@ -119,14 +157,21 @@ def execute(workspace: Workspace, commits: Sequence[Commit],
     `command` is an argv, run with stdin closed and `JJ_WORKSPACE_ROOT`,
     `JJ_CHANGE_ID` and `JJ_COMMIT_ID` set, or a Python function. Output
     is captured unless `capture` is false, when it goes straight to the
-    terminal as `--passthrough` does. Raises `PyjjError` when the
-    command cannot start.
+    terminal as `--passthrough` does. `env` adds to its environment.
+    Raises `PyjjError` when the command cannot start.
+
+    `discard` drops every tree a run leaves. `sandbox` shows an argv its
+    checkout at the workspace's own path, through bubblewrap.
     """
+    if sandbox and callable(command):
+        raise PyjjError("a sandbox runs a command, not a Python function")
+    root = os.path.realpath(workspace.workspace_root)
     pool = _bindings.RunPool(workspace.repo_path, jobs, clean=clean, sparsity=sparse)
     for commit in reversed(commits):
         slot = pool.acquire(commit)
         try:
-            where = Path(slot.working_copy_dir, subdir)
+            checkout = Path(slot.working_copy_dir)
+            where = checkout / subdir
             if not where.is_dir():
                 yield Outcome(commit, None)
                 continue
@@ -135,11 +180,18 @@ def execute(workspace: Workspace, commits: Sequence[Commit],
                 if callable(command):
                     returncode = 1 if command(where, commit) is False else 0
                 else:
-                    env = {**os.environ, "JJ_WORKSPACE_ROOT": slot.working_copy_dir,
-                           "JJ_CHANGE_ID": commit.change_id.reverse_hex(),
-                           "JJ_COMMIT_ID": commit.id.hex()}
+                    argv = list(command)
+                    environment = {
+                        **os.environ,
+                        "JJ_WORKSPACE_ROOT": root if sandbox else slot.working_copy_dir,
+                        "JJ_CHANGE_ID": commit.change_id.reverse_hex(),
+                        "JJ_COMMIT_ID": commit.id.hex(), **(env or {})}
                     try:
-                        done = subprocess.run(list(command), cwd=where, env=env,
+                        if sandbox:
+                            _check_sandbox(checkout, root)
+                            _check_program(argv[0], checkout, where, root)
+                            argv = _sandboxed(argv, checkout, root, subdir)
+                        done = subprocess.run(argv, cwd=where, env=environment,
                                               stdin=subprocess.DEVNULL,
                                               capture_output=capture, check=False)
                     except OSError as e:
@@ -150,7 +202,7 @@ def execute(workspace: Workspace, commits: Sequence[Commit],
                 # Keeps nothing of a run that raised.
                 slot.finish(False)
                 raise
-            dirty, tree = slot.finish(returncode == 0 or keep_changes)
+            dirty, tree = slot.finish((returncode == 0 or keep_changes) and not discard)
             yield Outcome(commit, returncode, stdout, stderr,
                           tree if dirty and tree is not None else None)
         finally:

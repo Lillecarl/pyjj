@@ -14,6 +14,7 @@ import subprocess
 from typing import TYPE_CHECKING
 
 import pyjj
+from pyjj import run as _run
 
 from ..common import (
     CommandError,
@@ -37,6 +38,7 @@ def bisect_run(args: argparse.Namespace) -> int:
         raise CommandError("Command argument is required", exit_code=2)
 
     settings, ws, repo = _load(args)
+    isolated = args.isolated or args.sandbox
 
     # The op to roll back to. Captured before the search creates anything.
     initial_op = repo.operation_id
@@ -58,6 +60,12 @@ def bisect_run(args: argparse.Namespace) -> int:
 
     def _evaluate(commit: pyjj.raw.Commit):
         """Run the command against `commit`; returns (evaluation, status)."""
+        if isolated:
+            done, = _run.execute(ws, [commit], argv, discard=True, capture=False,
+                                 env={"JJ_BISECT_TARGET": commit.id.hex()},
+                                 sandbox=args.sandbox)
+            status = done.returncode or 0
+            return pyjj.bisect.evaluation_for(status), status
         env = os.environ.copy()
         # jj also sets JJ_EXECUTABLE_PATH (its own binary); there is no
         # jj binary to point at from here, so only the target travels.
@@ -69,6 +77,9 @@ def bisect_run(args: argparse.Namespace) -> int:
         return pyjj.bisect.evaluation_for(status), status
 
     def _print_search_complete():
+        if isolated:
+            print("Search complete.")
+            return
         print("Search complete. To discard any revisions created during search, run:")
         print(f"  jj op restore {initial_op[:12]}")
 
@@ -91,7 +102,8 @@ def bisect_run(args: argparse.Namespace) -> int:
                 print(f"Bisecting: at least {item.lower} revisions left to test after this "
                       f"(at least roughly {steps} steps)")
             print(f"Now evaluating: {_summary(commit)}")
-        _check_out(commit)
+        if not isolated:
+            _check_out(commit)
         evaluation, status = _evaluate(commit)
         if isinstance(item, pyjj.bisect.Candidate):
             print({
@@ -106,7 +118,8 @@ def bisect_run(args: argparse.Namespace) -> int:
         # the same settings object. A fresh one would reseed jj_lib's
         # change-id RNG and make every checked-out commit draw the same
         # id, where `jj` draws a new one each time.
-        ws, repo = _reload(settings, args)
+        if not isolated:
+            ws, repo = _reload(settings, args)
         return evaluation
 
     try:

@@ -75,6 +75,15 @@ def bisect_repo(tmp_path_factory):
     return root, env, ids
 
 
+@pytest.fixture(scope="module")
+def sandbox_works():
+    """A build sandbox may forbid the user namespace bubblewrap needs."""
+    if shutil.which("bwrap") is None:
+        return False
+    return subprocess.run(["bwrap", "--dev-bind", "/", "/", "/bin/sh", "-c", ":"],
+                          capture_output=True).returncode == 0
+
+
 @pytest.fixture
 def scripts(tmp_path_factory):
     """A directory for predicate scripts, outside any workspace."""
@@ -205,3 +214,62 @@ def test_bisect_run_verifies_endpoints_by_default(bisect_repo, scripts):
     # No search ran: no candidate was ever evaluated for the record.
     assert "Bisecting:" not in result.stdout
     assert "Now evaluating:" not in result.stdout
+
+
+def _head_op(root, env):
+    return run_pyjj(root, env, "op", "log", "--ignore-working-copy", "--no-graph", "-n", "1",
+                    "-T", "{{ id }}").stdout
+
+
+@pytest.mark.parametrize("flag", ["--isolated", "--sandbox"])
+def test_bisect_run_leaves_the_workspace_alone(bisect_repo, scripts, flag, sandbox_works):
+    """The same answer as the checkout in the workspace, with `@`, the
+    files on disk and the operation log untouched. A sandboxed command
+    sees the checkout at the workspace's path, and no `.jj` there."""
+    root, env, ids = bisect_repo
+    if flag == "--sandbox" and not sandbox_works:
+        pytest.skip("bubblewrap cannot make a sandbox here")
+    (root / "n.txt").write_text("mine")
+    seen = scripts / "seen"
+    script = write_script(scripts, "check.py", f"""
+import os, pathlib, sys
+pathlib.Path("left-behind").write_text("x")
+with open({str(seen)!r}, "a") as out:
+    print(os.getcwd(), os.path.exists(".jj"), file=out)
+sys.exit(int(pathlib.Path("n.txt").read_text()) >= 3)
+""")
+    assert run_pyjj(root, env, "status").returncode == 0
+    before = _head_op(root, env)
+    result = run_pyjj(root, env, "bisect", "run", "--range", f"{ids[0]}..{ids[-1]}", flag,
+                      "--", sys.executable, script)
+    assert result.returncode == 0, result.stderr
+    assert "The first bad revision is: " in result.stdout
+    assert ids[3][:8] in result.stdout.splitlines()[-1]
+    assert _head_op(root, env) == before
+    assert (root / "n.txt").read_text() == "mine"
+    assert not (root / "left-behind").exists()
+    places = set(seen.read_text().splitlines())
+    if flag == "--sandbox":
+        assert places == {f"{root.resolve()} False"}
+    else:
+        assert places == {f"{root.resolve() / '.jj/run/default/1/working_copy'} False"}
+
+
+def test_a_sandboxed_command_that_does_not_exist_is_not_a_bad_revision(
+        bisect_repo, sandbox_works):
+    """bwrap exits 1 for it, which would bisect to a wrong answer."""
+    root, env, ids = bisect_repo
+    if not sandbox_works:
+        pytest.skip("bubblewrap cannot make a sandbox here")
+    result = run_pyjj(root, env, "bisect", "run", "--range", f"{ids[0]}..{ids[-1]}",
+                      "--sandbox", "./no-such-program")
+    assert result.returncode == 1
+    assert "no program `./no-such-program` to run" in result.stderr
+
+
+def test_sandbox_without_bwrap_refuses(bisect_repo, tmp_path):
+    root, env, ids = bisect_repo
+    result = run_pyjj(root, {**env, "PATH": str(tmp_path)}, "run", "-r", ids[1], "--sandbox",
+                      sys.executable)
+    assert result.returncode == 1
+    assert "needs `bwrap`" in result.stderr

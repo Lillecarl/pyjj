@@ -8,6 +8,13 @@ build --release`.
 from __future__ import annotations
 
 import argparse
+from typing import Final
+
+
+SANDBOX_HELP: Final = (
+    "Show the command its checkout at the workspace's own path, through "
+    "bubblewrap (bwrap), so that build caches holding absolute paths stay "
+    "valid. .jj and .git are hidden from it (pyjj-only)")
 
 
 def add_parsers(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
@@ -51,4 +58,5 @@ def add_parsers(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> Non
                    help="What the command sees in each revision: the "
                         "workspace's sparse patterns (copy, the default), "
                         "the whole tree (full), or nothing (empty)")
+    p.add_argument("--sandbox", action="store_true", help=SANDBOX_HELP)
     p.set_defaults(_handler="pyjj_cli.commands.run:run")

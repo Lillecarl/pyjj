@@ -1876,6 +1876,12 @@ Current state:
   else (`copy` resolves to the invoking workspace's own patterns in
   the CLI) those patterns -- re-applied on every acquisition, so a
   reused slot narrows again instead of keeping the last run's files.
+  `pyjj/run.py` drives them, for `run` and for `bisect run --isolated`
+  (`discard=True`). `--sandbox` wraps the command in bubblewrap with the
+  slot bound over the workspace root. The bind hides `.jj` and `.git`:
+  bind `.jj` back in and a `jj` inside snapshots the slot's files into
+  the user's `@`. bwrap's own failures exit 1, a "bad" revision to a
+  bisect, so `_check_sandbox` and `_check_program` rule them out first.
 - **Writing a run's results back**: `Transaction.run_rewrite(targets,
   new_trees, restore_descendants=False)` takes `{commit_id_hex: TreeId}`
   and drives `transform_descendants` with jj's four cases. By default a

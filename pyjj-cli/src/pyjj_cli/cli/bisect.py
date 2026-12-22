@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import argparse
 
+from .run import SANDBOX_HELP
+
 
 def add_parsers(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     p_bisect = sub.add_parser("bisect", help="Find a bad revision by bisection")
@@ -17,6 +19,13 @@ def add_parsers(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> Non
                        help="Find the first good revision instead")
     p_run.add_argument("--trust-endpoints", dest="trust_endpoints", action="store_true",
                        help="Skip the pre-bisection checks")
+    p_run.add_argument("--isolated", action="store_true",
+                       help="Test each revision in a scratch checkout under .jj/run, as "
+                            "`pyjj run` does: the working copy and the operation log stay "
+                            "as they are. The checkout is not a workspace, so a command "
+                            "that runs jj itself does not work there (pyjj-only)")
+    p_run.add_argument("--sandbox", action="store_true",
+                       help=f"{SANDBOX_HELP}. Implies --isolated")
     # `dest` must not be "command": the top-level subparser already owns
     # that name, and reusing it overwrites the dispatch key.
     p_run.add_argument("cmd", nargs="?", metavar="COMMAND",

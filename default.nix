@@ -137,7 +137,8 @@ let
         jj
         pkgs.gitMinimal
         pkgs.openssh
-      ];
+      ]
+      ++ lib.optional pkgs.stdenv.hostPlatform.isLinux pkgs.bubblewrap;
       text = ''
         export PYJJ_PARITY_JJ="${lib.getExe jj}"
         export PYTHONDONTWRITEBYTECODE=1

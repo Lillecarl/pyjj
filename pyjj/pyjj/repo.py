@@ -1045,7 +1045,8 @@ class Repo:
     def bisect(self, revisions: RevsetLike,
                test: Sequence[str] | Callable[[Commit], bool | None], *,
                find_good: bool = False, trust_endpoints: bool = False,
-               check_out: bool = True) -> Bisected[Commit]:
+               check_out: bool = True, isolated: bool = False,
+               sandbox: bool = False) -> Bisected[Commit]:
         """`jj bisect run --range REVISIONS`: find the first bad commit.
 
         `test` judges one revision. A function returns `True` for good,
@@ -1061,13 +1062,22 @@ class Repo:
         one operation each, as jj does; without it nothing is written,
         and a function reads the commit itself. `find_good` looks for
         the first good revision instead.
+
+        `isolated` runs an argv in a scratch checkout, as `run_each` does,
+        in place of the workspace: ``@`` stays, and nothing is written.
+        `sandbox` does that too, and shows the command the checkout at the
+        workspace's own path (see `run_each`).
         """
         self._check_live("bisect")
+        isolated = isolated or sandbox
+        if isolated and callable(test):
+            raise _session.PyjjError("isolated runs a command; a function reads "
+                                     "the commit itself, with check_out=False")
         bisector = _bindings.Bisector(self.raw, self.settings, [_text(revisions)])
         root = self.root
 
         def evaluate(item: _bisect.Check | _bisect.Candidate) -> _bisect.Evaluation:
-            if check_out:
+            if check_out and not isolated:
                 with self._inner.atomic(
                         f"Updated to revision {item.commit.id.hex()} for bisection") as atomic:
                     atomic.new(item.commit)
@@ -1076,6 +1086,11 @@ class Repo:
                 verdict = test(commit)
                 evaluation: _bisect.Evaluation = (
                     "skip" if verdict is None else "good" if verdict else "bad")
+            elif isolated:
+                done, = _run.execute(self.workspace, [item.commit], test, discard=True,
+                                     capture=False, env={"JJ_BISECT_TARGET": commit.id},
+                                     sandbox=sandbox)
+                evaluation = _bisect.evaluation_for(done.returncode or 0)
             else:
                 env = {**os.environ, "JJ_BISECT_TARGET": commit.id}
                 evaluation = _bisect.evaluation_for(
@@ -1809,7 +1824,7 @@ class Transaction:
                  keep_changes: bool = False, ignore_changes: bool = False,
                  restore_descendants: bool = False, subdirectory: str = "",
                  sparse: _run.Sparse = "copy", clean: bool = False,
-                 jobs: int | None = None) -> Ran:
+                 jobs: int | None = None, sandbox: bool = False) -> Ran:
         """`jj run`: run `command` in a scratch checkout of each
         revision, by default `revsets.run` (every mutable ancestor of
         ``@``), and keep the tree each run leaves.
@@ -1824,7 +1839,10 @@ class Transaction:
         content instead of rebasing it onto the new trees.
 
         Checkouts live under ``.jj/run`` and persist between runs;
-        `clean` wipes them first, and `jobs` sizes the pool.
+        `clean` wipes them first, and `jobs` sizes the pool. `sandbox`
+        shows an argv its checkout at the workspace's own path, through
+        bubblewrap, so that build caches holding absolute paths stay
+        valid; ``.jj`` and ``.git`` are hidden from it.
         """
         if ignore_changes and restore_descendants:
             raise _session.PyjjError("ignore_changes cannot go with restore_descendants")
@@ -1848,7 +1866,7 @@ class Transaction:
             self._repo.workspace, [c.raw for c in targets], action,
             jobs=_run.jobs(self.settings, jobs), clean=clean,
             sparse=_run.sparsity(self._repo.workspace, sparse), subdir=subdirectory,
-            keep_changes=keep_changes)
+            keep_changes=keep_changes, sandbox=sandbox)
         done: list[_run.Outcome] = []
         trees: dict[str, _bindings.TreeId] = {}
         for outcome in outcomes:
