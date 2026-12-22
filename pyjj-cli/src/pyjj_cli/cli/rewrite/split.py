@@ -10,7 +10,7 @@ if TYPE_CHECKING:
 
 def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     p = sub.add_parser("split", help="Split a revision in two")
-    p.add_argument("-r", "--revision", default=None, metavar="REVSETS",
+    p.add_argument("-r", "--revision", default=None, metavar="REVSET",
                    help="Revision to split (default: @)")
     p.add_argument("-p", "--parallel", dest="parallel", action="store_true",
                    default=False,

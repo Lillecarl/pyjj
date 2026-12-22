@@ -40,10 +40,23 @@ import os
 import re
 import subprocess
 
+from typing import TYPE_CHECKING, Final
+
 from markdown_it import MarkdownIt
 
 from cli_surface_excluded import (EXCLUDED_COMMANDS, EXCLUDED_FLAGS,
                                   excluded_flags)
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+    from markdown_it.token import Token
+
+#: The key positional arguments share in `jj_values`; no flag is named so.
+ARGUMENTS: Final = "(arguments)"
+
+#: A value name in help: ``--revision <REVSET>``.
+_VALUE_NAME = re.compile(r"<([^>]+)>")
 
 # jj writes the help text after an em dash, and the alias list before it.
 _EM_DASH = "—"
@@ -128,9 +141,49 @@ def jj_surface(jj_bin: str | None = None) -> dict[str, set[str]]:
 def parse_markdown_help(page: str, prog: str) -> dict[str, set[str]]:
     """`jj_surface`'s reading of one `util markdown-help` page, whose
     headings name commands as `prog ...`."""
+    surface: dict[str, set[str]] = {}
+    for command, token in _argument_items(page, prog):
+        flags = surface.setdefault(command, set())
+        if token is not None:
+            flags |= _flags_from_item(token)
+    return surface
+
+
+def jj_values(jj_bin: str | None = None) -> dict[str, dict[str, str | None]]:
+    """{subcommand path: {flag spelling: the value name its help shows}}.
+
+    `None` for a flag that takes no value. Positional arguments come
+    under `ARGUMENTS`, their names joined in order.
+    """
+    jj_bin = jj_bin or os.environ.get("PYJJ_PARITY_JJ") or "jj"
+    page = subprocess.run([jj_bin, "--no-pager", "util", "markdown-help"],
+                          capture_output=True, text=True, check=True).stdout
+    values: dict[str, dict[str, str | None]] = {}
+    for command, token in _argument_items(page, "jj"):
+        names = values.setdefault(command, {})
+        if token is None:
+            continue
+        spans = []
+        for child in token.children or []:
+            if child.type == "text" and _EM_DASH in child.content:
+                break
+            if child.type == "code_inline":
+                spans.append(child.content)
+        shown = _VALUE_NAME.search(" ".join(spans))
+        value = shown.group(1) if shown else None
+        if spans and spans[0].startswith("<"):
+            names[ARGUMENTS] = " ".join(filter(None, [names.get(ARGUMENTS), value]))
+        else:
+            names.update(dict.fromkeys(_flags_from_item(token), value))
+    return values
+
+
+def _argument_items(page: str, prog: str) -> Iterator[tuple[str, Token | None]]:
+    """Each argument or option a `util markdown-help` page declares, with
+    its command. A command also comes once with `None`, so that one
+    without arguments shows."""
     tokens = MarkdownIt().parse(page)
 
-    surface: dict[str, set[str]] = {}
     current: str | None = None
     heading_level: str | None = None
     section: str | None = None
@@ -155,7 +208,7 @@ def parse_markdown_help(page: str, prog: str) -> dict[str, set[str]]:
             text = token.content.strip()
             if text.startswith(f"`{prog}") and text.endswith("`"):
                 current = text[1:-1].removeprefix(prog).strip()
-                surface.setdefault(current, set())
+                yield current, None
             continue
         if heading_level == "h6":
             # `###### **Options:**` -- which of a subcommand's three
@@ -179,20 +232,51 @@ def parse_markdown_help(page: str, prog: str) -> dict[str, set[str]]:
             previous = tokens[index - 1]
             if previous.type == "paragraph_open" and index >= 2 \
                     and tokens[index - 2].type == "list_item_open":
-                surface[current] |= _flags_from_item(token)
-    return surface
+                yield current, token
 
 
 def pyjj_surface() -> dict[str, set[str]]:
-    """The same shape, walked out of pyjj-cli's own `argparse` tree."""
+    """`jj_surface`'s shape, walked out of pyjj-cli's own `argparse` tree."""
+    return {path: {flag for action in actions for flag in action.option_strings}
+            for path, actions in _pyjj_actions().items()}
+
+
+def pyjj_values() -> dict[str, dict[str, str | None]]:
+    """`jj_values`' shape, from the same tree."""
+    values: dict[str, dict[str, str | None]] = {}
+    for path, actions in _pyjj_actions().items():
+        names = values.setdefault(path, {})
+        for action in actions:
+            value = None if action.nargs == 0 else str(action.metavar or action.dest.upper())
+            if action.option_strings:
+                names.update(dict.fromkeys(action.option_strings, value))
+            elif action.help != argparse.SUPPRESS:
+                names[ARGUMENTS] = " ".join(filter(None, [names.get(ARGUMENTS), value]))
+    return values
+
+
+def wrong_values(jj_bin: str | None = None) -> dict[str, dict[str, list[str | None]]]:
+    """Where the two help pages name an argument's value differently, as
+    `{subcommand: {flag: [jj's, pyjj's]}}`."""
+    py = pyjj_values()
+    found: dict[str, dict[str, list[str | None]]] = {}
+    for command, names in jj_values(jj_bin).items():
+        for flag, value in names.items():
+            if flag in py.get(command, {}) and py[command][flag] != value:
+                found.setdefault(command, {})[flag] = [value, py[command][flag]]
+    return found
+
+
+def _pyjj_actions() -> dict[str, list[argparse.Action]]:
+    """{subcommand path: its arguments}, for every pyjj-cli command."""
     from pyjj_cli.__main__ import build_parser
     from pyjj_cli.cli.command_line import add_globals
 
-    surface: dict[str, set[str]] = {}
+    found: dict[str, list[argparse.Action]] = {}
     seen: set[int] = set()
 
     def walk(parser: argparse.ArgumentParser, path: str) -> None:
-        flags: set[str] = set()
+        actions: list[argparse.Action] = []
         for action in parser._actions:
             if isinstance(action, argparse._SubParsersAction):
                 for name, sub in action.choices.items():
@@ -204,14 +288,14 @@ def pyjj_surface() -> dict[str, set[str]]:
                     seen.add(id(sub))
                     walk(sub, f"{path} {name}".strip())
                 continue
-            flags |= set(action.option_strings)
-        surface[path] = flags
+            actions.append(action)
+        found[path] = actions
 
     parser = build_parser()
     # `command_line.scan` reads these, so the bare parser lacks them.
     add_globals(parser)
     walk(parser, "")
-    return surface
+    return found
 
 
 def compare(jj_bin: str | None = None) -> dict[str, object]:

@@ -258,14 +258,17 @@ _BY_METAVAR = {
     "OPERATION": operations,
     "BOOKMARK": bookmarks,
     "BOOKMARKS": bookmarks,
+    "BOOKMARK[@REMOTE]": bookmarks,
     "TAG": tags,
     "TAGS": tags,
+    "TAG[@REMOTE]": tags,
     "REMOTE": remotes,
     "REMOTES": remotes,
     "TEMPLATE": templates,
     "FILESETS": filesets,
     "PATHS": filesets,
     "WORKSPACE": workspaces,
+    "WORKSPACES": workspaces,
 }
 
 # A positional with no metavar of its own, named by what it holds.
@@ -290,10 +293,6 @@ _NAMES_BY_COMMAND = {
     "templates": saved_templates,
 }
 
-# Two bookmark subcommands name a remote bookmark rather than a local
-# one, since tracking is what they turn on and off.
-_REMOTE_BOOKMARK_SUBCOMMANDS = ("track", "untrack")
-
 
 def _for(action: argparse.Action, words: list[str]) -> Callable[..., list[str]] | None:
     """The completer for one argument, or `None` if nothing fits.
@@ -307,10 +306,6 @@ def _for(action: argparse.Action, words: list[str]) -> Callable[..., list[str]] 
         return _BY_DEST[action.dest]
     if action.dest not in ("name", "names"):
         return None
-    if len(words) > 1 and words[1] == "bookmark":
-        if words[-1] in _REMOTE_BOOKMARK_SUBCOMMANDS:
-            return bookmarks
-        return local_bookmarks
     return _NAMES_BY_COMMAND.get(words[1]) if len(words) > 1 else None
 
 

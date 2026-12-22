@@ -215,7 +215,7 @@ def add_whitespace_flags(parser: argparse.ArgumentParser,
 
 
 def add_context_flag(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--context", type=int, default=None, metavar="NUM",
+    parser.add_argument("--context", type=int, default=None, metavar="CONTEXT",
                         help="Number of lines of context to show")
 
 

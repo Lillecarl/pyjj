@@ -33,17 +33,17 @@ def add_parsers(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> Non
     p_fchmod = file_sub.add_parser("chmod", help="Sets or removes the executable bit for paths in the repo")
     add_revision_flag(p_fchmod, dest="revision", default="@", help="Revision to update (default: @)")
     p_fchmod.add_argument("mode", choices=["n", "x", "normal", "executable"], help="n: non-executable, x: executable")
-    p_fchmod.add_argument("paths", nargs="+", help="Paths to update")
+    p_fchmod.add_argument("paths", nargs="+", metavar="FILESETS", help="Paths to update")
     add_flags(p_fchmod, [Flag.TRIAL])
     p_fchmod.set_defaults(_handler="pyjj_cli.commands.file.chmod:file_chmod")
 
     p_ftrack = file_sub.add_parser("track", help="Start tracking specified paths in the working copy")
-    p_ftrack.add_argument("paths", nargs="+", help="Paths to track")
+    p_ftrack.add_argument("paths", nargs="+", metavar="FILESETS", help="Paths to track")
     add_flags(p_ftrack, [Flag.INCLUDE_IGNORED])
     p_ftrack.set_defaults(_handler="pyjj_cli.commands.file.track:file_track")
 
     p_funtrack = file_sub.add_parser("untrack", help="Stop tracking specified paths in the working copy")
-    p_funtrack.add_argument("paths", nargs="+", help="Paths to untrack")
+    p_funtrack.add_argument("paths", nargs="+", metavar="FILESETS", help="Paths to untrack")
     p_funtrack.set_defaults(_handler="pyjj_cli.commands.file.untrack:file_untrack")
 
     p_fsearch = file_sub.add_parser("search", help="Search for content in files")

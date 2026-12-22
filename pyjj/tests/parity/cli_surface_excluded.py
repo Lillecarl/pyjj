@@ -45,6 +45,17 @@ for _command in ("absorb", "commit", "split", "squash", "restore"):
 del _command
 
 
+#: Value names that differ from jj's on purpose: `{subcommand: {flag:
+#: reason}}`. clap makes jj's from the field name where nobody chose one.
+_OPERATION_VALUE = (
+    "jj prints the option's own name again. `OPERATION` says what to pass, "
+    "and it is what makes the shell complete operation ids.")
+EXCLUDED_VALUES: dict[str, dict[str, str]] = {
+    "": dict.fromkeys(("--at-operation", "--at-op"), _OPERATION_VALUE),
+    "operation diff": dict.fromkeys(("-f", "--from", "-t", "--to"), _OPERATION_VALUE),
+}
+
+
 def excluded_flags(command: str) -> set[str]:
     return set(EXCLUDED_FLAGS.get(command, {}))
 

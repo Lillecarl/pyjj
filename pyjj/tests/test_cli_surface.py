@@ -19,6 +19,7 @@ from pathlib import Path
 
 import pytest
 
+from cli_surface_excluded import EXCLUDED_VALUES
 from parity import cli_surface
 
 BASELINE = Path(__file__).parent / "parity" / "cli_surface_baseline.json"
@@ -82,6 +83,19 @@ def test_no_stale_exclusions():
     ledger then quietly under-reports.
     """
     assert cli_surface.stale_exclusions() == []
+
+
+def test_an_argument_names_its_value_as_jj_does():
+    """`git push --help` once said `--named NAME@REV` where the parser
+    takes `NAME=REVISION`. jj's help is the second opinion, and an
+    exclusion that no longer differs is stale."""
+    wrong = {(command, flag): names
+             for command, flags in cli_surface.wrong_values().items()
+             for flag, names in flags.items()}
+    excluded = {(command, flag) for command, flags in EXCLUDED_VALUES.items() for flag in flags}
+    assert {key: names for key, names in wrong.items() if key not in excluded} == {}
+    assert excluded <= set(wrong)
+    assert cli_surface.jj_values()["split"]["-r"] == "REVSET", "the reading itself works"
 
 
 def test_pyjj_surface_covers_its_own_commands():

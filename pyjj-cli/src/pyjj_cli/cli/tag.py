@@ -41,10 +41,12 @@ def add_parsers(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> Non
     p_tag_delete.add_argument("names", nargs="+", help="Tags to delete")
     p_tag_delete.set_defaults(_handler="pyjj_cli.commands.tag.tag_delete:tag_delete")
     p_tag_track = tag_sub.add_parser("track", help="Start tracking given remote tags")
-    p_tag_track.add_argument("names", nargs="+", help="Tags to track")
+    p_tag_track.add_argument("names", nargs="+", metavar="TAG[@REMOTE]",
+                       help="Tags to track")
     _add_remotes(p_tag_track)
     p_tag_track.set_defaults(_handler="pyjj_cli.commands.tag.tag_track:tag_track")
     p_tag_untrack = tag_sub.add_parser("untrack", help="Stop tracking given remote tags")
-    p_tag_untrack.add_argument("names", nargs="+", help="Tags to untrack")
+    p_tag_untrack.add_argument("names", nargs="+", metavar="TAG[@REMOTE]",
+                       help="Tags to untrack")
     _add_remotes(p_tag_untrack)
     p_tag_untrack.set_defaults(_handler="pyjj_cli.commands.tag.tag_untrack:tag_untrack")

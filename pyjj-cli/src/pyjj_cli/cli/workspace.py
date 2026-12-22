@@ -44,13 +44,14 @@ def add_parsers(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> Non
                                "new workspace (pyjj-only)")
     p_ws_add.set_defaults(_handler="pyjj_cli.commands.workspace.workspace_add:workspace_add")
     p_ws_forget = ws_sub.add_parser("forget", help="Stop tracking a workspace")
-    p_ws_forget.add_argument("names", nargs="*", help="Workspaces to forget (default: the current one)")
+    p_ws_forget.add_argument("names", nargs="*", metavar="WORKSPACES",
+                             help="Workspaces to forget (default: the current one)")
     p_ws_forget.set_defaults(_handler="pyjj_cli.commands.workspace.workspace_forget:workspace_forget")
     p_ws_list = ws_sub.add_parser("list", help="List workspaces")
     add_flags(p_ws_list, [Flag.TEMPLATE])
     p_ws_list.set_defaults(_handler="pyjj_cli.commands.workspace.workspace_list:workspace_list")
     p_ws_rename = ws_sub.add_parser("rename", help="Renames the current workspace")
-    p_ws_rename.add_argument("new_name", help="New workspace name")
+    p_ws_rename.add_argument("new_name", metavar="NEW_WORKSPACE_NAME", help="New workspace name")
     p_ws_rename.set_defaults(_handler="pyjj_cli.commands.workspace.workspace_rename:workspace_rename")
     p_ws_root = ws_sub.add_parser("root", help="Show the workspace root directory")
     p_ws_root.add_argument("--name", default=None, metavar="NAME",
@@ -59,7 +60,8 @@ def add_parsers(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> Non
     p_ws_update = ws_sub.add_parser("update-stale", help="Update a workspace that has become stale")
     p_ws_update.set_defaults(_handler="pyjj_cli.commands.workspace.workspace_update_stale:workspace_update_stale")
     p_ws_remove = ws_sub.add_parser("remove", help="Remove a workspace and its files from disk")
-    p_ws_remove.add_argument("names", nargs="+", help="Workspaces to remove")
+    p_ws_remove.add_argument("names", nargs="+", metavar="WORKSPACES",
+                             help="Workspaces to remove")
     p_ws_remove.set_defaults(_handler="pyjj_cli.commands.workspace.remove:workspace_remove")
     p_ws_clean = ws_sub.add_parser(
         "clean",
