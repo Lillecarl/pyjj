@@ -14,6 +14,7 @@ from ...formatter import Line, render_block, separate
 from ..common import (
     CommandError,
     _summary_bookmarks,
+    _summary_tags,
     _commit_body_spans,
     _commit_glyph,
     _commit_header_spans,
@@ -35,6 +36,7 @@ from ..common import (
     read_repo,
     use_color,
 )
+from ..graph_log import GraphLog
 
 if TYPE_CHECKING:
     import argparse
@@ -133,20 +135,19 @@ def evolog(args: argparse.Namespace) -> int:
     jinja_template = (None if builtin or not given
                       else _resolve_template(settings, ws, args, "evolog"))
 
-    # The graph is drawn by jj's own renderer, which takes a row's whole
-    # text at once. Rows arrive in order and it is stateful, so every
-    # row goes through it, including the ones a template renders.
-    renderer = None if (no_graph or dot) else pyjj.raw.GraphRenderer()
     dot_labels: dict[str, str] = {}
     dot_attrs: dict[str, dict[str, str]] = {}
     coloured = use_color(settings)
+    graph = (None if no_graph or dot
+             else GraphLog(settings, "evolog commit node", coloured=coloured))
     # jj's `current_working_copy` asks about this workspace alone,
     # which is what makes a row bold and its glyph an `@`.
     current_wc = repo.view().get(ws.workspace_name)
     wc_hexes = {current_wc} if current_wc else set()
-    # A version that still carries a bookmark says so, exactly as a
-    # `log` row does.
+    # A version that still carries a bookmark or a tag says so, exactly
+    # as a `log` row does.
     bookmarks_by_commit = _summary_bookmarks(repo)
+    tags_by_commit = _summary_tags(repo)
     immutable = _immutable_ids(repo, settings,
                                [entry.commit for entry in entries])
     sys.stdout.flush()
@@ -180,15 +181,11 @@ def evolog(args: argparse.Namespace) -> int:
             patch = "" if not with_diff else _patch_bytes(
                 args, ws, settings, repo, entry, formats,
             ).decode("utf-8", "surrogateescape")
-            if no_graph or renderer is None:
+            if graph is None:
                 _write(text + "\n" + patch)
                 return
-            glyph = render_block([[(_commit_glyph(kind), kind)]],
-                                 "evolog commit node", coloured)
-            # renderdag drops a trailing newline, so a row with a patch
-            # under it reads the same as jj's own buffer.
-            _write(renderer.next_row(hex_id, edges, glyph,
-                                     f"{text}\n{patch}" if patch else text))
+            _write(graph.row(hex_id, edges, _commit_glyph(kind), kind,
+                             f"{text}\n{patch}" if patch else text))
 
         if jinja_template is not None:
             rendered = _render_or_error(
@@ -201,12 +198,13 @@ def evolog(args: argparse.Namespace) -> int:
             continue
 
         names = bookmarks_by_commit.get(hex_id, [])
+        tags = tags_by_commit.get(hex_id, [])
         if builtin:
             header = _commit_header_spans(repo, settings, commit, kw="commit",
-                                          bookmarks=names)
+                                          bookmarks=names, tags=tags)
         else:
             header = _commit_header_spans(
-                repo, settings, commit, kw="commit", bookmarks=names,
+                repo, settings, commit, kw="commit", bookmarks=names, tags=tags,
                 author=commit.author.name or commit.author.email or "",
                 timestamp=_format_timestamp(commit.committer.timestamp,
                                             century=False))

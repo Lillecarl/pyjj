@@ -432,7 +432,12 @@ and emits one row, rather than prefixing each line itself.
 commit's parents become its children. Reversing the drawn rows instead
 leaves a merge's fork pointing the wrong way.
 
-Three commands draw one: `log`, `op diff` and `evolog`. `evolog`'s
+`commands/graph_log.py` holds the drawing: `GraphLog(settings, labels)`
+reads `ui.graph.style`, `log_edges` puts jj's `(elided revisions)` node
+where a revset leaves commits out. Never build a `GraphRenderer` in a
+command.
+
+Four commands draw one: `log`, `op log`, `op diff` and `evolog`. `evolog`'s
 graph is easy to miss, because a rewrite chain is a line and only a
 squash forks it -- a commit with two predecessors. jj groups those rows
 before drawing them (`TopoGroupedGraph`) and applies `--limit`

@@ -1900,6 +1900,8 @@ def test_op_abandon_old_operations(pair: RepoPair) -> None:
     ["bookmark", "set", "main", "-r", rev("two")],
     ["abandon", rev("one")], ["workspace", "forget"],
 ], ids=lambda argv: argv[0])
+@pytest.mark.covers("", "--no-integrate-operation")
+@pytest.mark.covers("operation integrate")
 def test_no_integrate_operation_leaves_the_log_alone(pair: RepoPair, argv) -> None:
     """The write waits outside the operation log, with git's refs and the
     files untouched, until `op integrate` takes it in."""
@@ -1926,6 +1928,7 @@ def test_no_integrate_operation_leaves_the_log_alone(pair: RepoPair, argv) -> No
     ["git", "init", "../third"], ["git", "export"], ["git", "import"],
     ["git", "push", "--all"], ["op", "abandon", "@--"],
 ], ids=" ".join)
+@pytest.mark.covers("", "--ignore-working-copy", "--at-op")
 def test_what_a_global_flag_cannot_go_with(pair: RepoPair, argv, flags) -> None:
     chain(pair)
     pair.op(jj=[*argv, *flags], any_exit=True)

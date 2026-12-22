@@ -46,6 +46,7 @@ from ..common import (
     _short_id,
     _short_id_spans,
     _summary_bookmarks,
+    _summary_tags,
     command,
     dot_attribute,
     print_error,
@@ -54,6 +55,7 @@ from ..common import (
     unpushed,
     use_color,
 )
+from ..graph_log import GraphLog, log_edges
 
 if TYPE_CHECKING:
     import argparse
@@ -82,7 +84,7 @@ _DOT_CATALOGUE = (
     "author", "author_name", "author_email",
     "datetime", "datetime_full",
     "subject", "description", "description_full",
-    "bookmarks", "remote_bookmarks", "unpushed_bookmarks",
+    "bookmarks", "remote_bookmarks", "unpushed_bookmarks", "tags",
     "is_wc", "is_current_wc", "is_root",
     "files", "diff",
 )
@@ -287,6 +289,7 @@ def log(args: argparse.Namespace) -> int:
         # What a row shows: jj's `bookmarks` keyword, with unsynced remote
         # names and `??`/`*`. Templates and DOT keep the local names.
         shown_by_commit = _summary_bookmarks(repo)
+        tags_by_commit = _summary_tags(repo)
         immutable = _immutable_ids(repo, settings,
                                   [node.commit for node in nodes])
 
@@ -318,7 +321,9 @@ def log(args: argparse.Namespace) -> int:
                                                  _BUILTINS))
         short_year = not _spans_millennia(nodes)
 
-        renderer = None if (no_graph or dot) else pyjj.raw.GraphRenderer()
+        graph = (None if no_graph or dot
+                 else GraphLog(settings, "log commit node", coloured=coloured))
+        synthetic = bool(settings.get_bool("ui.log-synthetic-elided-nodes"))
         dot_labels: dict[str, str] = {}
         dot_attrs: dict[str, dict[str, str]] = {}
         # One pass over the remote refs, not one per row.
@@ -332,11 +337,12 @@ def log(args: argparse.Namespace) -> int:
             kind = _commit_kind(repo, commit, wc_ids, immutable)
             names = sorted(bookmarks_by_commit.get(hex_id, []))
             shown = shown_by_commit.get(hex_id, [])
+            tags = tags_by_commit.get(hex_id, [])
 
             if dot_fields:
                 dot_attrs[hex_id] = _dot_attributes(
                     repo, settings, args, ws, commit,
-                    _context(repo, settings, commit, names, short_year,
+                    _context(repo, settings, commit, names, tags, short_year,
                              hex_id in all_wc_ids, hex_id in wc_ids),
                     dot_fields, paths, names, dot_remotes)
 
@@ -358,23 +364,22 @@ def log(args: argparse.Namespace) -> int:
                         args, ws, settings, _diff_base(repo, settings, commit),
                         commit, paths, formats,
                     ).decode("utf-8", "surrogateescape")
-                if no_graph or renderer is None:
+                if graph is None:
                     head, _, rest = text.partition("\n")
                     out = head + "\n"
                     for line in rest.splitlines():
                         out += f"  {line}\n" if indent else f"{line}\n"
                     _write(out + patch)
                     return
-                glyph = render_block([[(_commit_glyph(kind), kind)]],
-                                     "log commit node", coloured)
-                # renderdag drops a trailing newline, so the row reads the
-                # same with a patch under it as jj's own buffer does.
-                _write(renderer.next_row(hex_id, edges, glyph,
-                                         f"{text}\n{patch}" if patch else text))
+                drawn, elided = log_edges(edges, synthetic=synthetic)
+                _write(graph.row(hex_id, drawn, _commit_glyph(kind), kind,
+                                 f"{text}\n{patch}" if patch else text))
+                for target in elided:
+                    _write(graph.elided(target))
 
             if jinja_template is not None:
                 rendered = _render_or_error(jinja_template, _context(
-                    repo, settings, commit, names, short_year,
+                    repo, settings, commit, names, tags, short_year,
                     hex_id in all_wc_ids, hex_id in wc_ids))
                 if rendered is None:
                     return 1
@@ -393,7 +398,7 @@ def log(args: argparse.Namespace) -> int:
                                "immutable")], indent=False)
                 else:
                     emit([Line(_commit_header_spans(repo, settings, commit,
-                                                    bookmarks=shown,
+                                                    bookmarks=shown, tags=tags,
                                                     working_copies=workspaces),
                                kind),
                           Line(_commit_body_spans(repo, settings, commit), kind)],
@@ -401,9 +406,12 @@ def log(args: argparse.Namespace) -> int:
             else:
                 # pyjj-cli names the workspace on any working-copy row,
                 # whether or not the repository has a second one.
-                own = shown + ([f"{names_by_hex[hex_id]}@"]
-                               if hex_id in all_wc_ids else [])
-                emit(_default_lines(repo, settings, commit, kind, own,
+                own = [f"{names_by_hex[hex_id]}@"] if hex_id in all_wc_ids else []
+                refs = [_ref_name_spans(name, label)
+                        for label, group in (("bookmarks", shown), ("tags", tags),
+                                             ("bookmarks", own))
+                        for name in group]
+                emit(_default_lines(repo, settings, commit, kind, refs,
                                     root, short_year))
 
         if dot:
@@ -425,7 +433,7 @@ def log(args: argparse.Namespace) -> int:
         return 0
 
 
-def _default_lines(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, commit: pyjj.raw.Commit, kind: str, names: Sequence[str], root: bool,
+def _default_lines(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, commit: pyjj.raw.Commit, kind: str, refs: Sequence[list[tuple[str, str]]], root: bool,
                    short_year: bool) -> list[Line]:
     """pyjj-cli's own row: the author's name, and a two-digit year.
 
@@ -438,7 +446,6 @@ def _default_lines(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings,
         commit.id.hex(),
         repo.shortest_commit_id_prefix_len(commit.id, settings),
         "commit_id")
-    refs = [_ref_name_spans(name, "bookmarks") for name in names]
     if root:
         # The root commit has no author and no timestamp worth
         # printing: the epoch reads as a 1970 commit nobody made.
@@ -466,7 +473,7 @@ def _default_lines(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings,
     ]
 
 
-def _context(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, commit: pyjj.raw.Commit, names: Sequence[str], short_year: bool, is_wc: bool,
+def _context(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, commit: pyjj.raw.Commit, names: Sequence[str], tags: Sequence[str], short_year: bool, is_wc: bool,
              is_current_wc: bool) -> dict[str, object]:
     """What a user's own Jinja template can name.
 
@@ -503,6 +510,7 @@ def _context(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, commi
         "bookmarks": names,
         "bookmarks_str": " ".join(names),
         "bookmarks_display": " ".join(names),
+        "tags": tags,
         "datetime": _local(commit.author.timestamp, fmt),
         "datetime_display": _local(commit.author.timestamp, fmt),
         "datetime_full": _local(commit.committer.timestamp,

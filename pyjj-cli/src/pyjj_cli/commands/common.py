@@ -2781,26 +2781,37 @@ def _bookmarks_by_commit(repo: pyjj.raw.ReadonlyRepo, remotes: bool = False) -> 
 
 
 def _summary_bookmarks(repo: ReadableRepo) -> dict[str, list[str]]:
-    """jj's `bookmarks` keyword per commit, keyed by hex commit id: the
-    local bookmarks, and each remote one unless it is tracked and at the
-    local one's target. An untracked `main@origin` shows even where
+    """jj's `bookmarks` keyword per commit, keyed by hex commit id."""
+    return _summary_refs(repo.bookmarks(), repo.remote_bookmarks())
+
+
+def _summary_tags(repo: ReadableRepo) -> dict[str, list[str]]:
+    """jj's `tags` keyword per commit, keyed by hex commit id."""
+    return _summary_refs(repo.tags(), repo.remote_tags())
+
+
+def _summary_refs(
+    local: Sequence[pyjj.raw.Bookmark | pyjj.raw.Tag],
+    remote_refs: Sequence[pyjj.raw.RemoteBookmark | pyjj.raw.RemoteTag],
+) -> dict[str, list[str]]:
+    """The local names, and each remote one unless it is tracked and at
+    the local one's target. An untracked `main@origin` shows even where
     `main` points too.
     """
-    local = repo.bookmarks()
-    by_name = {b.name: b for b in local}
-    local_targets = {b.name: list(b.target_ids) for b in local}
-    remotes: dict[str, list[pyjj.raw.RemoteBookmark]] = {}
-    for remote in repo.remote_bookmarks():
+    by_name = {ref.name: ref for ref in local}
+    local_targets = {ref.name: list(ref.target_ids) for ref in local}
+    remotes: dict[str, list[pyjj.raw.RemoteBookmark | pyjj.raw.RemoteTag]] = {}
+    for remote in remote_refs:
         remotes.setdefault(remote.name, []).append(remote)
     by_commit: dict[str, list[str]] = {}
     for name in sorted(set(local_targets) | set(remotes)):
-        bookmark = by_name.get(name)
-        if bookmark is not None:
+        ref = by_name.get(name)
+        if ref is not None:
             # jj's `CommitRef` display: `??` when conflicted, else `*` when a
             # tracked remote is elsewhere; never both.
             synced = all(not r.tracked or list(r.target_ids) == local_targets[name]
                          for r in remotes.get(name, []))
-            sigil = "??" if bookmark.has_conflict else "" if synced else "*"
+            sigil = "??" if ref.has_conflict else "" if synced else "*"
             for target in local_targets[name]:
                 by_commit.setdefault(target.hex(), []).append(pyjj.ref_names.symbol(name) + sigil)
         for remote in sorted(remotes.get(name, []), key=lambda r: r.remote):
@@ -3060,7 +3071,7 @@ def _change_id_spans(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSetting
 
 
 def _ref_name_spans(name: str, label: str) -> list[Span]:
-    """One name from `_summary_bookmarks`, labelled as jj's `CommitRef`:
+    """One name from `_summary_refs`, labelled as jj's `CommitRef`:
     the name under `<label> name`, a `??` or `*` sigil under `label`."""
     bare = name.removesuffix("??").removesuffix("*")
     spans: list[Span] = [(bare, f"{label} name")]

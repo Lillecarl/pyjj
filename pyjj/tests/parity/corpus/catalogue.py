@@ -28,6 +28,9 @@ _R = dict(fixture="remote", normalize=("remote",))
 # both sides resolve the same way.
 _COMPACT = "builtin_log_compact"
 
+# A revset with a hole in the middle of the chain.
+_GAPS = '@ | description(glob:"base*")'
+
 # The scripted diff formatter the harness registers. `--tool` runs an
 # external program to print the diff, so the corpus needs one whose
 # output is the same in two repositories: this one names relative paths
@@ -209,6 +212,18 @@ CATALOGUE: tuple[Entry, ...] = (
     E("log-fileset", ("log", "-T", _COMPACT, "two.txt"), colour="bytes"),
     E("log-fileset-patch", ("log", "-T", _COMPACT, "-p", "one.txt", "two.txt"),
       colour="bytes"),
+    E("log-tags", ("log", "-T", _COMPACT), fixture="tags", colour="bytes"),
+    # The rows a revset leaves out stand as one elided node, unless
+    # `ui.log-synthetic-elided-nodes` is off: then the line is dashed.
+    E("log-elided", ("log", "-T", _COMPACT, "-r", _GAPS), colour="bytes"),
+    E("log-elided-reversed", ("log", "-T", _COMPACT, "--reversed", "-r", _GAPS), colour="bytes"),
+    E("log-elided-dashed", ("log", "--config", "ui.log-synthetic-elided-nodes=false",
+                            "-T", _COMPACT, "-r", _GAPS), colour="bytes"),
+    E("log-elided-merge", ("log", "-T", _COMPACT, "-r", "@ | root()"),
+      fixture="conflict", colour="bytes"),
+    *(E(f"log-style-{style}", ("log", "--config", f"ui.graph.style={style}", "-T", _COMPACT),
+        fixture="conflict", colour="bytes")
+      for style in ("square", "ascii", "ascii-large")),
     # `--count` prints no rows, so it needs no template to agree.
     E("log-count", ("log", "--count"), claims=("log", "--count"),
       colour="bytes"),
@@ -222,6 +237,11 @@ CATALOGUE: tuple[Entry, ...] = (
       reason="rows share `log`'s divergence, and every row names an "
              "operation, whose id is repo-local",
       normalize=("op_ids",), claims=("evolog",)),
+    E("evolog-ascii", ("evolog", "--config", "ui.graph.style=ascii", "-T", _EVO), **_E),
+    E("op-log-ascii", ("op", "log", "--config", "ui.graph.style=ascii"), colour="bytes", **_OP),
+    E("op-diff-ascii", ("op", "diff", "--config", "ui.graph.style=ascii"),
+      fixture="rewritten_stack", colour="bytes",
+      normalize=("op_ids", "ago", "root", "host", "prog")),
     # The entry above cannot hold the drawing: its rows diverge on
     # purpose, so nothing compares them. A shared builtin name is a
     # template string both engines resolve, which makes the rows agree

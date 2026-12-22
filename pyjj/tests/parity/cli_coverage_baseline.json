@@ -1,10 +1,8 @@
 {
   "": [
-    "--at-op",
     "--at-operation",
     "--color",
     "--debug",
-    "--ignore-working-copy",
     "--no-pager",
     "--quiet",
     "--repository",
@@ -98,9 +96,6 @@
   "git remote rename": [
     "(command)"
   ],
-  "help": [
-    "(command)"
-  ],
   "next": [
     "--no-edit",
     "-e",
@@ -110,9 +105,6 @@
     "(command)"
   ],
   "operation abandon": [
-    "(command)"
-  ],
-  "operation integrate": [
     "(command)"
   ],
   "parallelize": [
@@ -130,10 +122,7 @@
     "-r"
   ],
   "sign": [
-    "(command)",
-    "--key",
-    "--revision",
-    "-r"
+    "--revision"
   ],
   "simplify-parents": [
     "--revision",

@@ -1,0 +1,6 @@
+@  yqymtrmq alice@example.com 2001-02-03 09:35:06 f966b4d0
+│  two
+◆  movruppx alice@example.com 2001-02-03 09:35:06 main v1 42ad4b07
+│  one
+~  (elided revisions)
+◆  zzzzzzzz root() 00000000

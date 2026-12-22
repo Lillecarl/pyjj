@@ -23,6 +23,7 @@ from ..common import (
     read_repo,
     use_color,
 )
+from ..graph_log import GraphLog
 from .op_diff import print_operation_diff
 
 if TYPE_CHECKING:
@@ -157,20 +158,6 @@ def render_operation(op: pyjj.raw.Operation, current: bool, shape: str | None, t
     return render_block(lines, base, coloured)
 
 
-def render_node(current: bool, prefix: str, coloured: bool) -> str:
-    """The graph glyph of an operation, jj's `op_log_node` template.
-
-    The glyph is its own render: jj labels it `node` under the command,
-    and the label sits before `current_operation` rather than after it,
-    so the two stacks pick different rules.
-    """
-    if current:
-        line = [("@", ("current_operation",))]
-    else:
-        line = [("○", ())]
-    return render_block([line], (prefix, "operation", "node"), coloured)
-
-
 def _op_diff_text(args: argparse.Namespace, settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace, repo: pyjj.raw.ReadonlyRepo, op: pyjj.raw.Operation) -> str:
     """One operation's own diff, as the text that sits under its row.
 
@@ -278,7 +265,7 @@ def op_log(args: argparse.Namespace) -> int:
                 sys.stdout.write(body(op_id))
             return 0
 
-        renderer = pyjj.raw.GraphRenderer()
+        graph = GraphLog(settings, "op_log operation node", coloured=coloured)
         for op_id, edges in items:
             # An edge to an operation outside the set is not drawn: under
             # `--limit` the oldest row shown still has a parent, and jj
@@ -287,7 +274,7 @@ def op_log(args: argparse.Namespace) -> int:
             text = render_operation(by_id[op_id], current, shape, template,
                                     "op_log", coloured)
             patch = body(op_id)
-            sys.stdout.write(renderer.next_row(
-                op_id, edges, render_node(current, "op_log", coloured),
+            sys.stdout.write(graph.row(
+                op_id, edges, "@" if current else "○", "current_operation" if current else "",
                 f"{text}\n{patch}" if patch else text))
         return 0

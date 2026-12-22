@@ -1,0 +1,11 @@
+@     lzpvzwso alice@example.com 2001-02-03 09:35:06 ecada373 (conflict)
+|\    (empty) merge
+| \
+|  o  yqymtrmq alice@example.com 2001-02-03 09:35:06 5394e145
+|  |  two
+o  |  movruppx alice@example.com 2001-02-03 09:35:06 7c7289b3
+| /   one
+|/
+o  supuptlt alice@example.com 2001-02-03 09:35:06 f4051b5f
+|  base
++  zzzzzzzz root() 00000000

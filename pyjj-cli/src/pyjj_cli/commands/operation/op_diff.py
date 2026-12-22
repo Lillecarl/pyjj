@@ -34,6 +34,7 @@ from ..common import (
     use_color,
     write_tx,
 )
+from ..graph_log import GraphLog
 
 if TYPE_CHECKING:
     import argparse
@@ -215,7 +216,8 @@ def _changed_commits(fmt: Formatter, out: TextIO, repo: pyjj.raw.ReadonlyRepo, s
     # renderdag takes a finished string, so each row renders into its
     # own buffer rather than through the stream above.
     by_id = {_change_key(change).hex(): change for change in result.changes}
-    renderer = pyjj.raw.GraphRenderer()
+    graph = GraphLog(settings, "op_diff commit node", coloured=coloured,
+                     ascii_nodes=False)
     for node in result.graph:
         node_id = node.commit.id.hex()
         edges = [(edge.target.hex(), edge.edge_type) for edge in node.edges]
@@ -224,8 +226,8 @@ def _changed_commits(fmt: Formatter, out: TextIO, repo: pyjj.raw.ReadonlyRepo, s
         # The patch goes into the same buffer as the row, so the graph
         # column runs down beside it, as it does for `log` and `evolog`.
         body = patch(change)
-        out.write(renderer.next_row(
-            node_id, edges, "○", f"{text}\n{body}" if body else text))
+        out.write(graph.row(
+            node_id, edges, "○", "", f"{text}\n{body}" if body else text))
 
 
 def _elided_count(estimate: tuple[int, int | None]) -> str | None:

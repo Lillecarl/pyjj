@@ -1,0 +1,4 @@
+@  lzpvzwso alice@example.com 2001-02-03 09:35:06 ecada373 (conflict)
+│  (empty) merge
+~  (elided revisions)
+◆  zzzzzzzz root() 00000000
