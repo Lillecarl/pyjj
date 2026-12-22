@@ -20,8 +20,7 @@ if TYPE_CHECKING:
 @command
 def file_chmod(args: argparse.Namespace) -> int:
     with write_tx(args) as (settings, ws, repo, tx):
-        rev = getattr(args, "revision", "@")
-        commit = _resolve_one(repo, settings, rev)
+        commit = target = _resolve_one(repo, settings, args.revision)
         mode = getattr(args, "mode", "x")
         executable = mode in ("x", "executable")
         _check_rewritable(tx, settings, [commit])
@@ -31,5 +30,6 @@ def file_chmod(args: argparse.Namespace) -> int:
             # Each path builds on the last write: two rewrites of one
             # commit leave its change divergent.
             commit = tx.set_executable(commit, path, executable).write(repo)
-        _finish(tx, f"chmod {rev}", settings, ws, repo, trial=args)
+        _finish(tx, f"make paths {'executable' if executable else 'non-executable'} "
+                    f"in commit {target.id.hex()}", settings, ws, repo, trial=args)
         return 0

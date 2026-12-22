@@ -1,4 +1,4 @@
-"""bookmark subcommand: bookmark."""
+"""bookmark subcommands: create, set, move, delete, forget, rename, list."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import sys
 from typing import TYPE_CHECKING
 
 import pyjj
+from pyjj.ref_names import GIT_REMOTE, symbols
 
 from ..common import (
     CommandError,
@@ -20,7 +21,7 @@ from ..common import (
     _resolve_template,
     _select_refs,
     _sort_ref_items,
-    print_error,
+    command,
     read_repo,
     write_tx,
 )
@@ -30,204 +31,170 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
 
-def bookmark(args: argparse.Namespace) -> int:
-    """`jj bookmark` dispatch — create/set/delete/forget/list/move/rename."""
-    cmd = getattr(args, "bookmark_command", None)
-    # list is read-only, no snapshot needed beyond _load
-    if cmd == "list":
-        try:
-            with read_repo(args) as (_settings, ws, repo):
-                template = _resolve_template(_settings, ws, args, "bookmark_list")
-                items = _ref_list_items(repo, _settings, args, "bookmark")
-                _sort_ref_items(repo, _settings, items, args, "bookmark")
-                with _formatter(_settings) as fmt:
-                    for ref, tracked in items:
-                        _print_ref(repo, _settings, ref, template, tracked,
-                                   fmt=fmt)
-                return 0
-        except (pyjj.JjError, CommandError) as e:
-            print_error(e)
-            return 1
-    if cmd == "create":
-        try:
-            with write_tx(args) as (settings, ws, repo, tx):
-                target = _resolve_one(repo, settings, args.revision)
-                for name in args.names:
-                    if repo.get_bookmark(name) is not None:
-                        raise CommandError(
-                            f"Bookmark already exists: {name} "
-                            "(use `bookmark set` to move it)"
-                        )
-                    tx.set_bookmark(name, target.id)
-                _warn_empty_target(repo, target)
-                Status(tx, settings).commit(
-                    f"Created {len(args.names)} bookmarks pointing to ", target)
-                _finish(tx, f"create bookmark {', '.join(args.names)} "
-                            f"pointing to commit {target.id.hex()}",
-                        settings, ws, repo)
-        except (pyjj.JjError, CommandError) as e:
-            print_error(e)
-            return 1
+@command
+def bookmark_list(args: argparse.Namespace) -> int:
+    with read_repo(args) as (settings, ws, repo):
+        template = _resolve_template(settings, ws, args, "bookmark_list")
+        items = _ref_list_items(repo, settings, args, "bookmark")
+        _sort_ref_items(repo, settings, items, args, "bookmark")
+        with _formatter(settings) as fmt:
+            for ref, tracked in items:
+                _print_ref(repo, settings, ref, template, tracked, fmt=fmt)
         return 0
-    if cmd == "set":
-        try:
-            with write_tx(args) as (settings, ws, repo, tx):
-                target = _resolve_one(repo, settings, args.revision)
-                names = list(getattr(args, "names", None) or [])
-                backwards = []
-                for name in names:
-                    existing = repo.get_bookmark(name)
-                    targets: list[pyjj.raw.CommitId] = list(existing.target_ids) if existing else []
-                    if not _is_fast_forward(repo, settings, targets, target.id):
-                        backwards.append(name)
-                _warn_backwards(backwards)
-                _warn_empty_target(repo, target)
-                tracked = {r.name for r in repo.remote_bookmarks()
-                           if r.tracked and r.remote != "git"}
-                created = moved = 0
-                for name in dict.fromkeys(names):
-                    existing = repo.get_bookmark(name)
-                    if existing is None and name not in tracked:
-                        created += 1
-                    elif existing is None or list(existing.target_ids) != [target.id]:
-                        moved += 1
-                for name in names:
-                    tx.set_bookmark(name, target.id)
-                status = Status(tx, settings)
-                if created:
-                    status.commit(f"Created {created} bookmarks pointing to ", target)
-                if moved:
-                    status.commit(f"Moved {moved} bookmarks to ", target)
-                _finish(tx, f"point bookmark {', '.join(names)} to commit "
-                            f"{target.id.hex()}", settings, ws, repo)
-        except (pyjj.JjError, CommandError) as e:
-            print_error(e)
-            return 1
+
+
+@command(catch=(pyjj.PyjjError,))
+def bookmark_create(args: argparse.Namespace) -> int:
+    with write_tx(args) as (settings, ws, repo, tx):
+        target = _resolve_one(repo, settings, args.revision)
+        for name in args.names:
+            pyjj.bookmark_moves.ensure_new(repo, name, exists_hint=(
+                "Use `jj bookmark set` to update it."))
+        _warn_empty_target(repo, target)
+        for name in args.names:
+            _warn(pyjj.bookmark_moves.create(tx, settings, name, target.id))
+        Status(tx, settings).commit(
+            f"Created {len(args.names)} bookmarks pointing to ", target)
+        _finish(tx, f"create bookmark {symbols(args.names)} pointing to commit {target.id.hex()}",
+                settings, ws, repo)
         return 0
-    if cmd in ("delete", "forget"):
-        try:
-            with write_tx(args) as (settings, ws, repo, tx):
-                if cmd == "forget":
-                    include_remotes = bool(getattr(args, "include_remotes", False))
-                    remotes_by_name: dict[str, list[str]] = {}
-                    for remote_bm in repo.remote_bookmarks():
-                        remotes_by_name.setdefault(remote_bm.name, []).append(
-                            remote_bm.remote)
-                    forgotten_local = 0
-                    forgotten_remote = 0
-                    # jj forgets a name with only remote refs too.
-                    local = {b.name for b in repo.bookmarks()}
-                    matched = _select_refs(
-                        args.names, local | set(remotes_by_name), "bookmark")
-                    for name in matched:
-                        if name in local:
-                            tx.delete_bookmark(name)
-                            forgotten_local += 1
-                        for remote in remotes_by_name.get(name, []):
-                            if include_remotes:
-                                tx.remove_remote_bookmark(remote, name)
-                                forgotten_remote += 1
-                            elif remote != "git":
-                                # Plain forget untracks instead of removing;
-                                # the git-tracking remote cannot be untracked.
-                                tx.git_untrack_remote_bookmark(remote, name)
-                    if not matched:
-                        print("No bookmarks to forget.", file=sys.stderr)
-                        return 0
-                    if forgotten_local:
-                        print(f"Forgot {forgotten_local} local bookmarks.",
-                              file=sys.stderr)
-                    if forgotten_remote:
-                        print(f"Forgot {forgotten_remote} remote bookmarks.",
-                              file=sys.stderr)
-                    _finish(tx, f"forget bookmark {pyjj.ref_names.symbols(matched)}",
-                            settings, ws, repo)
-                    return 0
-                matched = _select_refs(
-                    args.names, (b.name for b in repo.bookmarks()), "bookmark")
-                if not matched:
-                    print("No bookmarks to delete.", file=sys.stderr)
-                    return 0
-                for name in matched:
-                    tx.delete_bookmark(name)
-                print(f"Deleted {len(matched)} bookmarks.", file=sys.stderr)
-                # jj names every bookmark it matched, and says which of the
-                # two commands ran -- `delete` and `forget` differ.
-                _finish(tx, f"{cmd} bookmark {', '.join(matched)}",
-                        settings, ws, repo)
-        except (pyjj.JjError, CommandError) as e:
-            print_error(e)
-            return 1
+
+
+@command
+def bookmark_set(args: argparse.Namespace) -> int:
+    with write_tx(args) as (settings, ws, repo, tx):
+        target = _resolve_one(repo, settings, args.revision)
+        created: set[str] = set()
+        moved = 0
+        backwards = []
+        for name in args.names:
+            existing = repo.get_bookmark(name)
+            old = [] if existing is None else list(existing.target_ids)
+            if existing is None and not pyjj.bookmark_moves.is_tracked(repo, name):
+                created.add(name)
+            elif old != [target.id]:
+                moved += 1
+            if not _is_fast_forward(repo, settings, old, target.id):
+                backwards.append(name)
+        _warn_backwards(backwards)
+        _warn_empty_target(repo, target)
+        for name in args.names:
+            if name in created:
+                _warn(pyjj.bookmark_moves.create(tx, settings, name, target.id))
+            else:
+                tx.set_bookmark(name, target.id)
+        status = Status(tx, settings)
+        if created:
+            status.commit(f"Created {len(created)} bookmarks pointing to ", target)
+        if moved:
+            status.commit(f"Moved {moved} bookmarks to ", target)
+        _finish(tx, _point_description(args.names, target), settings, ws, repo)
         return 0
-    if cmd == "rename":
-        try:
-            with write_tx(args) as (settings, ws, repo, tx):
-                notices = pyjj.bookmark_moves.rename(
-                    tx, args.old, args.new, remotes=repo.remote_bookmarks(),
-                    overwrite=getattr(args, "overwrite_existing", False))
-                if args.old == args.new:
-                    return 0
-                _finish(tx, pyjj.bookmark_moves.rename_description(args.old, args.new),
-                        settings, ws, repo)
-            for notice in notices:
-                print(f"Warning: {notice.warning}", file=sys.stderr)
-                if notice.hint:
-                    print(f"Hint: {notice.hint}", file=sys.stderr)
-        except (pyjj.JjError, pyjj.PyjjError, CommandError) as e:
-            print_error(e)
-            return 1
+
+
+@command
+def bookmark_move(args: argparse.Namespace) -> int:
+    if not args.names and not args.from_:
+        raise CommandError("bookmark move requires bookmark names or --from", exit_code=2)
+    with write_tx(args) as (settings, ws, repo, tx):
+        target = _resolve_one(repo, settings, args.to)
+        bookmarks = repo.bookmarks()
+        if args.from_:
+            sources = {c.id.hex() for c in _resolve_all(repo, settings, args.from_)}
+            bookmarks = [b for b in bookmarks if any(i.hex() in sources for i in b.target_ids)]
+        if args.names:
+            # The names are checked against every bookmark: one that
+            # `--from` leaves out still exists.
+            matched = _select_refs(args.names, (b.name for b in repo.bookmarks()), "bookmark")
+            bookmarks = [b for b in bookmarks if b.name in matched]
+        moving = [b for b in bookmarks if list(b.target_ids) != [target.id]]
+        if not moving:
+            print("No bookmarks to update.", file=sys.stderr)
+            return 0
+        _warn_backwards([b.name for b in moving if not _is_fast_forward(
+            repo, settings, b.target_ids, target.id)])
+        _warn_empty_target(repo, target)
+        for bookmark in moving:
+            tx.set_bookmark(bookmark.name, target.id)
+        Status(tx, settings).commit(f"Moved {len(moving)} bookmarks to ", target)
+        if len(moving) > 1 and not args.names:
+            print("Hint: Specify bookmark by name to update just one of the bookmarks.",
+                  file=sys.stderr)
+        _finish(tx, _point_description([b.name for b in moving], target), settings, ws, repo)
         return 0
-    if cmd == "move":
-        try:
-            with write_tx(args) as (settings, ws, repo, tx):
-                names = list(getattr(args, "names", None) or [])
-                froms = list(getattr(args, "from_", None) or [])
-                if not names and not froms:
-                    print("Error: bookmark move requires bookmark names or --from",
-                          file=sys.stderr)
-                    return 2
-                target = _resolve_one(repo, settings, args.to)
-                source_ids = set()
-                if froms:
-                    source_ids = {c.id.hex()
-                                  for c in _resolve_all(repo, settings, froms)}
-                bookmarks = repo.bookmarks()
-                if names:
-                    # A name is a pattern, so one argument can move a set.
-                    matched = _select_refs(
-                        names, (b.name for b in bookmarks), "bookmark")
-                    bookmarks = [b for b in bookmarks if b.name in set(matched)]
-                to_move = []
-                for bookmark in bookmarks:
-                    if froms and not any(i.hex() in source_ids
-                                         for i in bookmark.target_ids):
-                        continue
-                    if [i.hex() for i in bookmark.target_ids] == [target.id.hex()]:
-                        # Already there. Not an error, and not a move either.
-                        continue
-                    to_move.append(bookmark)
-                if not to_move:
-                    print("No bookmarks to update.", file=sys.stderr)
-                    return 0
-                _warn_backwards([b.name for b in to_move
-                                 if not _is_fast_forward(repo, settings,
-                                                         b.target_ids, target.id)])
-                _warn_empty_target(repo, target)
-                for bookmark in to_move:
-                    tx.set_bookmark(bookmark.name, target.id)
-                Status(tx, settings).commit(f"Moved {len(to_move)} bookmarks to ", target)
-                if len(to_move) > 1 and not names:
-                    print("Hint: Specify bookmark by name to update just one of "
-                          "the bookmarks.", file=sys.stderr)
-                _finish(tx, "point bookmark "
-                            f"{', '.join(b.name for b in to_move)} to commit "
-                            f"{target.id.hex()}", settings, ws, repo)
-        except (pyjj.JjError, CommandError) as e:
-            print_error(e)
-            return 1
+
+
+@command
+def bookmark_delete(args: argparse.Namespace) -> int:
+    with write_tx(args) as (settings, ws, repo, tx):
+        matched = _select_refs(args.names, (b.name for b in repo.bookmarks()), "bookmark")
+        if not matched:
+            print("No bookmarks to delete.", file=sys.stderr)
+            return 0
+        for name in matched:
+            tx.delete_bookmark(name)
+        print(f"Deleted {len(matched)} bookmarks.", file=sys.stderr)
+        _finish(tx, f"delete bookmark {symbols(matched)}", settings, ws, repo)
         return 0
-    print("usage: pyjj bookmark {create,set,delete,forget,list,move,rename}", file=sys.stderr)
-    return 2
+
+
+@command
+def bookmark_forget(args: argparse.Namespace) -> int:
+    """Drop bookmarks without marking them deleted for the next push.
+    Their remote ones stop being tracked, or go too with
+    `--include-remotes`."""
+    with write_tx(args) as (settings, ws, repo, tx):
+        remotes: dict[str, list[str]] = {}
+        for ref in repo.remote_bookmarks():
+            remotes.setdefault(ref.name, []).append(ref.remote)
+        local = {b.name for b in repo.bookmarks()}
+        # A name with only remote bookmarks counts too.
+        matched = _select_refs(args.names, local | set(remotes), "bookmark")
+        if not matched:
+            print("No bookmarks to forget.", file=sys.stderr)
+            return 0
+        forgotten_remote = 0
+        for name in matched:
+            if name in local:
+                tx.delete_bookmark(name)
+            for remote in remotes.get(name, ()):
+                if args.include_remotes:
+                    tx.remove_remote_bookmark(remote, name)
+                    forgotten_remote += 1
+                elif remote != GIT_REMOTE:
+                    # The Git-tracking remote cannot be untracked.
+                    tx.git_untrack_remote_bookmark(remote, name)
+        if forgotten := len(local.intersection(matched)):
+            print(f"Forgot {forgotten} local bookmarks.", file=sys.stderr)
+        if forgotten_remote:
+            print(f"Forgot {forgotten_remote} remote bookmarks.", file=sys.stderr)
+        _finish(tx, f"forget bookmark {symbols(matched)}", settings, ws, repo)
+        return 0
+
+
+@command(catch=(pyjj.PyjjError,))
+def bookmark_rename(args: argparse.Namespace) -> int:
+    with write_tx(args) as (settings, ws, repo, tx):
+        notices = pyjj.bookmark_moves.rename(
+            tx, args.old, args.new, remotes=repo.remote_bookmarks(),
+            overwrite=args.overwrite_existing)
+        if args.old == args.new:
+            return 0
+        _finish(tx, pyjj.bookmark_moves.rename_description(args.old, args.new),
+                settings, ws, repo)
+        _warn(notices)
+        return 0
+
+
+def _point_description(names: Sequence[str], target: pyjj.raw.Commit) -> str:
+    return f"point bookmark {symbols(names)} to commit {target.id.hex()}"
+
+
+def _warn(notices: Sequence[pyjj.bookmark_moves.Notice]) -> None:
+    for notice in notices:
+        print(f"Warning: {notice.warning}", file=sys.stderr)
+        if notice.hint:
+            print(f"Hint: {notice.hint}", file=sys.stderr)
 
 
 def _warn_empty_target(repo: pyjj.raw.ReadonlyRepo, target: pyjj.raw.Commit) -> None:
@@ -241,13 +208,12 @@ def _warn_backwards(names: Sequence[str]) -> None:
     """jj 0.48 moves a bookmark backwards or sideways with this warning;
     `--allow-backwards` is a hidden no-op."""
     if names:
-        print("Warning: Moving bookmarks backwards or sideways: "
-              f"{', '.join(names)}", file=sys.stderr)
+        print(f"Warning: Moving bookmarks backwards or sideways: {symbols(names)}",
+              file=sys.stderr)
 
 
 def _is_fast_forward(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings,
-    old_ids: Sequence[pyjj.raw.CommitId], new_id: pyjj.raw.CommitId,
-) -> bool:
+                     old_ids: Sequence[pyjj.raw.CommitId], new_id: pyjj.raw.CommitId) -> bool:
     """Whether moving a bookmark from `old_ids` to `new_id` only goes
     forward.
 

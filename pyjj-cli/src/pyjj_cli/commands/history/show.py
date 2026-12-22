@@ -27,6 +27,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
 
     import pyjj
+from pyjj.ref_names import symbol
 
 @command
 def show(args: argparse.Namespace) -> int:
@@ -114,17 +115,17 @@ def _detailed_lines(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings
          (commit.change_id.reverse_hex(), "change_id")],
     ]
     if names or remote_names:
-        refs = [[(name, "local_bookmarks name")] for name in names]
-        refs += [[(name, "remote_bookmarks name"),
+        refs = [[(symbol(name), "local_bookmarks name")] for name in names]
+        refs += [[(symbol(name), "remote_bookmarks name"),
                   ("@", "remote_bookmarks"),
-                  (remote, "remote_bookmarks remote")]
+                  (symbol(remote), "remote_bookmarks remote")]
                  for name, remote in remote_names]
         lines.append([("Bookmarks: ", "")] + separate(refs))
     if tags or remote_tags:
-        refs = [[(name, "local_tags name")] for name in tags]
-        refs += [[(name, "remote_tags name"),
+        refs = [[(symbol(name), "local_tags name")] for name in tags]
+        refs += [[(symbol(name), "remote_tags name"),
                   ("@", "remote_tags"),
-                  (remote, "remote_tags remote")]
+                  (symbol(remote), "remote_tags remote")]
                  for name, remote in remote_tags]
         lines.append([("Tags     : ", "")] + separate(refs))
     lines.append([("Author   : ", "")]

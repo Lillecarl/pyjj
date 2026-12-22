@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import argparse
 
-from .flags import add_list_filter_flags, add_revision_flag
+from .flags import add_list_filter_flags, add_revision_flag, ref_name
 
 
 def _add_remotes(p: argparse.ArgumentParser) -> None:
@@ -32,7 +32,7 @@ def add_parsers(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> Non
                             help="Render each tag with this Jinja template")
     p_tag_list.set_defaults(_handler="pyjj_cli.commands.tag.tag_list:tag_list")
     p_tag_set = tag_sub.add_parser("set", aliases=["s"], help="Create or update tags")
-    p_tag_set.add_argument("names", nargs="+", help="Tags to set")
+    p_tag_set.add_argument("names", nargs="+", type=ref_name("tag"), help="Tags to set")
     add_revision_flag(p_tag_set, dest="revision", default="@", help="Revision to point at (default: @)", to_alias=True)
     p_tag_set.add_argument("--allow-move", dest="allow_move", action="store_true",
                            default=False, help="Allow moving an existing tag")

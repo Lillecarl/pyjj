@@ -118,7 +118,7 @@ impl PyRemoteBookmark {
     /// `name@remote`, the way jj writes it.
     #[getter]
     fn symbol(&self) -> String {
-        format!("{}@{}", self.name, self.remote)
+        crate::name_pattern::format_ref_symbol(&self.name, Some(&self.remote))
     }
 
     fn __repr__(&self) -> String {

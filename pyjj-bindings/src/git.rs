@@ -92,6 +92,37 @@ fn import_options(settings: &PyUserSettings) -> PyResult<GitImportOptions> {
     })
 }
 
+/// The auto-tracking half of jj's `cmd_bookmark_create`.
+pub fn auto_track_new_bookmark(
+    mut_repo: &mut MutableRepo,
+    settings: &PyUserSettings,
+    name: &str,
+) -> PyResult<Vec<String>> {
+    let name = RefName::new(name);
+    let mut existing = Vec::new();
+    for (remote, setting) in remote_settings(settings)? {
+        let expressions = [
+            (&setting.auto_track_bookmarks, "auto-track-bookmarks"),
+            (&setting.auto_track_created_bookmarks, "auto-track-created-bookmarks"),
+        ]
+        .into_iter()
+        .filter_map(|(text, field)| Some(remote_expression(&remote, text.as_ref()?, field)))
+        .collect::<PyResult<Vec<_>>>()?;
+        if !StringExpression::union_all(expressions).to_matcher().is_match(name.as_str()) {
+            continue;
+        }
+        let Some(view) = mut_repo.view().get_remote_view(&remote) else {
+            continue;
+        };
+        if view.bookmarks.contains_key(name) {
+            existing.push(remote.as_str().to_owned());
+        }
+        pollster::block_on(mut_repo.track_remote_bookmark(name.to_remote_symbol(&remote)))
+            .map_err(map_py_err)?;
+    }
+    Ok(existing)
+}
+
 fn remote_settings(settings: &PyUserSettings) -> PyResult<RemoteSettingsMap> {
     RemoteSettings::table_from_settings(&settings.0).map_err(map_py_err)
 }
@@ -700,10 +731,16 @@ pub fn fetch_all(
     Ok(result.into_stats(mut_repo))
 }
 
+/// `(name, before, after)`: one bookmark or tag of a push.
+pub type RefUpdate = (
+    String,
+    Option<crate::ids::PyCommitId>,
+    Option<crate::ids::PyCommitId>,
+);
+
 /// `jj git push`, with the caller deciding what to push.
 ///
-/// `updates` is one entry a bookmark: `(name, before, after)`, where
-/// `before` is the commit the remote is expected to hold and `after`
+/// `bookmarks` and `tags` have one entry a ref, where `before` is the commit the remote is expected to hold and `after`
 /// the one to put there. `None` on either side means the ref is absent
 /// -- `before: None` creates it, `after: None` deletes it. Git rejects
 /// the push when the remote does not hold `before`, which is how a
@@ -716,30 +753,27 @@ pub fn fetch_all(
 /// receiving side. A remote that does not advertise push options
 /// refuses the push outright.
 ///
-/// The caller decides what belongs in `updates`. Which bookmarks jj
-/// selects, and which selections it refuses, is `jj git push`'s own
-/// logic and lives in pyjj-cli.
+/// Which refs jj selects, and which selections it refuses, is `jj git
+/// push`'s own logic and lives in `pyjj.push`.
 pub fn push_updates(
     mut_repo: &mut MutableRepo,
     settings: &PyUserSettings,
     remote: &str,
-    updates: Vec<(
-        String,
-        Option<crate::ids::PyCommitId>,
-        Option<crate::ids::PyCommitId>,
-    )>,
+    bookmarks: Vec<RefUpdate>,
+    tags: Vec<RefUpdate>,
     push_options: Vec<String>,
     mut callback: Sideband,
 ) -> PyResult<PyGitPushStats> {
-    if let Some((name, _, _)) = updates.iter().find(|(_, before, after)| before == after) {
+    let mut updates = bookmarks.iter().chain(&tags);
+    if let Some((name, _, _)) = updates.find(|(_, before, after)| before == after) {
         // jj-lib panics on a (None, None) update; jj never sends one.
         return Err(pyo3::exceptions::PyValueError::new_err(format!(
             "update for `{name}` does not move it: before and after are the same"
         )));
     }
     let remote_name = RemoteName::new(remote);
-    let targets = GitPushRefTargets {
-        bookmarks: updates
+    let targets = |updates: Vec<RefUpdate>| {
+        updates
             .into_iter()
             .map(|(name, before, after)| {
                 (
@@ -747,8 +781,11 @@ pub fn push_updates(
                     Diff::new(before.map(|id| id.0), after.map(|id| id.0)),
                 )
             })
-            .collect(),
-        tags: vec![],
+            .collect()
+    };
+    let targets = GitPushRefTargets {
+        bookmarks: targets(bookmarks),
+        tags: targets(tags),
     };
 
     let subprocess_options =

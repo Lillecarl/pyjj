@@ -5,6 +5,8 @@ from __future__ import annotations
 import sys
 from typing import TYPE_CHECKING
 
+import pyjj
+
 from ..common import (
     CommandError,
     Status,
@@ -31,7 +33,7 @@ def tag_set(args: argparse.Namespace) -> int:
                 created += 1
             elif not args.allow_move:
                 raise CommandError(
-                    f"Refusing to move tag: {name}",
+                    f"Refusing to move tag: {pyjj.ref_names.symbol(name)}",
                     hints=["Use --allow-move to update existing tags."])
             elif list(existing.target_ids) != [target.id]:
                 moved += 1
@@ -47,5 +49,6 @@ def tag_set(args: argparse.Namespace) -> int:
             if moved:
                 status.commit(f"Moved {moved} tags to ", target)
 
-        _finish(tx, f"set tag {','.join(args.names)}", settings, ws, repo, report=report)
+        _finish(tx, f"set tag {pyjj.ref_names.symbols(args.names)} to commit {target.id.hex()}",
+                settings, ws, repo, report=report)
         return 0

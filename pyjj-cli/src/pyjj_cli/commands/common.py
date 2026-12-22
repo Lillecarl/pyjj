@@ -150,9 +150,9 @@ def print_error(e: BaseException) -> None:
     """`Error: <message>` on stderr, then any `Hint:` lines a binding
     error carries. Every caught error prints through here, so no command
     drops the hints jj would print."""
-    message = e.message if isinstance(e, (pyjj.JjError, CommandError)) else str(e)
-    print(f"Error: {message}", file=sys.stderr)
-    if isinstance(e, (pyjj.JjError, CommandError)):
+    hinted = isinstance(e, (pyjj.JjError, CommandError, pyjj.bookmark_moves.BookmarkExists))
+    print(f"Error: {e.message if hinted else e}", file=sys.stderr)
+    if hinted:
         for hint in e.hints:
             print(f"Hint: {_JJ_COMMAND.sub(f'`{PROG} ', hint)}", file=sys.stderr)
 
@@ -1076,10 +1076,24 @@ def _resolve_some(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings,
     return commits
 
 def _resolve_one(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, expression: str) -> pyjj.raw.Commit:
-    matches = repo.revset(settings, expression)
-    if len(matches) != 1:
-        raise CommandError(f"revset `{expression}` resolved to {len(matches)} revisions")
-    return matches[0]
+    """jj's `resolve_single_rev`."""
+    try:
+        return pyjj.session.single_commit(repo, settings, expression)
+    except pyjj.RevisionError as e:
+        raise single_revision_error(e, repo, settings) from None
+
+
+def single_revision_error(e: pyjj.RevisionError, repo: pyjj.raw.ReadonlyRepo,
+                          settings: pyjj.raw.UserSettings) -> CommandError:
+    """jj's `format_multiple_revisions_error`: the first five of the
+    commits a revset names where one is wanted."""
+    if not e.commits:
+        return CommandError(str(e))
+    shown = [f"The revset `{e.revision}` resolved to these revisions:",
+             *(f"  {_commit_summary(repo, settings, commit)}" for commit in e.commits[:5])]
+    if len(e.commits) > 5:
+        shown.append("  ...")
+    return CommandError(str(e), hints=["\n".join(shown)])
 
 def _wc_commit(repo: pyjj.raw.ReadonlyRepo, ws: pyjj.raw.Workspace):
     """This workspace's `@`; a forgotten workspace has none."""
@@ -2309,13 +2323,13 @@ def _print_ref(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, ref
 
     remote = getattr(ref, "remote", None)
     if remote is None:
-        name = [(ref.name, f"{kind} name")]
+        name = [(pyjj.ref_names.symbol(ref.name), f"{kind} name")]
     else:
-        name = [(ref.name, kind), ("@", kind), (remote, f"{kind} remote")]
+        name = [(pyjj.ref_names.symbol(ref.name), kind), ("@", kind), (pyjj.ref_names.symbol(remote), f"{kind} remote")]
     targets(ref, lambda: spans(name))
 
     for remote_ref, local_ids in tracked:
-        head = [("  ", ""), ("@", kind), (remote_ref.remote, f"{kind} remote")]
+        head = [("  ", ""), ("@", kind), (pyjj.ref_names.symbol(remote_ref.remote), f"{kind} remote")]
         # jj counts the distance only to a remote ref that exists.
         if remote_ref.target_ids or remote_ref.has_conflict:
             head += _tracking_distance_spans(repo, remote_ref.target_ids, local_ids)
@@ -2789,13 +2803,14 @@ def _summary_bookmarks(repo: ReadableRepo) -> dict[str, list[str]]:
                          for r in remotes.get(name, []))
             sigil = "??" if bookmark.has_conflict else "" if synced else "*"
             for target in local_targets[name]:
-                by_commit.setdefault(target.hex(), []).append(name + sigil)
+                by_commit.setdefault(target.hex(), []).append(pyjj.ref_names.symbol(name) + sigil)
         for remote in sorted(remotes.get(name, []), key=lambda r: r.remote):
             if remote.tracked and list(remote.target_ids) == local_targets.get(name):
                 continue
             sigil = "??" if remote.has_conflict else ""
             for target in remote.target_ids:
-                by_commit.setdefault(target.hex(), []).append(f"{name}@{remote.remote}{sigil}")
+                by_commit.setdefault(target.hex(), []).append(
+                    pyjj.ref_names.symbol(name, remote.remote) + sigil)
     return by_commit
 
 

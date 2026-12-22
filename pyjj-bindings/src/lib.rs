@@ -218,6 +218,8 @@ mod _native {
     #[pymodule_export]
     use crate::name_pattern::parse_names_or_remote_symbols;
     #[pymodule_export]
+    use crate::name_pattern::parse_ref_symbol;
+    #[pymodule_export]
     use crate::opdiff::PyModifiedChange;
     #[pymodule_export]
     use crate::opdiff::PyOperationDiff;

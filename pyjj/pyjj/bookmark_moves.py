@@ -1,4 +1,4 @@
-"""`jj bookmark rename` and `jj bookmark advance`, shared by the CLI and
+"""How jj creates, renames and advances bookmarks, shared by the CLI and
 `pyjj.Transaction`.
 
 Both read the repository as it was when the command started, as jj does,
@@ -9,22 +9,34 @@ back as a `Notice`; the CLI prints it, `pyjj.Transaction` warns with it.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING
 
-from .ref_names import select, symbol
+from .ref_names import GIT_REMOTE, select, symbol
 from .session import PyjjError
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
-    from pyjj_bindings import Bookmark, RemoteBookmark, Transaction, UserSettings
+    from pyjj_bindings import (
+        Bookmark,
+        CommitId,
+        ReadonlyRepo,
+        RemoteBookmark,
+        Transaction,
+        UserSettings,
+    )
 
-__all__ = ["Notice", "advance_description", "advancing", "rename", "rename_description",
-           "symbol"]
+__all__ = ["BookmarkExists", "Notice", "advance_description", "advancing", "create",
+           "ensure_new", "is_tracked", "rename", "rename_description", "symbol"]
 
-#: The remote a colocated repository mirrors every bookmark to. jj
-#: leaves it out of tracking decisions.
-GIT_REMOTE: Final = "git"
+
+class BookmarkExists(PyjjError):
+    """A new bookmark's name is taken. `hints` are jj's."""
+
+    def __init__(self, message: str, hint: str) -> None:
+        super().__init__(message)
+        self.message = message
+        self.hints = (hint,)
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,6 +45,34 @@ class Notice:
 
     warning: str
     hint: str | None = None
+
+
+def is_tracked(repo: ReadonlyRepo | Transaction, name: str) -> bool:
+    """Whether a real remote tracks bookmark `name`. Such a name with no
+    local bookmark was deleted, and setting it brings it back."""
+    return any(ref.name == name and ref.tracked and ref.remote != GIT_REMOTE
+               for ref in repo.remote_bookmarks())
+
+
+def ensure_new(repo: ReadonlyRepo, name: str, *, exists_hint: str) -> None:
+    """Raise `BookmarkExists` when `name` is taken, here or by a deleted
+    bookmark a remote still tracks."""
+    shown = symbol(name)
+    if repo.get_bookmark(name) is not None:
+        raise BookmarkExists(f"Bookmark already exists: {shown}", exists_hint)
+    if is_tracked(repo, name):
+        raise BookmarkExists(
+            f"Tracked remote bookmarks exist for deleted bookmark: {shown}",
+            "Use `jj bookmark set` to recreate the local bookmark. Run `jj bookmark untrack "
+            f"{shown}` to disassociate them.")
+
+
+def create(tx: Transaction, settings: UserSettings, name: str, target: CommitId) -> list[Notice]:
+    """Set the new bookmark `name`, tracked on each remote whose
+    ``auto-track-bookmarks`` or ``auto-track-created-bookmarks`` says so."""
+    tx.set_bookmark(name, target)
+    return [Notice(f"Auto-tracking bookmark that exists on the remote: {symbol(name, remote)}")
+            for remote in tx.auto_track_new_bookmark(settings, name)]
 
 
 def rename_description(old: str, new: str) -> str:

@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import argparse
 from enum import Enum, auto
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
@@ -318,7 +318,22 @@ def add_into_flag(parser: argparse.ArgumentParser, dest: str = "into", default: 
 
 
 def add_remote_flag(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--remote", dest="remote", default=None, metavar="REMOTE", help="The remote to fetch from")
+    parser.add_argument("--remote", dest="remotes", action="append", default=None, metavar="REMOTE",
+                        help="The remote(s) to push to (repeatable, a pattern)")
+
+
+def ref_name(kind: Literal["bookmark", "tag"]) -> Callable[[str], str]:
+    """The argparse type of one bookmark or tag name: a revset symbol, so
+    a name with other characters is quoted. Not for a name pattern."""
+    def parse(text: str) -> str:
+        # Building the parser must not load the bindings.
+        import pyjj
+        try:
+            return pyjj.raw.parse_ref_symbol(text, kind)
+        except pyjj.JjError as e:
+            raise argparse.ArgumentTypeError(
+                f"invalid value '{text}': {e.message}") from None
+    return parse
 
 
 def add_bookmark_flag(parser: argparse.ArgumentParser) -> None:

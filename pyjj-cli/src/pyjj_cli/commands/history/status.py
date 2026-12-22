@@ -111,8 +111,8 @@ def _collapsed_untracked(wc: pyjj.raw.Commit, untracked: list[str]) -> list[str]
 
 def _write_conflicted_bookmarks(fmt: Formatter, repo: pyjj.raw.ReadonlyRepo) -> None:
     """jj's closing warnings for conflicted local and remote bookmarks."""
-    local = [b.name for b in repo.bookmarks() if b.has_conflict]
-    remote = [f"{b.name}@{b.remote}" for b in repo.remote_bookmarks() if b.has_conflict]
+    local = [pyjj.ref_names.symbol(b.name) for b in repo.bookmarks() if b.has_conflict]
+    remote = [b.symbol for b in repo.remote_bookmarks() if b.has_conflict]
     for names, what, hint in (
         (local, "bookmarks", f"Use `{PROG} bookmark list` to see details. Use "
                              f"`{PROG} bookmark set <name> -r <rev>` to resolve."),

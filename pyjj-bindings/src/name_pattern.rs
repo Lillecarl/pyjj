@@ -83,6 +83,16 @@ pub fn parse_names_or_remote_symbols(
     Ok((patterns, symbols))
 }
 
+/// One bookmark or tag name as a command line gives it: a revset symbol,
+/// so a name with other characters is quoted. The reverse of
+/// `format_ref_symbol`. `kind` names it in the error.
+#[pyfunction]
+#[pyo3(signature = (text, kind: "typing.Literal['bookmark', 'tag']"))]
+pub fn parse_ref_symbol(text: &str, kind: &str) -> PyResult<String> {
+    revset::parse_symbol(text)
+        .map_err(|err| crate::parse_errors::pattern(&format!("{kind} name"), &err))
+}
+
 /// A bookmark or tag name as jj writes it in a message: quoted unless it
 /// reads as a plain revset symbol. With `remote`, `NAME@REMOTE`.
 #[pyfunction]

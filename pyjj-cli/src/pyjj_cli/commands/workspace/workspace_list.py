@@ -52,7 +52,7 @@ def workspace_list(args: argparse.Namespace) -> int:
             # `if(root, root.relative())` in the default template. The
             # workspace running the command shows `.`.
             current = " (current)" if name == ws.workspace_name else ""
-            spans = [(name, f"{row} name"), (f"{current}: ", row)]
+            spans = [(pyjj.ref_names.symbol(name), f"{row} name"), (f"{current}: ", row)]
             rel = ws.workspace_path(name)
             if rel is not None:
                 # `workspace_path()` is already absolute; show it

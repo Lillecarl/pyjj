@@ -95,7 +95,7 @@ def test_clone_git_checks_out_default_branch_as_a_child_commit(bare_remote, sett
 
 def test_clone_git_no_colocate(bare_remote, settings, tmp_path):
     dest = tmp_path / "clone-dest"
-    repo = pyjj.raw.Workspace.clone_git(settings, str(bare_remote), str(dest), colocate=False).repo
+    pyjj.raw.Workspace.clone_git(settings, str(bare_remote), str(dest), colocate=False)
     assert not (dest / ".git").exists()
     assert (dest / "README.md").exists()
 

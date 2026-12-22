@@ -134,9 +134,7 @@ def _ref_section(fmt: Formatter, repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw
     fmt.write("\n")
     fmt.write(f"{heading}\n")
     for change in changes:
-        name = change.name
-        if change.remote:
-            name = f"{name}@{change.remote}"
+        name = pyjj.ref_names.symbol(change.name, change.remote or None)
         fmt.write(f"{name}:\n")
         _write_lines(fmt, _target_lines(repo, settings, change.after, True,
                                         wc_id, prefix))
@@ -311,7 +309,7 @@ def print_operation_diff(args: argparse.Namespace, settings: pyjj.raw.UserSettin
         for change in result.changed_working_copies:
             fmt.write("\n")
             fmt.write("Changed working copy ")
-            fmt.write(f"{change.name}@", "working_copies")
+            fmt.write(f"{pyjj.ref_names.symbol(change.name)}@", "working_copies")
             fmt.write(":\n")
             _write_lines(fmt, _target_lines(to_repo, settings,
                                             change.after, True,

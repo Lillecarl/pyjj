@@ -218,17 +218,28 @@ impl PyReadonlyRepo {
     /// Parse and evaluate a revset expression (e.g. `"@"`, `"main"`,
     /// `"ancestors(@, 5)"`), returning matching commits in topological
     /// (children-before-parents) order. `files` keeps only the commits
-    /// that touch a path it matches, as `jj log FILESETS` does.
-    #[pyo3(signature = (settings, revision, files=None))]
+    /// that touch a path it matches, as `jj log FILESETS` does. `within`
+    /// keeps only those commits, and `variables` are names the expression
+    /// may use for a string, as `revsets.git-push` uses `remote`.
+    #[pyo3(signature = (settings, revision, files=None, *, within=None, variables=None))]
     fn revset(
         &self,
         py: Python<'_>,
         settings: &PyUserSettings,
         revision: &str,
         files: Option<crate::file::PyFileset>,
+        within: Option<Vec<PyCommitId>>,
+        variables: Option<std::collections::HashMap<String, String>>,
     ) -> PyResult<Vec<PyCommit>> {
+        let within: Option<Vec<_>> = within.map(|ids| ids.into_iter().map(|id| id.0).collect());
+        let variables: Vec<_> = variables.unwrap_or_default().into_iter().collect();
         py.detach(|| {
-            crate::revset::evaluate_revset(self, settings, revision, files.as_ref().map(|f| &f.0))
+            let scope = crate::revset::Scope {
+                files: files.as_ref().map(|f| &f.0),
+                within: within.as_deref(),
+                variables: &variables,
+            };
+            crate::revset::evaluate_revset(self, settings, revision, scope)
         })
     }
 
@@ -535,7 +546,12 @@ impl PyReadonlyRepo {
         revision: &str,
     ) -> PyResult<PyCommit> {
         py.detach(|| {
-            let mut commits = crate::revset::evaluate_revset(self, settings, revision, None)?;
+            let mut commits = crate::revset::evaluate_revset(
+                self,
+                settings,
+                revision,
+                crate::revset::Scope::default(),
+            )?;
             match commits.len() {
                 1 => Ok(commits.pop().unwrap()),
                 0 => Err(crate::errors::RevsetEvalError::new_err(format!(
@@ -1277,6 +1293,19 @@ impl PyTransaction {
         })
     }
 
+    /// Track the new bookmark `name` on each remote whose
+    /// `auto-track-bookmarks` or `auto-track-created-bookmarks` matches
+    /// it. Returns the remotes that already had a bookmark of that name.
+    fn auto_track_new_bookmark(
+        &self,
+        settings: &PyUserSettings,
+        name: &str,
+    ) -> PyResult<Vec<String>> {
+        with_mut_repo(self, |mut_repo| {
+            crate::git::auto_track_new_bookmark(mut_repo, settings, name)
+        })
+    }
+
     /// `jj bookmark untrack` equivalent for a remote bookmark.
     fn git_untrack_remote_bookmark(&self, remote: &str, bookmark: &str) -> PyResult<()> {
         with_mut_repo(self, |mut_repo| {
@@ -1922,25 +1951,31 @@ impl PyTransaction {
     /// `jj git push`: push the given bookmark updates in one go.
     ///
     /// `updates` is `(name, before, after)` a bookmark, with `None`
-    /// standing for an absent ref on either side. `push_options` is
-    /// `jj git push -o`, and `on_message` as in `git_fetch`.
-    #[pyo3(signature = (settings, remote, updates, push_options=Vec::new(), *, on_message: "collections.abc.Callable[[str, str], object] | None"=None))]
+    /// standing for an absent ref on either side, and `tags` the same for
+    /// tags. `push_options` is `jj git push -o`, and `on_message` as in
+    /// `git_fetch`.
+    #[pyo3(signature = (settings, remote, updates, push_options=Vec::new(), *, tags=Vec::new(), on_message: "collections.abc.Callable[[str, str], object] | None"=None))]
     fn git_push_updates(
         &self,
         py: Python<'_>,
         settings: &PyUserSettings,
         remote: &str,
-        updates: Vec<(
-            String,
-            Option<crate::ids::PyCommitId>,
-            Option<crate::ids::PyCommitId>,
-        )>,
+        updates: Vec<crate::git::RefUpdate>,
         push_options: Vec<String>,
+        tags: Vec<crate::git::RefUpdate>,
         on_message: Option<Py<PyAny>>,
     ) -> PyResult<crate::git::PyGitPushStats> {
         with_mut_repo_detached(py, self, |mut_repo| {
             let callback = crate::git::Sideband(on_message);
-            crate::git::push_updates(mut_repo, settings, remote, updates, push_options, callback)
+            crate::git::push_updates(
+                mut_repo,
+                settings,
+                remote,
+                updates,
+                tags,
+                push_options,
+                callback,
+            )
         })
     }
 

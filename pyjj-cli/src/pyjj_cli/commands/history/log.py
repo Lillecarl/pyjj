@@ -386,7 +386,7 @@ def log(args: argparse.Namespace) -> int:
             elif builtin:
                 # jj names another workspace's working copy in the row, and
                 # only when the repository has more than one.
-                workspaces: list[str] = ([f"{names_by_hex[hex_id]}@"]
+                workspaces: list[str] = ([f"{pyjj.ref_names.symbol(names_by_hex[hex_id])}@"]
                                          if many_workspaces and hex_id in all_wc_ids else [])
                 if root:
                     emit([Line(_commit_root_spans(repo, settings, commit),

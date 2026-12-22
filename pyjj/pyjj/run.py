@@ -21,7 +21,7 @@ import pyjj_bindings as _bindings
 from .session import PyjjError
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator, Iterable, Sequence
+    from collections.abc import Callable, Generator, Sequence
 
     from pyjj_bindings import Commit, TreeId, UserSettings, Workspace
 

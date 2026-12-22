@@ -94,6 +94,18 @@ where
     Ok(aliases_map)
 }
 
+/// What narrows a revset besides its text.
+#[derive(Clone, Copy, Default)]
+pub struct Scope<'a> {
+    /// `jj log FILESETS`: only the commits that touch a matching path.
+    pub files: Option<&'a FilesetExpression>,
+    /// Only commits among these.
+    pub within: Option<&'a [jj_lib::backend::CommitId]>,
+    /// Names the expression may use for a string, as `revsets.git-push`
+    /// uses `remote`.
+    pub variables: &'a [(String, String)],
+}
+
 /// Parses and evaluates a jj revset expression (e.g. `"@"`, `"main"`,
 /// `"ancestors(@) & ~immutable()"`) against `repo`, returning matching
 /// commits in the revset's own (topological, children-before-parents) order.
@@ -108,7 +120,7 @@ pub fn evaluate_revset(
     repo: &PyReadonlyRepo,
     settings: &PyUserSettings,
     revision: &str,
-    files: Option<&FilesetExpression>,
+    scope: Scope<'_>,
 ) -> PyResult<Vec<PyCommit>> {
     let repo_ref = repo.inner.as_ref();
     let evaluated = evaluate_user_revset(
@@ -117,7 +129,7 @@ pub fn evaluate_revset(
         &repo.workspace_name,
         settings,
         revision,
-        files,
+        scope,
     )?;
 
     let store = repo.inner.store();
@@ -145,8 +157,14 @@ pub fn evaluate_revset_mut(
     settings: &PyUserSettings,
     revision: &str,
 ) -> PyResult<Vec<crate::ids::PyCommitId>> {
-    let evaluated =
-        evaluate_user_revset(repo, workspace_root, workspace_name, settings, revision, None)?;
+    let evaluated = evaluate_user_revset(
+        repo,
+        workspace_root,
+        workspace_name,
+        settings,
+        revision,
+        Scope::default(),
+    )?;
     let ids: Vec<jj_lib::backend::CommitId> =
         pollster::block_on(evaluated.stream().try_collect()).map_err(map_revset_eval_err)?;
     Ok(ids.into_iter().map(crate::ids::PyCommitId).collect())
@@ -171,7 +189,7 @@ fn parse_user_revset(
     workspace_root: &std::path::Path,
     workspace_name: &jj_lib::ref_name::WorkspaceNameBuf,
     revision: &str,
-    files: Option<&FilesetExpression>,
+    scope: Scope<'_>,
 ) -> PyResult<Arc<revset::UserRevsetExpression>> {
     let path_converter = RepoPathUiConverter::Fs {
         cwd: settings.2.clone().unwrap_or_else(|| workspace_root.to_path_buf()),
@@ -187,7 +205,11 @@ fn parse_user_revset(
     let extensions = RevsetExtensions::new();
     let parse_context = RevsetParseContext {
         aliases_map: &aliases_map,
-        local_variables: Default::default(),
+        local_variables: scope
+            .variables
+            .iter()
+            .map(|(name, text)| (name.as_str(), revset::new_string_node(text)))
+            .collect(),
         user_email: settings.0.user_email(),
         current_time: jiff::ZonedDateTime::now(),
         // `default_ignored_remote_name` in jj's cli_util.rs: a Git-backed
@@ -203,9 +225,12 @@ fn parse_user_revset(
     let mut diagnostics = RevsetDiagnostics::new();
     let expression =
         revset::parse(&mut diagnostics, revision, &parse_context).map_err(crate::parse_errors::revset)?;
-    // `jj log FILESETS`: the paths narrow the revset, not the rows.
-    Ok(match files {
+    let expression = match scope.files {
         Some(files) => expression.filtered(revset::RevsetFilterPredicate::File(files.clone())),
+        None => expression,
+    };
+    Ok(match scope.within {
+        Some(ids) => expression.intersection(&revset::RevsetExpression::commits(ids.to_vec())),
         None => expression,
     })
 }
@@ -216,7 +241,7 @@ fn resolve_user_revset<'a>(
     workspace_name: &jj_lib::ref_name::WorkspaceNameBuf,
     settings: &PyUserSettings,
     revision: &str,
-    files: Option<&FilesetExpression>,
+    scope: Scope<'_>,
 ) -> PyResult<ResolvedRevset<'a>> {
     let expression = parse_user_revset(
         repo.store(),
@@ -224,7 +249,7 @@ fn resolve_user_revset<'a>(
         workspace_root,
         workspace_name,
         revision,
-        files,
+        scope,
     )?;
     let extensions = RevsetExtensions::new();
     let symbol_resolver = SymbolResolver::new(repo, extensions.symbol_resolvers());
@@ -328,9 +353,9 @@ fn evaluate_user_revset(
     workspace_name: &jj_lib::ref_name::WorkspaceNameBuf,
     settings: &PyUserSettings,
     revision: &str,
-    files: Option<&FilesetExpression>,
+    scope: Scope<'_>,
 ) -> PyResult<Box<dyn revset::Revset>> {
-    resolve_user_revset(repo, workspace_root, workspace_name, settings, revision, files)?
+    resolve_user_revset(repo, workspace_root, workspace_name, settings, revision, scope)?
         .evaluate()
         .map_err(map_revset_eval_err)
 }
@@ -346,8 +371,12 @@ pub fn resolve_revset(
     revision: &str,
     files: Option<&FilesetExpression>,
 ) -> PyResult<Arc<ResolvedRevsetExpression>> {
+    let scope = Scope {
+        files,
+        ..Scope::default()
+    };
     Ok(
-        resolve_user_revset(repo, workspace_root, workspace_name, settings, revision, files)?
+        resolve_user_revset(repo, workspace_root, workspace_name, settings, revision, scope)?
             .into_inner()
             .0,
     )
@@ -364,5 +393,12 @@ pub fn parse_revset(
     settings: &PyUserSettings,
     revision: &str,
 ) -> PyResult<Arc<revset::UserRevsetExpression>> {
-    parse_user_revset(store, settings, workspace_root, workspace_name, revision, None)
+    parse_user_revset(
+        store,
+        settings,
+        workspace_root,
+        workspace_name,
+        revision,
+        Scope::default(),
+    )
 }

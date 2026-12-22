@@ -110,8 +110,25 @@ class RevisionError(PyjjError, LookupError):
     """Something that has to name exactly one commit names none or
     several: a revision argument, `Revset.one`, `Commit.parent`, the
     target of a conflicted bookmark. A `LookupError`, so ``except
-    LookupError`` catches it beside `KeyError`.
+    LookupError`` catches it beside `KeyError`. `commits` holds the
+    several, and `revision` the text that names them, where known.
     """
+
+    commits: tuple[Commit, ...] = ()
+    revision: str = ""
+
+
+def single_commit(repo: ReadonlyRepo, settings: UserSettings, revision: str) -> Commit:
+    """The one commit `revision` names, in jj's words when there is none
+    or more than one."""
+    commits = repo.revset(settings, revision)
+    if len(commits) == 1:
+        return commits[0]
+    if not commits:
+        raise RevisionError(f"Revset `{revision}` didn't resolve to any revisions")
+    error = RevisionError(f"Revset `{revision}` resolved to more than one revision")
+    error.commits, error.revision = tuple(commits), revision
+    raise error
 
 
 class ConflictError(PyjjError):
