@@ -28,6 +28,15 @@ def config_home() -> Path:
     return Path(xdg) if xdg else Path.home() / ".config"
 
 
+def repo_dir(workspace_root: Path) -> Path:
+    """The repository directory. In a workspace `workspace add` made,
+    `.jj/repo` is a file that names it, relative to `.jj`."""
+    pointer = workspace_root / ".jj" / "repo"
+    if not pointer.is_file():
+        return pointer
+    return (pointer.parent / os.fsdecode(pointer.read_bytes())).resolve()
+
+
 @overload
 def config_path(workspace_root: str | None, scope: Scope, create: Literal[True]) -> Path: ...
 @overload
@@ -50,7 +59,7 @@ def config_path(workspace_root: str | None, scope: Scope, create: bool = False) 
         raise ValueError(f"the {scope} scope needs a workspace root")
     root = Path(workspace_root)
     found = pyjj_bindings.secure_config_file(
-        str(root), str(root / ".jj" / "repo"), scope, create=create)
+        str(root), str(repo_dir(root)), scope, create=create)
     if not found:
         return None
     path = Path(found)

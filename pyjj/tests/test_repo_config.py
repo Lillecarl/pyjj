@@ -329,3 +329,22 @@ def test_config_edit_requires_exactly_one_scope(repo_with_topics):
     result = _run(root, "config", "edit", "--user", "--repo", home=home)
     assert result.returncode == 2
     assert "cannot be used with" in result.stderr
+
+
+def test_a_secondary_workspace_shares_the_repo_config(repo_with_topics, tmp_path):
+    """There `.jj/repo` is a file naming the repository, not the
+    repository (#95). jj reads what pyjj wrote, and the reverse."""
+    root, home = repo_with_topics
+    second = tmp_path / "elsewhere" / "second"
+    second.parent.mkdir()
+    _run(root, "workspace", "add", str(second), home=home, check=True)
+    assert (second / ".jj" / "repo").is_file()
+
+    _run(second, "config", "set", "--repo", "foo.bar", "from-second", home=home, check=True)
+    assert _run(root, "config", "get", "foo.bar", home=home, check=True).stdout == "from-second\n"
+    paths = {_run(at, "config", "path", "--repo", home=home, check=True).stdout
+             for at in (root, second)}
+    assert len(paths) == 1
+
+    _run(second, "config", "unset", "--repo", "foo.bar", home=home, check=True)
+    assert _run(root, "config", "get", "foo.bar", home=home).returncode == 1
