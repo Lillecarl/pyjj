@@ -71,7 +71,7 @@ def test_revert_chains_two_commits_in_one_operation(session):
     with session.atomic("back out the stack") as tx:
         made = tx.revert([second.change_id.reverse_hex(),
                           first.change_id.reverse_hex()],
-                         destination=second.change_id.reverse_hex())
+                         onto=second.change_id.reverse_hex())
     assert [c.description.splitlines()[0] for c in made] == [
         'Revert "second"', 'Revert "first"']
     assert made[0].parent_ids[0].hex() == second.id.hex()

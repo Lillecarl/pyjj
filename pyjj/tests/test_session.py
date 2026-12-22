@@ -199,7 +199,7 @@ def test_later_operations_see_the_earlier_ones(session):
 def test_rebase_wants_exactly_one_placement(session):
     with pytest.raises(pyjj.PyjjError, match="exactly one"):
         with session.atomic("bad rebase") as tx:
-            tx.rebase("@", destination="@-", after="@--")
+            tx.rebase("@", onto="@-", after="@--")
     with pytest.raises(pyjj.PyjjError, match="exactly one"):
         with session.atomic("bad rebase") as tx:
             tx.rebase("@")
@@ -341,7 +341,7 @@ def test_a_conflict_discards_the_block(colliding):
     before = _state(session)
     with pytest.raises(pyjj.ConflictError, match="in conflict") as caught:
         with session.atomic("stack b on a") as tx:
-            tx.rebase("b", destination="a")
+            tx.rebase("b", onto="a")
     assert _state(session) == before
     topic_b = session.resolve("b").change_id.reverse_hex()[:12]
     assert topic_b in caught.value.change_ids
@@ -350,7 +350,7 @@ def test_a_conflict_discards_the_block(colliding):
 def test_allow_conflicts_keeps_the_result(colliding):
     session, _root, _home = colliding
     with session.atomic("stack b on a", allow_conflicts=True) as tx:
-        tx.rebase("b", destination="a")
+        tx.rebase("b", onto="a")
     assert session.reload().conflicts(), "nothing ended up conflicted"
 
 

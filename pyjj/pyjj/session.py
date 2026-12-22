@@ -9,7 +9,7 @@ commits and move a third.
 
 This module is the wrapper over it. The vocabulary is `jj`'s, because
 an agent that knows the CLI should not have to learn a second set of
-names: `revision`, `destination`, `into`, `after`, `before`,
+names: `revision`, `onto`, `into`, `after`, `before`,
 `message`, `paths`.
 
     import pyjj
@@ -608,31 +608,31 @@ class Atomic:
         return first, second
 
     def rebase(self, revisions: Revisions, *,
-               destination: Revisions | None = None,
+               onto: Revisions | None = None,
                after: Revisions | None = None,
                before: Revisions | None = None,
                whole_branch: bool = False) -> list[Commit]:
         """`jj rebase`: move commits onto new parents.
 
-        `destination` sets the parents outright; `after`/`before`
+        `onto` sets the parents outright; `after`/`before`
         insert between existing commits, as `-A`/`-B` do. Exactly one
         of the three. `whole_branch` moves each named commit's whole
         branch (`-b`) rather than the commit alone (`-r`).
         """
         given = [name for name, value in
-                 (("destination", destination), ("after", after),
+                 (("onto", onto), ("after", after),
                   ("before", before)) if value is not None]
         if len(given) != 1:
             raise PyjjError(
-                "rebase takes exactly one of destination, after or before"
+                "rebase takes exactly one of onto, after or before"
                 + (f", got {', '.join(given)}" if given else ""))
         targets = self._commits(revisions)
         ids = [commit.id for commit in targets]
         moving = set(ids)
         parents: list[CommitId] = []
         children: list[CommitId] = []
-        if destination is not None:
-            parents = [c.id for c in self._commits(destination)]
+        if onto is not None:
+            parents = [c.id for c in self._commits(onto)]
         elif after is not None:
             anchors = self._commits(after)
             parents = [c.id for c in anchors]
@@ -720,15 +720,15 @@ class Atomic:
         return written
 
     def revert(self, revisions: Revisions, *,
-               destination: Revision = "@") -> list[Commit]:
+               onto: Revision = "@") -> list[Commit]:
         """`jj revert`: apply the reverse of commits as new commit(s).
 
-        Each target becomes a chained child starting at `destination`,
+        Each target becomes a chained child starting at `onto`,
         with jj's own revert description. Purely additive -- nothing
         existing is rewritten, so there is nothing to guard.
         """
         targets = self._commits(revisions)
-        current = self._commit(destination)
+        current = self._commit(onto)
         out = []
         for target in targets:
             builder = self._tx.revert_commit(target, [current.id])

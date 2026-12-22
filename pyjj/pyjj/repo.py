@@ -1670,16 +1670,16 @@ class Transaction:
         `before` (`-B`)."""
         where = _placement(onto=onto, after=after, before=before)
         if where is None or where[0] == "onto":
-            destination = self._resolve(onto if onto is not None else "@").raw
+            start = self._resolve(onto if onto is not None else "@").raw
         else:
             base = self._insertion_parents(where)
             if len(base) != 1:
                 raise _session.RevisionError(
                     f"revert {where[0]}=: the insertion point has {len(base)} "
                     "parents; the chain needs exactly one to start from")
-            destination = base[0]
+            start = base[0]
         reverts = self._done(self._atomic.revert(
-            [c.raw for c in self._resolve_all(revisions)], destination=destination))
+            [c.raw for c in self._resolve_all(revisions)], onto=start))
         if where is None or where[0] == "onto":
             return reverts
         return self.rebase(revisions=reverts, **{where[0]: where[1]})

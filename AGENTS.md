@@ -558,8 +558,8 @@ repo layer has to pick a key no env var sets.
 `pyjj.session.open()` and `repo.atomic()` (`pyjj/pyjj/session.py`)
 are the older wrapper; `pyjj.Repo.transaction()` writes through it,
 and `pyjj python`'s `repo` and `Workflow.run` receive a `pyjj.Repo`
-(`Repo.from_raw`). The vocabulary is jj's -- `revision`, `destination`, `into`, `after`,
-`before`, `message`, `paths` -- so nobody learns a second set of names.
+(`Repo.from_raw`). The vocabulary is jj's -- `revision`, `onto`, `into`, `after`, `before`,
+`message`, `paths` -- so nobody learns a second set of names.
 
 **A block is one transaction.** The operations accumulate and the
 transaction becomes an operation only on a clean exit, so a failure
@@ -574,8 +574,8 @@ checks out the working copy when the block moved it, for the same
 reason: the next snapshot must not absorb stale files into the new
 commit.
 
-`Atomic.revert(revisions, destination="@")` is `jj revert`'s chaining
-in one block: each target becomes a child starting at `destination`
+`Atomic.revert(revisions, onto="@")` is `jj revert`'s chaining
+in one block: each target becomes a child starting at `onto`
 with jj's own revert description, purely additive, so there is
 nothing existing to guard.
 

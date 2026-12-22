@@ -20,7 +20,7 @@ ones too. Outside `pyjj python`: `pyjj.open(path)` (snapshots).
 - `repo.transaction("msg")`: one block is one transaction. A clean exit
   commits it as one operation and reloads `repo`; any exception discards
   it, nothing written. Verbs use jj's names: `squash(rev, into=)`,
-  `describe`, `new`, `commit`, `split`, `rebase(..., destination|after|before)`,
+  `describe`, `new`, `commit`, `split`, `rebase(..., onto|after|before)`,
   `abandon`, `duplicate`, `absorb`, `restore`, `revert`, `resolve`, `edit`,
   `track`/`untrack`; bookmarks: `tx.bookmarks["main"] = rev`, `del`.
 - Revisions inside a block resolve through the transaction (`tx["@-"]`,
