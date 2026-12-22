@@ -216,15 +216,3 @@ map_err_as!(map_git_import_err, GitImportError);
 map_err_as!(map_git_export_err, GitExportError);
 map_err_as!(map_git_fetch_err, GitFetchError);
 map_err_as!(map_git_push_err, GitPushError);
-
-/// Extension trait for `Result<T, E>` to convert to `PyResult<T>`.
-#[allow(dead_code)]
-pub trait IntoPyResult<T> {
-    fn map_py_err(self) -> PyResult<T>;
-}
-
-impl<T, E: std::error::Error + 'static> IntoPyResult<T> for Result<T, E> {
-    fn map_py_err(self) -> PyResult<T> {
-        self.map_err(map_py_err)
-    }
-}
