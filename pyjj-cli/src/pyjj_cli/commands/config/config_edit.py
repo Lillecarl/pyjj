@@ -2,30 +2,16 @@
 
 from __future__ import annotations
 
-import os
-import shlex
-import subprocess
 from typing import TYPE_CHECKING, Literal
 
 import pyjj
 
-from ..common import CommandError, apply_config_args
+from ..common import CommandError, apply_config_args, edit_file
 from .config_set import _workspace_root
 from pyjj.config_files import Scope, config_path, write_config
 
 if TYPE_CHECKING:
     import argparse
-
-
-def _editor_cmd(settings: pyjj.raw.UserSettings):
-    """Which editor to open, same precedence `describe` uses."""
-    return (
-        settings.get_string("ui.editor")
-        or os.environ.get("JJ_EDITOR")
-        or os.environ.get("VISUAL")
-        or os.environ.get("EDITOR")
-        or "nano"
-    )
 
 
 def config_edit(args: argparse.Namespace) -> int:
@@ -59,9 +45,5 @@ def config_edit(args: argparse.Namespace) -> int:
         path = config_path(root, scope, create=True)
     if not path.exists():
         write_config(path, {})
-    proc = subprocess.run([*_editor_argv(settings), str(path)])
-    return proc.returncode
-
-
-def _editor_argv(settings: pyjj.raw.UserSettings) -> list[str]:
-    return shlex.split(_editor_cmd(settings))
+    edit_file(settings, path)
+    return 0

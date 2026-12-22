@@ -2,95 +2,65 @@
 
 from __future__ import annotations
 
-import subprocess
 import sys
+from functools import partial
 from typing import TYPE_CHECKING
 
+import pyjj
+
 from ..common import (
-    CommandError,
-    _changed_files,
     _check_rewritable,
     _cli_fileset,
+    _commit_summary,
     _finish,
     _parent_commits,
     _resolve_one,
     _rev,
-    _run_diff_tool,
-    _selection_is_empty,
-    _split_changed,
     _warn_unmatched_paths,
+    commit_tree,
+    select_changes,
     write_tx,
 )
 
 if TYPE_CHECKING:
     import argparse
 
-    import pyjj
-
 
 def restore(args: argparse.Namespace) -> int:
-    try:
-        with write_tx(args) as (settings, ws, repo, tx):
-            changes_in = getattr(args, "changes_in", None)
-            tool = getattr(args, "tool", None)
-            paths = _cli_fileset(settings, ws, args.paths_pos) or None
-            if tool and paths:
-                # jj shows the editor only the matched paths and leaves the
-                # rest of the destination alone. Doing that here needs jj's
-                # fileset matcher on the Python side, which pyjj-cli does
-                # not have yet, so it refuses rather than guessing.
-                raise CommandError("--tool cannot be combined with FILESETS yet", exit_code=2)
+    with write_tx(args) as (settings, ws, repo, tx):
+        # Naming either side defaults the other to `@`. Naming neither
+        # restores `@` -- or `--changes-in`'s revision -- from the merge
+        # of its own parents, which is what makes a bare `jj restore`
+        # undo the working copy.
+        if args.from_ or args.into:
+            dst = _resolve_one(repo, settings, _rev(args, "into"))
+            sources = [_resolve_one(repo, settings, _rev(args, "from_"))]
+        else:
+            dst = _resolve_one(repo, settings, args.changes_in or "@")
+            sources = _parent_commits(repo, dst)
+        _check_rewritable(tx, settings, [dst])
+        paths = _cli_fileset(settings, ws, args.paths_pos)
+        current = commit_tree(repo, dst)
+        summary = partial(_commit_summary, repo, settings)
+        origins = ("\n" + " " * 32).join(map(summary, sources))
+        # jj puts the destination on the left and the source on the
+        # right, so the editor opens with everything already restored.
+        restored = select_changes(args, settings, ws, current,
+                                  pyjj.raw.MergedTree(repo, sources), paths, f"""\
+You are restoring changes from: {origins}
+to commit: {summary(dst)}
 
-            # Naming either side defaults the other to `@`. Naming neither
-            # restores `@` -- or `--changes-in`'s revision -- from the merge
-            # of its own parents, which is what makes a bare `jj restore`
-            # undo the working copy.
-            if args.from_ or args.into:
-                dst = _resolve_one(repo, settings, _rev(args, "into"))
-                src = _resolve_one(repo, settings, _rev(args, "from_"))
-            else:
-                dst = _resolve_one(repo, settings, changes_in or "@")
-                src = None
-
-            _check_rewritable(tx, settings, [dst])
-            if paths:
-                _warn_unmatched_paths(
-                    ws, paths, [dst, *([src] if src else _parent_commits(repo, dst))])
-            if tool:
-                selections = _selected(repo, settings, tool, dst, src)
-                if selections is None:
-                    print("Nothing changed.", file=sys.stderr)
-                    return 0
-                builder = tx.edit_commit_tree(dst, selections)
-            else:
-                builder = tx.restore(src, dst, paths)
-            restored = builder.write(repo)
-            if dst.id.hex() == repo.view().get(ws.workspace_name):
-                tx.set_wc_commit(ws.workspace_name, restored.id)
-            _finish(tx, f"restore into commit {dst.id.hex()}", settings, ws, repo,
-                    restore_descendants=getattr(args, "restore_descendants", False), trial=args)
-    except subprocess.CalledProcessError as e:
-        raise CommandError(f"diff editor exited with status {e.returncode}") from e
+The diff initially shows all changes restored. Adjust the right side until it
+shows the contents you want for the destination commit.
+""")
+        if paths:
+            _warn_unmatched_paths(ws, paths, [dst, *sources])
+        if restored == current:
+            print("Nothing changed.", file=sys.stderr)
+            return 0
+        written = tx.rewrite_commit(settings, dst).set_tree(restored).write(repo)
+        if dst.id.hex() == repo.view().get(ws.workspace_name):
+            tx.set_wc_commit(ws.workspace_name, written.id)
+        _finish(tx, f"restore into commit {dst.id.hex()}", settings, ws, repo,
+                restore_descendants=args.restore_descendants, trial=args)
     return 0
-
-
-def _selected(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, tool: str,
-              dst: pyjj.raw.Commit, src: pyjj.raw.Commit | None):
-    """What the diff editor chose the destination should hold.
-
-    jj puts the destination's current content on the left and the
-    source's on the right, so the editor opens with everything already
-    restored and the reader takes back whatever should stay. `None`
-    means the editor left the destination as it was.
-    """
-    if src is not None:
-        before, after = _split_changed(_changed_files(repo, settings, dst, src))
-    else:
-        paths = [entry.path for entry in dst.diff_from_parents(repo)]
-        after = dst.parent_contents(repo, paths)
-        before = {path: (dst.read_file(path) if dst.file_exists(path) else None)
-                  for path in paths}
-    if not before and not after:
-        return None
-    selections = _run_diff_tool(settings, tool, before, after)
-    return None if _selection_is_empty(selections, before) else selections

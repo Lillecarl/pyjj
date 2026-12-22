@@ -27,4 +27,6 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
                    help="Preserve the content (not the diff) when rebasing "
                         "descendants")
     add_flags(p, [Flag.TOOL, Flag.TRIAL])
+    p.add_argument("paths_pos", nargs="*", metavar="FILESETS",
+                   help="Edit only these paths")
     p.set_defaults(_handler="pyjj_cli.commands.resolve.diffedit:diffedit")

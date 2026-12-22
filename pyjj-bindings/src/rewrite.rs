@@ -174,6 +174,8 @@ fn select(
     let parent_tree =
         pollster::block_on(commit.parent_tree(mut_repo.index())).map_err(map_backend_err)?;
     let commit_tree = commit.tree();
+    let parents_label =
+        pollster::block_on(commit.parents_conflict_label()).map_err(map_backend_err)?;
     let matcher: Box<dyn Matcher> = match (&paths, &hunks) {
         (None, Some(_)) => Box::new(jj_lib::matchers::NothingMatcher),
         _ => paths_matcher(paths)?,
@@ -181,8 +183,8 @@ fn select(
     let selected_tree = pollster::block_on(rewrite::restore_tree(
         &commit_tree,
         &parent_tree,
-        "commit".to_string(),
-        "parent".to_string(),
+        commit.conflict_label(),
+        parents_label,
         matcher.as_ref(),
     ))
     .map_err(map_backend_err)?;
@@ -231,48 +233,40 @@ pub fn squash(
     keep_emptied: bool,
 ) -> PyResult<Option<Squashed>> {
     let selection = select(mut_repo, &source.inner, paths, hunks)?;
-    let result = pollster::block_on(rewrite::squash_commits(
-        mut_repo,
-        &[selection],
-        &destination.inner,
-        keep_emptied,
-    ))
-    .map_err(map_backend_err)?;
-    Ok(result.map(|squashed| {
-        let abandoned = squashed
-            .abandoned_commits
-            .iter()
-            .map(|commit| commit.id().clone())
-            .collect();
-        (squashed.commit_builder.detach(), abandoned)
-    }))
+    squash_selections(mut_repo, &[selection], &destination.inner, keep_emptied)
 }
 
-/// `jj squash --tool`: the same squash, with the moved changes chosen by a
-/// diff editor rather than by paths. The tool edits a copy of the source's
-/// own diff -- left is the source's parent, right is the source -- and
-/// whatever the right side holds afterwards is what moves. See
-/// `overlay_contents` for the selection model.
-pub fn squash_edited(
+/// The same squash from several sources, each with the tree that holds
+/// what was selected of it.
+pub fn squash_selected(
     mut_repo: &mut MutableRepo,
-    source: &PyCommit,
+    sources: Vec<(PyCommit, crate::tree::PyMergedTree)>,
     destination: &PyCommit,
-    selections: HashMap<String, Option<Vec<u8>>>,
     keep_emptied: bool,
 ) -> PyResult<Option<Squashed>> {
-    let parent_tree =
-        pollster::block_on(source.inner.parent_tree(mut_repo.index())).map_err(map_backend_err)?;
-    let selected_tree =
-        overlay_contents(parent_tree.clone(), Some(&source.inner.tree()), selections)?;
-    let selection = CommitWithSelection {
-        commit: source.inner.clone(),
-        selected_tree,
-        parent_tree,
-    };
+    let selections = sources
+        .into_iter()
+        .map(|(source, selected)| {
+            let commit = source.inner;
+            let parent_tree = pollster::block_on(commit.parent_tree(mut_repo.index()))
+                .map_err(map_backend_err)?;
+            let selected_tree = selected.inner().clone();
+            Ok(CommitWithSelection { commit, selected_tree, parent_tree })
+        })
+        .collect::<PyResult<Vec<_>>>()?;
+    squash_selections(mut_repo, &selections, &destination.inner, keep_emptied)
+}
+
+fn squash_selections(
+    mut_repo: &mut MutableRepo,
+    selections: &[CommitWithSelection],
+    destination: &Commit,
+    keep_emptied: bool,
+) -> PyResult<Option<Squashed>> {
     let result = pollster::block_on(rewrite::squash_commits(
         mut_repo,
-        &[selection],
-        &destination.inner,
+        selections,
+        destination,
         keep_emptied,
     ))
     .map_err(map_backend_err)?;
@@ -350,24 +344,6 @@ pub(crate) fn overlay_contents(
     pollster::block_on(builder.write_tree()).map_err(map_backend_err)
 }
 
-/// `split_selected()` for diff-editor flows: `selections` maps changed
-/// paths to their post-editing content (`None` = dropped/reverted). The
-/// first half's tree is `target`'s PARENT tree overlaid with exactly these
-/// contents — so unselected paths stay at parent state, and partially
-/// edited files carry the edited bytes verbatim.
-pub fn split_selected_edited(
-    mut_repo: &mut MutableRepo,
-    target: &PyCommit,
-    selections: HashMap<String, Option<Vec<u8>>>,
-) -> PyResult<DetachedCommitBuilder> {
-    reject_root(mut_repo, target.inner.id())?;
-    let parent_tree =
-        pollster::block_on(target.inner.parent_tree(mut_repo.index())).map_err(map_backend_err)?;
-    let edited = overlay_contents(parent_tree, Some(&target.inner.tree()), selections)?;
-    let builder = pollster::block_on(mut_repo.rewrite_commit(&target.inner)).set_tree(edited);
-    Ok(builder.detach())
-}
-
 /// Rewrites `commit` with per-path content overrides applied on top of its
 /// own tree (`diffedit`'s model: edit the diff between two revisions and
 /// apply the result to the destination side).
@@ -425,12 +401,20 @@ pub fn split_remainder_parallel(
     let parent_tree =
         pollster::block_on(target.inner.parent_tree(mut_repo.index())).map_err(map_backend_err)?;
     let target_tree = target.inner.tree();
-    let selected_diff = jj_lib::merge::Diff::new(
-        (parent_tree, "parents of split revision".to_string()),
-        (first.inner.tree(), "selected changes for split".to_string()),
-    );
+    let selection = CommitWithSelection {
+        commit: target.inner.clone(),
+        selected_tree: first.inner.tree(),
+        parent_tree,
+    };
+    let selected_diff = pollster::block_on(selection.diff_with_labels(
+        "parents of split revision",
+        "selected changes for split",
+        "split revision",
+    ))
+    .map_err(map_backend_err)?;
+    let label = format!("split revision ({})", target.inner.conflict_label());
     let new_tree = pollster::block_on(MergedTree::merge(Merge::from_diffs(
-        (target_tree, "split revision".to_string()),
+        (target_tree, label),
         [selected_diff.invert()],
     )))
     .map_err(map_backend_err)?;
@@ -583,10 +567,14 @@ pub fn restore(
     // No source is `jj restore`'s own default: restore from the merge of
     // the destination's parents. The first parent alone would report a
     // merge commit as changing everything its other parents contributed.
-    let from_tree = match from_commit {
-        Some(commit) => commit.inner.tree(),
-        None => pollster::block_on(into_commit.inner.parent_tree(mut_repo.index()))
-            .map_err(map_backend_err)?,
+    let (from_tree, from_label) = match from_commit {
+        Some(commit) => (commit.inner.tree(), commit.inner.conflict_label()),
+        None => pollster::block_on(async {
+            let tree = into_commit.inner.parent_tree(mut_repo.index()).await?;
+            let label = into_commit.inner.parents_conflict_label().await?;
+            Ok::<_, jj_lib::backend::BackendError>((tree, label))
+        })
+        .map_err(map_backend_err)?,
     };
     let into_tree = into_commit.inner.tree();
     if let Some(PathSpec::Paths(paths)) = &paths {
@@ -613,8 +601,8 @@ pub fn restore(
     let new_tree = pollster::block_on(rewrite::restore_tree(
         &from_tree,
         &into_tree,
-        "from".to_string(),
-        "into".to_string(),
+        from_label,
+        into_commit.inner.conflict_label(),
         matcher.as_ref(),
     ))
     .map_err(map_backend_err)?;

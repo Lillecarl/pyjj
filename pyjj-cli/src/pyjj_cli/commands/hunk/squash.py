@@ -39,7 +39,8 @@ def hunk_squash(args: argparse.Namespace) -> int:
         if not selection.overrides:
             print("No changes selected.", file=sys.stderr)
             return 1
-        builder = tx.squash_edited(target, dest, selection.overrides)
+        builder = tx.squash_selected(
+            [(target, hunk_mod.selected_tree(tx, target, selection))], dest)
         if builder is None:
             print("No changes selected.", file=sys.stderr)
             return 1

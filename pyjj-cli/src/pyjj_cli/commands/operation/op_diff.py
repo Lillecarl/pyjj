@@ -17,12 +17,12 @@ import pyjj
 
 from ...formatter import Formatter, render_block
 from ..common import (
+    DiffFormat,
     Status,
     _commit_summary_spans,
     _description_diff_bytes,
     _diff_base,
     _diff_bytes,
-    _diff_files_bytes,
     _diff_formats_for_log,
     _finish,
     _summary_bookmarks,
@@ -156,7 +156,7 @@ def _change_key(change: pyjj.raw.ModifiedChange):
 
 
 def _change_patch_bytes(args: argparse.Namespace, ws: pyjj.raw.Workspace, settings: pyjj.raw.UserSettings, repo: pyjj.raw.ReadonlyRepo,
-                        change: pyjj.raw.ModifiedChange, formats: tuple[str | None, str | None]) -> bytes:
+                        change: pyjj.raw.ModifiedChange, formats: Sequence[DiffFormat]) -> bytes:
     """What `--patch` prints under one changed commit.
 
     A change that still exists is compared with the version it was
@@ -176,16 +176,15 @@ def _change_patch_bytes(args: argparse.Namespace, ws: pyjj.raw.Workspace, settin
     commit = change.added[0]
     predecessors = change.removed[:1]
     before = predecessors[0].description if predecessors else ""
-    files = repo.interdiff_files(predecessors, commit, settings, None)
-    return (_description_diff_bytes(args, before, commit.description,
-                                    use_color(settings), formats)
-            + _diff_files_bytes(args, ws, files, settings, formats))
+    base = repo.rebased_to_parents(predecessors, commit)
+    return (_description_diff_bytes(settings, args, before, commit.description, formats)
+            + _diff_bytes(args, ws, settings, base, commit, None, formats))
 
 
 def _changed_commits(fmt: Formatter, out: TextIO, repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings,
                      result: pyjj.raw.OperationDiff, no_graph: bool, wc_id: str | None,
                      prefix: str, coloured: bool, args: argparse.Namespace | None = None, ws: pyjj.raw.Workspace | None = None,
-                     formats: tuple[str | None, str | None] = (None, None)) -> None:
+                     formats: Sequence[DiffFormat] = ()) -> None:
     """The `Changed commits:` block, with or without its graph."""
     def summary_lines(change: pyjj.raw.ModifiedChange):
         def sign(added: bool) -> list[tuple[str, str]]:
@@ -202,7 +201,7 @@ def _changed_commits(fmt: Formatter, out: TextIO, repo: pyjj.raw.ReadonlyRepo, s
         )
 
     def patch(change: pyjj.raw.ModifiedChange) -> str:
-        if formats == (None, None) or args is None or ws is None:
+        if not formats or args is None or ws is None:
             return ""
         return _change_patch_bytes(args, ws, settings, repo, change,
                                    formats).decode("utf-8", "surrogateescape")
@@ -277,7 +276,7 @@ def print_operation_diff(args: argparse.Namespace, settings: pyjj.raw.UserSettin
     coloured = use_color(settings)
     # `op diff` prints no patch unless a flag asks for one, the same
     # rule every log-like command follows.
-    formats = _diff_formats_for_log(args, getattr(args, "patch", False))
+    formats = _diff_formats_for_log(settings, args)
     with Formatter(out, coloured) as fmt:
         if heading:
             for op in from_ops:

@@ -13,10 +13,9 @@ from ..common import (
     _cli_fileset,
     _description_diff_bytes,
     _parent_commits,
-    _print_diff_files,
+    _print_diff,
     _warn_unmatched_paths,
     read_repo,
-    use_color,
 )
 
 if TYPE_CHECKING:
@@ -71,18 +70,16 @@ def interdiff(args: argparse.Namespace) -> int:
                 *source.heads,
                 *(p for c in target.roots for p in _parent_commits(repo, c)),
                 *target.heads])
-        files = repo.interdiff_sets_files(source.roots, source.heads,
-                                          target.roots, target.heads,
-                                          settings, paths)
+        before, after = repo.interdiff_trees(source.roots, source.heads,
+                                             target.roots, target.heads)
 
     # jj compares the descriptions too, and prints that block first.
     sys.stdout.flush()
     sys.stdout.buffer.write(
-        _description_diff_bytes(args,
+        _description_diff_bytes(settings, args,
                                 "\n".join(c.description for c in source.commits),
-                                "\n".join(c.description for c in target.commits),
-                                use_color(settings))
+                                "\n".join(c.description for c in target.commits))
     )
     sys.stdout.buffer.flush()
-    _print_diff_files(args, ws, files, settings)
+    _print_diff(args, ws, settings, before, after, paths)
     return 0

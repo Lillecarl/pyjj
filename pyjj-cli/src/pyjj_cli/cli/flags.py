@@ -70,6 +70,8 @@ class Flag(Enum):
     FILESETS_REQUIRED = auto()  # nargs="+"
     # tool
     TOOL = auto()
+    # -i/--interactive and --tool
+    INTERACTIVE = auto()
     # `--tool` where it names a diff formatter, not an editor
     DIFF_TOOL = auto()
     # generic
@@ -245,8 +247,17 @@ def add_filesets_flag(parser: argparse.ArgumentParser, nargs: str = "*", help: s
         parser.add_argument("filesets", nargs="*", metavar="FILESETS", help=help)
 
 
-def add_tool_flag(parser: argparse.ArgumentParser, help: str = "Diff editor to use") -> None:
-    parser.add_argument("--tool", default=None, metavar="NAME", help=help)
+def add_tool_flag(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--tool", default=None, metavar="NAME",
+                        help="Diff editor to use (default: `ui.diff-editor`)")
+
+
+def add_interactive_flags(parser: argparse.ArgumentParser) -> None:
+    """`-i`, and the `--tool` that implies it."""
+    parser.add_argument("-i", "--interactive", action="store_true",
+                        help="Choose the changes in a diff editor (`ui.diff-editor`)")
+    parser.add_argument("--tool", default=None, metavar="NAME",
+                        help="Diff editor to use (implies --interactive)")
 
 
 def add_diff_tool_flag(parser: argparse.ArgumentParser) -> None:
@@ -486,6 +497,7 @@ _FLAG_HANDLERS: dict[Flag, Callable[[argparse.ArgumentParser], None]] = {
     Flag.FILESETS: lambda p: add_filesets_flag(p, nargs="*"),
     Flag.FILESETS_REQUIRED: lambda p: add_filesets_flag(p, nargs="+"),
     Flag.TOOL: add_tool_flag,
+    Flag.INTERACTIVE: add_interactive_flags,
     Flag.EDITOR: add_editor_flag,
     Flag.DIFF_TOOL: add_diff_tool_flag,
     Flag.STDIN: add_stdin_flag,

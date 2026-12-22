@@ -7,13 +7,14 @@ import contextlib
 import functools
 import os
 import re
-import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
 from collections.abc import Callable, Container, Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, Literal, Protocol, cast
 
 import pyjj
@@ -418,6 +419,24 @@ def _run_bulk_editor(
     return descriptions
 
 
+def edit_file(settings: pyjj.raw.UserSettings, path: str | Path, line: int = 1) -> None:
+    """Open `ui.editor` on `path`, at `line` for one that asks for it:
+    `TextEditor::edit_file`. `JJ_EDITOR`, `VISUAL` and `EDITOR` are
+    config layers, so they are in it already."""
+    name, argv, env = pyjj.raw.editor_command(settings, str(path), line)
+    try:
+        status = subprocess.run(argv, env={**os.environ, **env}, check=False).returncode
+    except OSError as e:
+        raise CommandError(f"Editor '{argv[0]}' failed to run", causes=[os_error(e)]) from e
+    if status != 0:
+        raise CommandError(f"Editor '{name}' exited with {exit_status(status)}")
+
+
+def os_error(e: OSError) -> str:
+    """An OS error as Rust prints it."""
+    return f"{e.strerror} (os error {e.errno})"
+
+
 def _run_editor_raw(settings: pyjj.raw.UserSettings, content: str,
                     suffix: str = ".jjdescription") -> str:
     """Run $EDITOR over `content` and return the edited text verbatim --
@@ -426,15 +445,6 @@ def _run_editor_raw(settings: pyjj.raw.UserSettings, content: str,
     the result themselves. The content goes to the temp file exactly
     as given: unlike the description path, no trailing newline is
     forced, the way `jj` materializes a file for editing."""
-    editor_cmd = (
-        settings.get_string("ui.editor")
-        or os.environ.get("JJ_EDITOR")
-        or os.environ.get("VISUAL")
-        or os.environ.get("EDITOR")
-        or "nano"
-    )
-    argv = shlex.split(editor_cmd)
-
     with tempfile.NamedTemporaryFile(
         "w", suffix=suffix, encoding="utf-8",
         errors="surrogateescape", delete=False
@@ -442,14 +452,12 @@ def _run_editor_raw(settings: pyjj.raw.UserSettings, content: str,
         f.write(content)
         path = f.name
     try:
-        subprocess.run([*argv, path], check=True)
-    except subprocess.CalledProcessError as e:
+        edit_file(settings, path)
+    except CommandError as e:
         # jj's wording, and like jj the file stays for the user to recover.
         name = "description" if suffix == ".jjdescription" else "file"
-        raise CommandError(
-            f"Failed to edit {name}\n"
-            f"Caused by: Editor '{editor_cmd}' exited with exit status: {e.returncode}\n"
-            f"Hint: Edited {name} is left in {path}") from None
+        raise CommandError(f"Failed to edit {name}", causes=[e.message, *e.causes],
+                           hints=[f"Edited {name} is left in {path}"]) from None
     with open(path, encoding="utf-8", errors="surrogateescape") as f:
         edited = f.read()
     os.unlink(path)
@@ -1852,30 +1860,45 @@ def _trial(tx: pyjj.raw.Transaction, settings: pyjj.raw.UserSettings,
 
 # -- commands --------------------------------------------------------------
 
-def _changed_files(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, from_commit: pyjj.raw.Commit, to_commit: pyjj.raw.Commit) -> dict[str, tuple[bytes | None, bytes | None]]:
-    """{path: (before_bytes_or_absent, after_bytes_or_absent)} for the diff
-    between two commits, using the same sentinel-absence convention the
-    diff-editor protocol needs."""
-    changed: dict[str, tuple[bytes | None, bytes | None]] = {}
-    for entry in from_commit.diff(to_commit):
-        path = entry.path
+def is_interactive(args: argparse.Namespace) -> bool:
+    """Whether a diff editor picks the changes: `--interactive`, or
+    `--tool`, which implies it."""
+    return bool(args.interactive or args.tool)
 
-        def read(commit: pyjj.raw.Commit, p: str = path) -> bytes | None:
-            return commit.read_file(p) if commit.file_exists(p) else None
 
-        changed[path] = (read(from_commit), read(to_commit))
-    return changed
+def select_changes(args: argparse.Namespace, settings: pyjj.raw.UserSettings,
+                   ws: pyjj.raw.Workspace, before: pyjj.raw.MergedTree,
+                   after: pyjj.raw.MergedTree, paths: pyjj.raw.Fileset | None,
+                   instructions: str, *, interactive: bool | None = None,
+                   ) -> pyjj.raw.MergedTree:
+    """`DiffSelector::select`: `before` with the changes to `after` that
+    `paths` name, narrowed in the diff editor when the flags ask for one.
 
-def _split_changed(changed: Mapping[str, tuple[bytes | None, bytes | None]]) -> tuple[FileBytes, FileBytes]:
-    """Unpack `_changed_files` output into `(before, after)` dicts.
-
-    The sentinel-absence convention (`None` for a side that holds no
-    such path) is what the diff-editor protocol reads, so every unpack
-    has to agree -- this is the one place that knows it.
+    The editor's right side starts with those changes made. What it
+    holds afterwards is the result, so leaving it alone takes them all.
     """
-    before = {path: before for path, (before, _after) in changed.items()}
-    after = {path: after for path, (_before, after) in changed.items()}
-    return before, after
+    selected = before.restored(after, paths or None)
+    if not (is_interactive(args) if interactive is None else interactive):
+        return selected
+    if selected == before:
+        print("Warning: Empty diff - won't run diff editor.", file=sys.stderr)
+        return selected
+    return run_diff_editor(args, settings, ws, before, selected, paths, instructions)
+
+
+def run_diff_editor(args: argparse.Namespace, settings: pyjj.raw.UserSettings,
+                    ws: pyjj.raw.Workspace, before: pyjj.raw.MergedTree,
+                    after: pyjj.raw.MergedTree, paths: pyjj.raw.Fileset | None,
+                    instructions: str) -> pyjj.raw.MergedTree:
+    """`DiffEditor::edit`, with `--tool` or `ui.diff-editor`."""
+    editor = pyjj.raw.DiffEditor(settings, args.tool)
+    sys.stdout.flush()
+    return editor.edit(before, after, ws.workspace_root, paths or None, instructions)
+
+
+def commit_tree(repo: pyjj.raw.ReadonlyRepo, commit: pyjj.raw.Commit) -> pyjj.raw.MergedTree:
+    return pyjj.raw.MergedTree(repo, [commit])
+
 
 def _rev(args: argparse.Namespace, attr: str, default: str = "@") -> str:
     """A revision argument with jj's default.
@@ -1888,126 +1911,11 @@ def _rev(args: argparse.Namespace, attr: str, default: str = "@") -> str:
     value = getattr(args, attr, None)
     return value if value else default
 
-def _run_diff_tool(settings: pyjj.raw.UserSettings, tool: str, before: FileBytes, after: FileBytes) -> FileBytes:
-    """The merge-tools edit protocol: materialize $left/$right temp dirs
-    holding exactly the changed paths (left = before, read-only in spirit;
-    right = editable), invoke merge-tools.<tool>.edit-args with the
-    placeholders substituted, then snapshot the RIGHT directory --
-    surviving files carry their edited bytes, deleted files become None,
-    and brand-new files are picked up too."""
-    args_tmpl = settings.get_string_list(f"merge-tools.{tool}.edit-args")
-    if args_tmpl is None:
-        # jj's ExternalMergeTool default, for a tool with no entry.
-        args_tmpl = ["$left", "$right"]
-    # The program is merge-tools.<name>.program (default: the tool name,
-    # resolved via PATH), mirroring upstream's ExternalMergeTool.
-    program = settings.get_string(f"merge-tools.{tool}.program") or tool
-    with tempfile.TemporaryDirectory(prefix="pyjj-diff-") as td:
-        left_dir = Path(td) / "left"
-        right_dir = Path(td) / "right"
-        for base, files in ((left_dir, before), (right_dir, after)):
-            for rel, content in files.items():
-                p = base / rel
-                p.parent.mkdir(parents=True, exist_ok=True)
-                if content is not None:
-                    p.write_bytes(content)
-        argv = [program] + [
-            arg.replace("$left", str(left_dir))
-            .replace("$right", str(right_dir))
-            .replace("$output", str(right_dir))
-            for arg in args_tmpl
-        ]
-        try:
-            subprocess.run(argv, check=True)
-        except subprocess.CalledProcessError as e:
-            raise CommandError(
-                "Failed to edit diff\n"
-                f"Caused by: Tool exited with {exit_status(e.returncode)} "
-                "(run with --debug to see the exact invocation)") from None
-
-        selections: dict[str, bytes | None] = {}
-        for rel in set(before) | set(after):
-            rp = right_dir / rel
-            selections[rel] = rp.read_bytes() if rp.exists() else None
-        for p in right_dir.rglob("*"):
-            if p.is_file():
-                rel = p.relative_to(right_dir).as_posix()
-                if rel not in selections:
-                    selections[rel] = p.read_bytes()
-        return selections
-
-def _selection_is_empty(selections: FileBytes, before: FileBytes) -> bool:
-    """True when every path ended up identical to its before-state."""
-    for rel, content in selections.items():
-        if content != before.get(rel):
-            return False
-    return True
-
 def exit_status(returncode: int) -> str:
     """Rust's `ExitStatus`, as jj's messages print it."""
     if returncode < 0:
         return f"signal: {-returncode}"
     return f"exit status: {returncode}"
-
-
-def _merge_marker_len(materialized: bytes) -> int:
-    """The marker length jj would have chosen to render this conflict
-    (max of the 7-char minimum and the longest marker run actually
-    present) -- used for the $marker_length substitution."""
-    longest = 7
-    for line in materialized.split(b"\n"):
-        if line.startswith(b"<"):
-            longest = max(longest, len(line) - len(line.lstrip(b"<")))
-    return longest
-
-def _run_merge_tool(settings: pyjj.raw.UserSettings, tool: str, sides: Mapping[str, bytes | bool], path: str,
-                    edits_markers: bool, materialized: bytes) -> bytes:
-    """The 3-way merge-tool protocol for one conflicted file: materialize
-    $base/$left/$right (read-only) plus $output into a temp dir named like
-    upstream's (`{role}_{filename}`), invoke
-    merge-tools.<tool>.program with merge-args substituted, and return the
-    output file's final bytes. The caller decides whether those bytes mean
-    full resolution, partial markers, or an unchanged no-op."""
-    args_tmpl = settings.get_string_list(f"merge-tools.{tool}.merge-args")
-    if not args_tmpl:
-        raise CommandError(
-            f"No merge-args configured for merge tool '{tool}' "
-            "(set merge-tools.<name>.merge-args)"
-        )
-    program = settings.get_string(f"merge-tools.{tool}.program") or tool
-    filename = PurePosixPath(path).name or "file"
-    with tempfile.TemporaryDirectory(prefix="jj-resolve-") as td:
-        roles = {
-            "base": cast("bytes", sides["base"]),
-            "left": cast("bytes", sides["left"]),
-            "right": cast("bytes", sides["right"]),
-            "output": materialized if edits_markers else b"",
-        }
-        variables = {}
-        for role, content in roles.items():
-            p = Path(td) / f"{role}_{filename}"
-            p.write_bytes(content)
-            if role != "output":
-                p.chmod(0o444)
-            variables[f"${role}"] = str(p)
-        variables["$path"] = path
-        variables["$marker_length"] = str(_merge_marker_len(materialized))
-        argv = [program] + [
-            arg.replace("$base", variables["$base"])
-            .replace("$left", variables["$left"])
-            .replace("$right", variables["$right"])
-            .replace("$output", variables["$output"])
-            .replace("$path", variables["$path"])
-            .replace("$marker_length", variables["$marker_length"])
-            for arg in args_tmpl
-        ]
-        proc = subprocess.run(argv)
-        if proc.returncode != 0:
-            # jj's `ExternalToolError::ToolAborted`.
-            raise CommandError(f"Tool exited with {exit_status(proc.returncode)} "
-                               "(run with --debug to see the exact invocation)")
-        return Path(variables["$output"]).read_bytes()
-
 
 
 def _pyjj_template(settings: pyjj.raw.UserSettings, name: str) -> str | None:
@@ -3106,7 +3014,7 @@ def _commit_summary(repo: ReadableRepo, settings: pyjj.raw.UserSettings, commit:
     )
 
 
-def _git_diff_lines(files: Iterable[pyjj.raw.GitDiffFile], context: int = 3, compare: CompareMode = "exact") -> list[SpanLine]:
+def _git_diff_lines(files: Iterable[pyjj.raw.GitDiffFile], options: DiffOptions) -> list[SpanLine]:
     """`jj diff --git`'s output for a list of `Commit.git_diff()` files.
 
     The layout follows jj's `show_git_diff`. Two details differ from what
@@ -3123,8 +3031,8 @@ def _git_diff_lines(files: Iterable[pyjj.raw.GitDiffFile], context: int = 3, com
         lines.append([(text, "file_header")])
 
     for f in files:
-        left = f"a/{f.source_path}"
-        right = f"b/{f.path}"
+        left = f"a/{f.source_path}" if options.git_path_prefix else f.source_path
+        right = f"b/{f.path}" if options.git_path_prefix else f.path
         line(f"diff --git {left} {right}")
         if f.before_mode is None:
             line(f"new file mode {f.after_mode}")
@@ -3154,18 +3062,11 @@ def _git_diff_lines(files: Iterable[pyjj.raw.GitDiffFile], context: int = 3, com
         line(f"--- {left_name}")
         line(f"+++ {right_name}")
         lines.extend(_unified_hunk_lines(f.before_content, f.after_content,
-                                         context, compare, path=f.path))
+                                         options, path=f.path))
     return lines
 
 
-def _git_diff_bytes(files: Iterable[pyjj.raw.GitDiffFile], context: int = 3, coloured: bool = False,
-                    compare: CompareMode = "exact") -> bytes:
-    """`_git_diff_lines` as bytes, ready to write to stdout."""
-    return _render_diff(_git_diff_lines(files, context, compare), coloured)
-
-
-def _unified_hunk_lines(before: bytes, after: bytes, context: int = 3,
-                        compare: CompareMode = "exact",
+def _unified_hunk_lines(before: bytes, after: bytes, options: DiffOptions,
                         path: str | None = None) -> list[SpanLine]:
     """The `@@` headers and their lines, as labelled spans.
 
@@ -3182,8 +3083,8 @@ def _unified_hunk_lines(before: bytes, after: bytes, context: int = 3,
     underline is written all the same.
     """
     lines: list[SpanLine] = []
-    for hunk in pyjj.raw.unified_hunks(before, after, context, compare=compare,
-                                   path=path):
+    for hunk in pyjj.raw.unified_hunks(before, after, options.git_context,
+                                       compare=options.compare, path=path):
         header = (f"@@ -{hunk.left_start},{hunk.left_len} "
                   f"+{hunk.right_start},{hunk.right_len} @@")
         if hunk.symbol is not None:
@@ -3203,13 +3104,6 @@ def _unified_hunk_lines(before: bytes, after: bytes, context: int = 3,
             if not content.endswith(b"\n"):
                 lines.append([("\\ No newline at end of file", "")])
     return lines
-
-
-def _unified_hunk_bytes(before: bytes, after: bytes, context: int = 3,
-                        compare: CompareMode = "exact") -> bytes:
-    """`_unified_hunk_lines` as plain bytes."""
-    return _render_diff(_unified_hunk_lines(before, after, context, compare),
-                        False)
 
 
 def _render_diff(lines: Sequence[Row], coloured: bool, base: str = "diff git") -> bytes:
@@ -3302,11 +3196,6 @@ def _split_inclusive(data: bytes) -> list[bytes]:
     return out
 
 
-# jj's `diff.color-words.max-inline-alternation`, at its default. A row
-# that changes side more often than this is harder to read than two
-# rows, so jj splits it instead of inlining it.
-_MAX_INLINE_ALTERNATION = 3
-
 # The label a row's left and right side carry.
 _COLOR_WORDS_SIDES = {"left": "removed", "right": "added"}
 
@@ -3347,11 +3236,11 @@ def _count_alternation(group: WordHunks) -> int:
     return count
 
 
-def _can_inline(hunks: WordHunks) -> bool:
+def _can_inline(hunks: WordHunks, limit: int | None) -> bool:
     """Whether a changed region fits one row per line."""
-    return max((_count_alternation(group)
+    return limit is None or max((_count_alternation(group)
                 for group in _split_by_matching_newline(hunks)),
-               default=0) <= _MAX_INLINE_ALTERNATION
+               default=0) <= limit
 
 
 def _diff_line_rows(hunks: WordHunks, left: int, right: int) -> tuple[list[tuple[int, int, Tokens]], int, int]:
@@ -3477,7 +3366,8 @@ def _color_words_token_spans(tokens: Iterable[tuple[str, bytes]], side: str) -> 
             for kind, data in _strip_newline(tokens)]
 
 
-def _changed_rows(rows: list[SpanLine] | list[Row], before: bytes, after: bytes, numbers: list[int], coloured: bool) -> None:
+def _changed_rows(rows: list[SpanLine] | list[Row], before: bytes, after: bytes, numbers: list[int], coloured: bool,
+                  options: DiffOptions) -> None:
     """Rows for one changed region, word-diffed.
 
     An inline row tells the two sides apart by colour alone, so a plain
@@ -3485,7 +3375,7 @@ def _changed_rows(rows: list[SpanLine] | list[Row], before: bytes, after: bytes,
     is why the coloured and the plain output are not the same shape.
     """
     hunks = pyjj.raw.content_hunks(before, after, by="word")
-    if coloured and _can_inline(hunks):
+    if coloured and _can_inline(hunks, options.max_inline_alternation):
         grouped, left, right = _diff_line_rows(hunks, numbers[0], numbers[1])
         for row_left, row_right, parts in grouped:
             has_left = any(side != "right" for side, _ in parts)
@@ -3508,7 +3398,7 @@ def _changed_rows(rows: list[SpanLine] | list[Row], before: bytes, after: bytes,
 
 
 def _unchanged_rows(rows: list[Row], left_lines: Sequence[bytes], right_lines: Sequence[bytes],
-                    numbers: list[int], coloured: bool) -> None:
+                    numbers: list[int], coloured: bool, options: DiffOptions) -> None:
     """Rows for lines both sides share, under the `context` label."""
     if left_lines != right_lines:
         # Only `-w` or `-b` reaches this: the line diff called the
@@ -3517,7 +3407,7 @@ def _unchanged_rows(rows: list[Row], left_lines: Sequence[bytes], right_lines: S
         # so they stay dim however they are told apart.
         changed: list[SpanLine] = []
         _changed_rows(changed, b"".join(left_lines), b"".join(right_lines),
-                      numbers, coloured)
+                      numbers, coloured, options)
         rows.extend(Line(spans, "context") for spans in changed)
         return
     for line in left_lines:
@@ -3529,7 +3419,7 @@ def _unchanged_rows(rows: list[Row], left_lines: Sequence[bytes], right_lines: S
 
 
 def _context_rows(rows: list[Row], pending: tuple[bytes, bytes] | None, numbers: list[int],
-                  num_after: int, num_before: int, coloured: bool,
+                  num_after: int, num_before: int, coloured: bool, options: DiffOptions,
                   path: str | None = None) -> None:
     """`num_after` unchanged rows, `    ...`, then `num_before` more.
 
@@ -3552,7 +3442,7 @@ def _context_rows(rows: list[Row], pending: tuple[bytes, bytes] | None, numbers:
 
     left_head, left_tail, left_skipped = split(pending[0])
     right_head, right_tail, right_skipped = split(pending[1])
-    _unchanged_rows(rows, left_head, right_head, numbers, coloured)
+    _unchanged_rows(rows, left_head, right_head, numbers, coloured, options)
     if left_skipped or right_skipped:
         right_lines = _split_inclusive(pending[1])[num_after:]
         shown = right_lines[len(right_lines) - num_before:] if num_before else list[bytes]()
@@ -3575,39 +3465,40 @@ def _context_rows(rows: list[Row], pending: tuple[bytes, bytes] | None, numbers:
         if len(right_tail) > num_before:
             right_tail = right_tail[1:]
             numbers[1] += 1
-    _unchanged_rows(rows, left_tail, right_tail, numbers, coloured)
+    _unchanged_rows(rows, left_tail, right_tail, numbers, coloured, options)
 
 
-def _color_words_rows(before: bytes, after: bytes, context: int = 3,
-                      coloured: bool = False, compare: CompareMode = "exact",
-                      path: str | None = None) -> list[Row]:
+def _color_words_rows(before: bytes, after: bytes, options: DiffOptions,
+                      coloured: bool = False, path: str | None = None) -> list[Row]:
     """The numbered body of a color-words diff, as labelled rows.
 
     jj keeps `context` unchanged lines after a change and `context`
     before the next one, and replaces what is left with `    ...`. It
     keeps nothing before the first change and nothing after the last.
     """
+    context = options.words_context
     rows: list[Row] = []
     numbers = [1, 1]
     pending: tuple[bytes, bytes] | None = None
     emitted = False
-    for kind, lhs, rhs in pyjj.raw.content_hunks(before, after, by="line", compare=compare):
+    for kind, lhs, rhs in pyjj.raw.content_hunks(before, after, by="line",
+                                                  compare=options.compare):
         if kind == "matching":
             pending = (lhs, rhs)
             continue
         _context_rows(rows, pending, numbers,
-                      context if emitted else 0, context, coloured, path)
+                      context if emitted else 0, context, coloured, options, path)
         pending = None
         emitted = True
-        _changed_rows(rows, lhs, rhs, numbers, coloured)
+        _changed_rows(rows, lhs, rhs, numbers, coloured, options)
     # No path: jj shows no source symbol in the trailing context.
     _context_rows(rows, pending, numbers,
-                  context if emitted else 0, 0, coloured)
+                  context if emitted else 0, 0, coloured, options)
     return rows
 
 
-def _color_words_lines(files: Iterable[pyjj.raw.GitDiffFile], to_ui_path: UiPath, context: int = 3,
-                       coloured: bool = False, compare: CompareMode = "exact") -> list[Row]:
+def _color_words_lines(files: Iterable[pyjj.raw.GitDiffFile], to_ui_path: UiPath, options: DiffOptions,
+                       coloured: bool = False) -> list[Row]:
     """`jj diff`'s default output for a list of `Commit.git_diff()` files.
 
     A conflicted path reads as a regular file here. jj names it a
@@ -3631,44 +3522,11 @@ def _color_words_lines(files: Iterable[pyjj.raw.GitDiffFile], to_ui_path: UiPath
         after = b"" if removed else f.after_content
         if before == after:
             continue
-        rows.extend(_color_words_rows(before, after, context, coloured,
-                                      compare, path=f.path))
+        rows.extend(_color_words_rows(before, after, options, coloured, path=f.path))
     return rows
 
 
-def _color_words_bytes(files: Iterable[pyjj.raw.GitDiffFile], to_ui_path: UiPath, context: int = 3,
-                       coloured: bool = False, compare: CompareMode = "exact") -> bytes:
-    """`_color_words_lines` as bytes, ready to write to stdout."""
-    return _render_diff(
-        _color_words_lines(files, to_ui_path, context, coloured, compare),
-        coloured, "diff color_words")
-
-
-def _print_color_words_diff(from_commit: pyjj.raw.Commit, to_commit: pyjj.raw.Commit, settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace,
-                            paths: Sequence[str] | None = None,
-                            context: int = 3, compare: CompareMode = "exact") -> None:
-    """Writes `jj diff`'s default output to stdout."""
-    files = from_commit.git_diff(to_commit, settings, paths)
-    sys.stdout.flush()
-    sys.stdout.buffer.write(
-        _color_words_bytes(files, _ui_path_formatter(ws), context,
-                           use_color(settings), compare)
-    )
-    sys.stdout.buffer.flush()
-
-
 _DIFF_SIGILS = {"context": " ", "removed": "-", "added": "+"}
-
-
-def _print_git_diff(from_commit: pyjj.raw.Commit, to_commit: pyjj.raw.Commit, settings: pyjj.raw.UserSettings,
-                    paths: Sequence[str] | None = None, context: int = 3,
-                    compare: CompareMode = "exact") -> None:
-    """Writes `jj diff --git`'s output to stdout."""
-    files = from_commit.git_diff(to_commit, settings, paths)
-    sys.stdout.flush()
-    sys.stdout.buffer.write(_git_diff_bytes(files, context,
-                                            use_color(settings), compare))
-    sys.stdout.buffer.flush()
 
 
 def _diff_stats_lines(stats: Sequence[_StatEntry],
@@ -3746,9 +3604,9 @@ def _diff_base(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings,
 _DESCRIPTION_PATH = "JJ-COMMIT-DESCRIPTION"
 
 
-def _description_diff_bytes(args: argparse.Namespace, before: str, after: str,
-                            coloured: bool = False,
-                            formats: tuple[str | None, str | None] | None = None) -> bytes:
+def _description_diff_bytes(settings: pyjj.raw.UserSettings, args: argparse.Namespace,
+                            before: str, after: str,
+                            formats: Sequence[DiffFormat] | None = None) -> bytes:
     """What jj prints when two commits' descriptions differ.
 
     `jj interdiff` compares descriptions as well as trees. The short
@@ -3757,13 +3615,15 @@ def _description_diff_bytes(args: argparse.Namespace, before: str, after: str,
     """
     if before == after:
         return b""
-    _short, long = _diff_formats(args) if formats is None else formats
-    if long is None or long.startswith(_TOOL_FORMAT):
-        # jj hands a tool two directories of files, and a description
-        # is not one, so it prints no description block for a tool.
+    formats = _diff_formats(settings, args) if formats is None else formats
+    # jj hands a tool two directories of files, and a description is not
+    # one, so it prints no description block for a tool.
+    long = next((f for f in formats if f in _LONG_FORMATS), None)
+    if long is None:
         return b""
     left, right = before.encode(), after.encode()
-    compare = _compare_mode(args)
+    options = DiffOptions.read(settings, args)
+    coloured = use_color(settings)
     lines: list[Row]
     if long == "git":
         lines = [
@@ -3773,66 +3633,23 @@ def _description_diff_bytes(args: argparse.Namespace, before: str, after: str,
             [(f"+++ {_DESCRIPTION_PATH}", "file_header")],
         ]
         # jj looks for no source symbol in a `--git` description diff.
-        lines += _unified_hunk_lines(left, right, compare=compare)
+        lines += _unified_hunk_lines(left, right, options)
         return _render_diff(lines, coloured, "diff")
     lines = [[("Modified JJ-COMMIT-DESCRIPTION:", "header")]]
-    lines += _color_words_rows(left, right, coloured=coloured, compare=compare,
-                               path=_DESCRIPTION_PATH)
+    lines += _color_words_rows(left, right, options, coloured, path=_DESCRIPTION_PATH)
     return _render_diff(lines, coloured, "diff")
-
-
-class _FileStat:
-    """The shape `_print_diff_stats` reads, computed from file content.
-
-    `Commit.diff_stats()` needs two commits. An interdiff has only one,
-    since its left side is a tree that was never committed.
-    """
-
-    @staticmethod
-    def _type(mode: str | None, conflict: bool) -> str:
-        """jj's type character, from what `git_diff()` reports."""
-        if mode is None:
-            return "-"
-        if conflict:
-            return "C"
-        return {"120000": "L", "040000": "G"}.get(mode, "F")
-
-    def __init__(self, f: pyjj.raw.GitDiffFile, compare: CompareMode = "exact") -> None:
-        self.path = f.path
-        self.status = (
-            "added" if f.before_mode is None
-            else "removed" if f.after_mode is None
-            else "modified"
-        )
-        self.before_type = self._type(f.before_mode, f.before_conflict)
-        self.after_type = self._type(f.after_mode, f.after_conflict)
-        self.binary = f.is_binary
-        self.bytes_delta = len(f.after_content) - len(f.before_content)
-        if f.is_binary:
-            self.added = self.removed = None
-            return
-        self.added = self.removed = 0
-        for hunk in pyjj.raw.unified_hunks(f.before_content, f.after_content, 0,
-                                       compare=compare):
-            for kind, _ in hunk.lines:
-                if kind == "added":
-                    self.added += 1
-                elif kind == "removed":
-                    self.removed += 1
 
 
 # jj's short formats, in the order it picks between them. Each is a
 # listing: one line a file, and no content.
 _SHORT_FORMATS = ("summary", "stat", "types", "name_only")
 
-# What a long format's name reads as when an external program provides
-# it. The tool's own name follows.
-_TOOL_FORMAT = "tool:"
+# The long formats: they carry the files' content.
+_LONG_FORMATS = ("git", "color_words")
 
-
-# The long formats, by the name jj spells them with on the command
-# line. A `--tool=:<name>` names one of these or one of the short ones.
-_LONG_FORMATS = ("git", "color-words")
+#: One way to print a diff: a builtin, by its `argparse` name, or the
+#: program that prints it.
+DiffFormat = str | pyjj.raw.DiffTool
 
 
 def _format_flag(name: str) -> str:
@@ -3840,205 +3657,114 @@ def _format_flag(name: str) -> str:
     return "--" + name.replace("_", "-")
 
 
-def _diff_formats_from_args(args: argparse.Namespace) -> tuple[str | None, str | None]:
-    """The formats these flags name, before any default applies.
+def _formats_from_args(settings: pyjj.raw.UserSettings, args: argparse.Namespace
+                       ) -> tuple[DiffFormat | None, DiffFormat | None]:
+    """`diff_formats_from_args`: the formats these flags name, before any
+    default applies.
 
     jj sorts the flags into a *short* format, which lists the files,
     and a *long* one, which carries their content. It asks for at most
     one of each, so `--stat --git` names both.
 
-    `--tool` names a long format too. A `:` before the name asks for a
-    builtin -- `--tool=:git` is `--git` -- and anything else is an
-    external program, which jj runs to print the diff. Either way it
-    refuses to be combined with a flag naming the same half.
+    `--tool` names one too. A `:` before the name asks for a builtin --
+    `--tool=:git` is `--git` -- and anything else is an external
+    program. Either way it refuses to be combined with a flag naming the
+    same half.
     """
-    short = next((name for name in _SHORT_FORMATS
-                  if getattr(args, name, False)), None)
-    long = ("git" if getattr(args, "git", False)
-            else "color_words" if getattr(args, "color_words", False)
-            else None)
-    tool = getattr(args, "tool", None)
-    if not tool:
+    short = next((name for name in _SHORT_FORMATS if getattr(args, name, False)), None)
+    long = next((name for name in _LONG_FORMATS if getattr(args, name, False)), None)
+    name = getattr(args, "tool", None)
+    if not name:
         return short, long
-
-    def refuse(named: str) -> None:
-        raise CommandError(
-            f"--tool={tool} cannot be used with {_format_flag(named)}")
-
-    if not tool.startswith(":"):
-        if long is not None:
-            refuse(long)
-        return short, f"{_TOOL_FORMAT}{tool}"
-    name = tool[1:].replace("-", "_")
-    if name in _SHORT_FORMATS:
-        if short is not None:
-            refuse(short)
-        return name, long
-    if name.replace("_", "-") in _LONG_FORMATS:
-        if long is not None:
-            refuse(long)
-        return short, name
-    raise CommandError(f"invalid builtin diff format: {tool}")
+    tool = pyjj.raw.DiffTool(settings, name)
+    chosen: DiffFormat = tool if tool.builtin is None else _builtin_format(tool.builtin)
+    is_short = chosen in _SHORT_FORMATS
+    taken = short if is_short else long
+    if taken is not None:
+        raise CommandError(f"--tool={name} cannot be used with {_format_flag(taken)}")
+    return (chosen, long) if is_short else (short, chosen)
 
 
-def _diff_formats(args: argparse.Namespace) -> tuple[str | None, str | None]:
-    """The formats `jj diff` prints, in the order it prints them.
-
-    A diff command always prints something, so the long color-words
-    format is the default. It applies only when no flag asks for
-    anything: the short format alone prints the listing alone.
-    """
-    short, long = _diff_formats_from_args(args)
-    if short is None and long is None:
-        return None, "color_words"
-    return short, long
+def _builtin_format(name: str) -> str:
+    """The format `:name` stands for."""
+    found = name[1:].replace("-", "_")
+    if name.replace("_", "-") != name or found not in (*_SHORT_FORMATS, *_LONG_FORMATS):
+        raise CommandError(f"invalid builtin diff format: {name}")
+    return found
 
 
-def _diff_formats_for_log(args: argparse.Namespace, patch: bool) -> tuple[str | None, str | None]:
-    """The formats a log-like command prints, which may be none at all.
-
-    `jj log` prints a row and nothing else unless a flag asks for a
-    diff, so both formats can be `None`. `--patch` asks for the default
-    long format, and a long flag of its own already covers that.
-
-    jj also skips the default when the short format *is* the configured
-    default. pyjj-cli's default is the color-words format, which is
-    long, so that case cannot arise here.
-    """
-    short, long = _diff_formats_from_args(args)
-    if patch and long is None:
-        long = "color_words"
-    return short, long
+def _default_format(settings: pyjj.raw.UserSettings) -> DiffFormat:
+    """`ui.diff-formatter`."""
+    tool = pyjj.raw.DiffTool(settings)
+    return tool if tool.builtin is None else _builtin_format(tool.builtin)
 
 
-def _compare_mode(args: argparse.Namespace) -> CompareMode:
-    """How `-w` and `-b` ask for two lines to be compared.
-
-    This decides which lines a diff calls the same, so it reaches
-    every format, the histogram included.
-    """
-    if getattr(args, "ignore_all_space", False):
-        return "ignore-all-space"
-    if getattr(args, "ignore_space_change", False):
-        return "ignore-space-change"
-    return "exact"
+def _diff_formats(settings: pyjj.raw.UserSettings, args: argparse.Namespace
+                  ) -> tuple[DiffFormat, ...]:
+    """`diff_formats_for`: what a diff command prints, in order. The
+    default applies only when no flag asks for anything: a short format
+    alone prints the listing alone."""
+    asked = tuple(f for f in _formats_from_args(settings, args) if f is not None)
+    return asked or (_default_format(settings),)
 
 
-def _diff_tool_bytes(settings: pyjj.raw.UserSettings, tool: str, files: Iterable[pyjj.raw.GitDiffFile]) -> bytes:
-    """What an external program prints for a diff.
-
-    jj writes the two sides of every changed path into a `left` and a
-    `right` directory, runs the tool with its working directory set to
-    the pair, and copies its output through unchanged. The two names
-    are relative for that reason, so a tool that echoes them prints
-    nothing about where the pair happened to live.
-
-    A non-zero exit is not an error: `diff` itself exits 1 whenever the
-    two sides differ, which is the whole point of running it.
-    """
-    args_template = settings.get_string_list(f"merge-tools.{tool}.diff-args")
-    if args_template is None:
-        # An unconfigured name is the program itself, with jj's own
-        # default arguments.
-        args_template = ["$left", "$right"]
-    elif not args_template:
-        raise CommandError(
-            f"The tool `{tool}` cannot be used for diff formatting")
-    program = settings.get_string(f"merge-tools.{tool}.program") or tool
-    with tempfile.TemporaryDirectory(prefix="pyjj-difftool-") as room:
-        for side, content in (("left", "before_content"),
-                              ("right", "after_content")):
-            for entry in files:
-                present = (entry.before_mode if side == "left"
-                           else entry.after_mode)
-                if present is None:
-                    continue
-                path = Path(room) / side / entry.path
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_bytes(getattr(entry, content))
-            (Path(room) / side).mkdir(parents=True, exist_ok=True)
-        argv = [program] + [
-            arg.replace("$left", "left").replace("$right", "right")
-            for arg in args_template
-        ]
-        try:
-            done = subprocess.run(argv, cwd=room, stdin=subprocess.DEVNULL,
-                                  capture_output=True)
-        except OSError as e:
-            raise CommandError(f"Failed to execute tool `{program}`: {e}")
-        sys.stderr.write(done.stderr.decode("utf-8", "replace"))
-        return done.stdout
+def _diff_formats_for_log(settings: pyjj.raw.UserSettings, args: argparse.Namespace
+                          ) -> tuple[DiffFormat, ...]:
+    """`diff_formats_for_log`: what a log-like command prints, which may
+    be nothing. `--patch` asks for the default where no long format is
+    named, unless the short one already is that default."""
+    short, long = _formats_from_args(settings, args)
+    if getattr(args, "patch", False) and long is None:
+        default = _default_format(settings)
+        long = None if default == short else default
+    return tuple(f for f in (short, long) if f is not None)
 
 
-def _diff_files_bytes(args: argparse.Namespace, ws: pyjj.raw.Workspace, files: Sequence[pyjj.raw.GitDiffFile], settings: pyjj.raw.UserSettings,
-                      formats: tuple[str | None, str | None] | None = None) -> bytes:
-    """The same format choice as `_diff_bytes`, from file content alone.
+@dataclass(frozen=True, slots=True)
+class DiffOptions:
+    """How the builtin formats draw a diff: jj's `UnifiedDiffOptions` and
+    `ColorWordsDiffOptions`, from the `diff` config and the flags."""
 
-    `jj interdiff` diffs a rebased tree that has no commit id, so the
-    commit-based helper cannot serve it. `jj evolog --patch` compares
-    the same way, against a commit's predecessors.
-    """
-    context = getattr(args, "context", None)
-    context = 3 if context is None else context
-    compare = _compare_mode(args)
-    to_ui_path = _ui_path_formatter(ws)
-    short, long = _diff_formats(args) if formats is None else formats
-    coloured = use_color(settings)
+    #: How two lines are compared. It decides which lines a diff calls
+    #: the same, so it reaches every format, the histogram included.
+    compare: CompareMode
+    git_context: int
+    #: Whether `--git` writes `a/` and `b/` before the paths.
+    git_path_prefix: bool
+    words_context: int
+    #: How often a row of color-words may change side; `None` for no limit.
+    max_inline_alternation: int | None
 
-    def block(lines: Sequence[Row], label: str) -> bytes:
-        if not lines:
-            return b""
-        return (render_block(lines, label, coloured)
-                .encode("utf-8", "surrogateescape") + b"\n")
+    @classmethod
+    def read(cls, settings: pyjj.raw.UserSettings, args: argparse.Namespace) -> DiffOptions:
+        def number(key: str) -> int:
+            value = settings.get_int(key)
+            if value is None or value < 0:
+                raise CommandError(f"Invalid type or value for {key}")
+            return value
 
-    out = b""
-    if short == "summary":
-        out = block(_summary_spans([_FileStat(f, compare) for f in files],
-                                   to_ui_path), "diff summary")
-    elif short == "stat":
-        out = block(_diff_stats_lines([_FileStat(f, compare) for f in files],
-                                      to_ui_path), "diff stat")
-    elif short == "types":
-        out = block(_types_spans([_FileStat(f, compare) for f in files],
-                                 to_ui_path), "diff types")
-    elif short == "name_only":
-        out = "".join(f"{to_ui_path(f.path)}\n" for f in files).encode(
-            "utf-8", "surrogateescape")
-    if long is None:
-        return out
-    if long.startswith(_TOOL_FORMAT):
-        return out + _diff_tool_bytes(settings, long[len(_TOOL_FORMAT):],
-                                      files)
-    if long == "git":
-        return out + _git_diff_bytes(files, context, coloured, compare)
-    return out + _color_words_bytes(files, to_ui_path, context, coloured,
-                                    compare)
-
-
-def _print_diff_files(args: argparse.Namespace, ws: pyjj.raw.Workspace, files: Sequence[pyjj.raw.GitDiffFile], settings: pyjj.raw.UserSettings) -> None:
-    """`_diff_files_bytes`, written to stdout."""
-    sys.stdout.flush()
-    sys.stdout.buffer.write(_diff_files_bytes(args, ws, files, settings))
-    sys.stdout.buffer.flush()
+        inline = settings.get_int("diff.color-words.max-inline-alternation")
+        context = getattr(args, "context", None)
+        return cls(
+            compare=("ignore-all-space" if getattr(args, "ignore_all_space", False)
+                     else "ignore-space-change" if getattr(args, "ignore_space_change", False)
+                     else "exact"),
+            git_context=number("diff.git.context") if context is None else context,
+            git_path_prefix=settings.get_bool("diff.git.show-path-prefix") is not False,
+            words_context=number("diff.color-words.context") if context is None else context,
+            max_inline_alternation=None if inline == -1 else inline)
 
 
 def _diff_bytes(args: argparse.Namespace, ws: pyjj.raw.Workspace, settings: pyjj.raw.UserSettings, base: DiffSide, target: DiffSide,
-                paths: pyjj.raw.Fileset | Sequence[str] | None, formats: tuple[str | None, str | None] | None = None) -> bytes:
-    """One place that decides which format a diff prints.
-
-    jj's default is the color-words diff, not a file listing. Every
-    path through `diff` reaches this with the same two commits, so the
-    flags behave the same everywhere.
+                paths: pyjj.raw.Fileset | Sequence[str] | None, formats: Sequence[DiffFormat] | None = None) -> bytes:
+    """`DiffRenderer::show_diff`: the one place that prints a diff.
 
     A log-like command passes its own `formats`, since `jj log` prints
     no diff at all unless a flag asks for one. It also needs the bytes
     rather than the printing: the graph lays them beside its column.
     """
-    context = getattr(args, "context", None)
-    context = 3 if context is None else context
-    compare = _compare_mode(args)
+    options = DiffOptions.read(settings, args)
     to_ui_path = _ui_path_formatter(ws)
-    short, long = _diff_formats(args) if formats is None else formats
     coloured = use_color(settings)
 
     def block(lines: Sequence[Row], label: str) -> bytes:
@@ -4052,31 +3778,40 @@ def _diff_bytes(args: argparse.Namespace, ws: pyjj.raw.Workspace, settings: pyjj
         return (render_block(lines, label, coloured)
                 .encode("utf-8", "surrogateescape") + b"\n")
 
-    out = b""
-    if short == "summary":
-        out = block(_summary_spans(base.diff(target, paths), to_ui_path),
-                    "diff summary")
-    elif short == "stat":
-        out = block(_diff_stats_lines(
-            base.diff_stats(target, settings, paths, compare=compare), to_ui_path),
-            "diff stat")
-    elif short == "types":
-        out = block(_types_spans(base.diff(target, paths), to_ui_path),
-                    "diff types")
-    elif short == "name_only":
-        out = "".join(f"{to_ui_path(entry.path)}\n"
-                      for entry in base.diff(target, paths)).encode(
-                          "utf-8", "surrogateescape")
-    if long is None:
-        return out
-    files = base.git_diff(target, settings, paths)
-    if long.startswith(_TOOL_FORMAT):
-        return out + _diff_tool_bytes(settings, long[len(_TOOL_FORMAT):],
-                                      files)
-    if long == "git":
-        return out + _git_diff_bytes(files, context, coloured, compare)
-    return out + _color_words_bytes(files, to_ui_path, context, coloured,
-                                    compare)
+    def one(wanted: DiffFormat) -> bytes:
+        match wanted:
+            case "summary":
+                return block(_summary_spans(base.diff(target, paths), to_ui_path),
+                             "diff summary")
+            case "stat":
+                return block(_diff_stats_lines(
+                    base.diff_stats(target, settings, paths, compare=options.compare),
+                    to_ui_path), "diff stat")
+            case "types":
+                return block(_types_spans(base.diff(target, paths), to_ui_path),
+                             "diff types")
+            case "name_only":
+                names = (to_ui_path(entry.path) for entry in base.diff(target, paths))
+                return "".join(f"{name}\n" for name in names).encode(
+                    "utf-8", "surrogateescape")
+            case "git":
+                files = base.git_diff(target, settings, paths)
+                return _render_diff(_git_diff_lines(files, options), coloured)
+            case "color_words":
+                files = base.git_diff(target, settings, paths)
+                return _render_diff(_color_words_lines(files, to_ui_path, options, coloured),
+                                    coloured, "diff color_words")
+            case pyjj.raw.DiffTool():
+                sys.stdout.flush()
+                printed, warning = wanted.run(
+                    base, target, shutil.get_terminal_size().columns, paths)
+                if warning is not None:
+                    print(f"Warning: {warning}", file=sys.stderr)
+                return printed
+            case _:
+                raise AssertionError(f"no such diff format: {wanted}")
+
+    return b"".join(map(one, _diff_formats(settings, args) if formats is None else formats))
 
 
 def _print_diff(args: argparse.Namespace, ws: pyjj.raw.Workspace, settings: pyjj.raw.UserSettings, base: DiffSide, target: DiffSide, paths: pyjj.raw.Fileset | Sequence[str] | None) -> None:

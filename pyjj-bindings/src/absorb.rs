@@ -1,4 +1,3 @@
-use std::collections::HashMap;
 
 use pyo3::prelude::*;
 
@@ -8,7 +7,7 @@ use jj_lib::repo::{MutableRepo, Repo as _};
 use crate::commit::PyCommit;
 use crate::errors::{JjError, map_py_err};
 use crate::repo::PyTransaction;
-use crate::rewrite::{overlay_contents, paths_matcher};
+use crate::rewrite::paths_matcher;
 use crate::settings::PyUserSettings;
 
 /// Result of `Transaction.absorb()`: which commits `jj absorb` touched.
@@ -43,9 +42,8 @@ pub struct PyAbsorbStats {
 /// `immutable()` alias from jj's bundled `revsets.toml` and this is a
 /// primitive, not the CLI. pyjj-cli turns it on.
 ///
-/// `selections` is `--tool`'s diff-editor result, the same per-path map
-/// `split_selected_edited` takes: only what it changes against `source`'s
-/// parent is considered for absorption.
+/// `selected` is what a diff editor left of `source`: only what it changes
+/// against `source`'s parent is considered for absorption.
 pub fn absorb(
     tx: &PyTransaction,
     mut_repo: &mut MutableRepo,
@@ -54,7 +52,7 @@ pub fn absorb(
     destinations: &str,
     paths: Option<crate::rewrite::PathSpec>,
     check_immutable: bool,
-    selections: Option<HashMap<String, Option<Vec<u8>>>>,
+    selected: Option<crate::tree::PyMergedTree>,
 ) -> PyResult<PyAbsorbStats> {
     let matcher = paths_matcher(paths)?;
     let destinations_expr = crate::revset::resolve_revset(
@@ -66,16 +64,16 @@ pub fn absorb(
         None,
     )?;
 
-    let source = match selections {
+    let source = match selected {
         None => pollster::block_on(AbsorbSource::from_commit(
             mut_repo,
             source_commit.inner.clone(),
         )),
-        Some(selections) => {
+        Some(selected) => {
             let commit = &source_commit.inner;
             let parent_tree =
                 pollster::block_on(commit.parent_tree(mut_repo.index())).map_err(map_py_err)?;
-            let selected = overlay_contents(parent_tree.clone(), Some(&commit.tree()), selections)?;
+            let selected = selected.inner().clone();
             if selected.tree_ids() == parent_tree.tree_ids() {
                 return Err(JjError::new_err("No changes selected"));
             }

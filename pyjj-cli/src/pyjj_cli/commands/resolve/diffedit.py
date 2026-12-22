@@ -2,20 +2,23 @@
 
 from __future__ import annotations
 
-import subprocess
 import sys
+from functools import partial
 from typing import TYPE_CHECKING
 
+import pyjj
+
 from ..common import (
-    CommandError,
-    _changed_files,
     _check_rewritable,
+    _cli_fileset,
+    _commit_summary,
     _finish,
+    _parent_commits,
     _resolve_one,
     _rev,
-    _run_diff_tool,
-    _selection_is_empty,
-    _split_changed,
+    _warn_unmatched_paths,
+    commit_tree,
+    run_diff_editor,
     write_tx,
 )
 
@@ -26,41 +29,38 @@ if TYPE_CHECKING:
 def diffedit(args: argparse.Namespace) -> int:
     """`jj diffedit`: edit a revision's own changes, or the diff between
     two revisions. Either way the edit lands on the destination side."""
-    try:
-        with write_tx(args) as (settings, ws, repo, tx):
-            if not args.tool:
-                raise CommandError("no diff editor specified; pass --tool", exit_code=2)
-            revision = getattr(args, "revision", None)
-            if args.from_ or args.into:
-                to_commit = _resolve_one(repo, settings, _rev(args, "into"))
-                from_commit = _resolve_one(repo, settings, _rev(args, "from_"))
-                before, after = _split_changed(
-                    _changed_files(repo, settings, from_commit, to_commit))
-            else:
-                # `-r` edits the revision's own changes, which are its diff
-                # against the merge of its parents.
-                to_commit = _resolve_one(repo, settings, revision or "@")
-                paths = [entry.path for entry in to_commit.diff_from_parents(repo)]
-                before = to_commit.parent_contents(repo, paths)
-                after = {p: (to_commit.read_file(p) if to_commit.file_exists(p)
-                             else None) for p in paths}
+    with write_tx(args) as (settings, ws, repo, tx):
+        summary = partial(_commit_summary, repo, settings)
+        if args.from_ or args.into:
+            target = _resolve_one(repo, settings, _rev(args, "into"))
+            bases = [_resolve_one(repo, settings, _rev(args, "from_"))]
+            shown = ("The diff initially shows the commit's changes relative to:\n"
+                     + summary(bases[0]))
+        else:
+            # `-r` edits the revision's own changes, which are its diff
+            # against the merge of its parents.
+            target = _resolve_one(repo, settings, _rev(args, "revision"))
+            bases = _parent_commits(repo, target)
+            shown = "The diff initially shows the commit's changes."
+        _check_rewritable(tx, settings, [target])
+        paths = _cli_fileset(settings, ws, args.paths_pos)
+        tree = commit_tree(repo, target)
+        edited = run_diff_editor(
+            args, settings, ws, pyjj.raw.MergedTree(repo, bases), tree, paths, f"""\
+You are editing changes in: {summary(target)}
 
-            if not before and not after:
-                print("No changes to edit.")
-                return 0
-            selections = _run_diff_tool(settings, args.tool, before, after)
-            if _selection_is_empty(selections, after):
-                print("Nothing changed.", file=sys.stderr)
-                return 0
+{shown}
 
-            _check_rewritable(tx, settings, [to_commit])
-            edited = tx.edit_commit_tree(to_commit, selections).write(repo)
-            if to_commit.id.hex() == repo.view().get(ws.workspace_name):
-                tx.set_wc_commit(ws.workspace_name, edited.id)
-            _finish(
-                tx, f"edit commit {to_commit.id.hex()}", settings, ws, repo,
-                restore_descendants=getattr(args, "restore_descendants", False), trial=args,
-            )
-    except subprocess.CalledProcessError as e:
-        raise CommandError(f"diff editor exited with status {e.returncode}") from e
+Adjust the right side until it shows the contents you want. If you
+don't make any changes, then the operation will be aborted.""")
+        if paths:
+            _warn_unmatched_paths(ws, paths, [*bases, target])
+        if edited == tree:
+            print("Nothing changed.", file=sys.stderr)
+            return 0
+        written = tx.rewrite_commit(settings, target).set_tree(edited).write(repo)
+        if target.id.hex() == repo.view().get(ws.workspace_name):
+            tx.set_wc_commit(ws.workspace_name, written.id)
+        _finish(tx, f"edit commit {target.id.hex()}", settings, ws, repo,
+                restore_descendants=args.restore_descendants, trial=args)
     return 0

@@ -283,9 +283,9 @@ def log(args: argparse.Namespace) -> int:
 
         no_graph = getattr(args, "no_graph", False)
         # `jj log` prints a row and nothing else unless a flag asks for a
-        # diff, so this pair may name no format at all.
-        formats = _diff_formats_for_log(args, getattr(args, "patch", False))
-        with_diff = formats != (None, None)
+        # diff, so this may name no format at all.
+        formats = _diff_formats_for_log(settings, args)
+        with_diff = bool(formats)
 
         given = (getattr(args, "template", None)
                  or _pyjj_template(settings, "log"))

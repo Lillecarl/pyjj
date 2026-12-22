@@ -1535,9 +1535,9 @@ class Transaction:
         return self._follow(described)
 
     def _selection(self, commit: Commit, paths: Sequence[str] | None,
-                   hunks: Iterable[Hunk]) -> dict[str, bytes | None]:
-        """The content of each file `paths` and `hunks` select from
-        `commit`, in the shape the binding's ``*_edited`` verbs take.
+                   hunks: Iterable[Hunk]) -> _bindings.MergedTree | None:
+        """`commit`'s parents with only what `paths` and `hunks` select
+        from it, or `None` when that is nothing.
 
         Hunks are found by id in `commit` as it is now, so hunks read
         from an earlier version of a followed commit still select.
@@ -1557,7 +1557,9 @@ class Transaction:
                 self._raw_repo, commit.raw, _hunk.Spec(files=files, default="reset"))
         except ValueError as e:
             raise _session.PyjjError(f"{commit}: {e}") from e
-        return selected.overrides
+        if not selected.overrides:
+            return None
+        return _hunk.selected_tree(self.raw, commit.raw, selected)
 
     def squash(self, revision: RevsetLike = "@", *, into: RevsetLike | None = None,
                paths: Sequence[str] | None = None, hunks: Iterable[Hunk] | None = None,
@@ -1579,9 +1581,9 @@ class Transaction:
         if destination is None:
             destination = source.parent
         self._atomic._guard([source.raw, destination.raw])
-        builder = self.raw.squash_edited(
-            source.raw, destination.raw, self._selection(source, paths, hunks),
-            keep_emptied=keep_emptied)
+        selected = self._selection(source, paths, hunks)
+        builder = None if selected is None else self.raw.squash_selected(
+            [(source.raw, selected)], destination.raw, keep_emptied=keep_emptied)
         if builder is None:
             raise _session.PyjjError(f"squash {source}: the selection names no change")
         written = builder.write(self._raw_repo)
@@ -1607,9 +1609,9 @@ class Transaction:
             return one, two
         self._atomic._guard([target.raw])
         selection = self._selection(target, paths, hunks)
-        if not selection:
+        if selection is None:
             raise _session.PyjjError(f"split {target}: the selection names no change")
-        builder = self.raw.split_selected_edited(target.raw, selection)
+        builder = self.raw.rewrite_commit(self.settings, target.raw).set_tree(selection)
         if message is not None:
             builder.set_description(message)
         first = builder.write(self._raw_repo)

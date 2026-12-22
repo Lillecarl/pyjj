@@ -98,7 +98,8 @@ fn parse_config_pair(text: &str) -> Result<ConfigLayer, String> {
 /// fileset (`files("x")`) is read from: `None` reads it from the
 /// workspace root, which is what a library caller gets; the CLI sets its
 /// own cwd, as jj reads it.
-#[pyclass(name = "UserSettings", frozen)]
+#[pyclass(name = "UserSettings", frozen, skip_from_py_object)]
+#[derive(Clone)]
 pub struct PyUserSettings(
     pub(crate) UserSettings,
     pub(crate) Vec<String>,

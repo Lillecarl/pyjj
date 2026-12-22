@@ -104,7 +104,7 @@ fn auto_track_matcher(
 
 /// `base_ignores` in jj's cli_util.rs: Git's `core.excludesFile` (default
 /// `$XDG_CONFIG_HOME/git/ignore`) and the repo's `.git/info/exclude`.
-fn base_ignores(workspace_root: &Path, store: &Store) -> PyResult<Arc<GitIgnoreFile>> {
+pub(crate) fn base_ignores(workspace_root: &Path, store: &Store) -> PyResult<Arc<GitIgnoreFile>> {
     let excludes_file = |config: &gix::config::File| -> Option<PathBuf> {
         match config.string("core.excludesFile") {
             Some(value) => {

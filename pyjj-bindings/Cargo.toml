@@ -42,8 +42,10 @@ chrono = { version = "0.4.44", default-features = false, features = [
     "serde",
 ] }
 serde = "1.0.229"
-# jj's, for the vendored `source_symbol.rs`.
+# jj's, for the vendored `source_symbol.rs` and `merge_tools.rs`.
 regex = "1.12.3"
+shlex = "2.0.1"
+tempfile = "3.27.0"
 # jj's clock type since 0.47 (`RevsetParseContext::current_time`).
 jiff = "1.0.3"
 thiserror = "2.0.17"

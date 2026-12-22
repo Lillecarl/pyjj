@@ -28,23 +28,6 @@ EXCLUDED_COMMANDS = {
 # {subcommand: {flag: reason}}. The root command is "".
 EXCLUDED_FLAGS: dict[str, dict[str, str]] = {}
 
-# Flags that are interactive by nature: they hand control to a TUI jj
-# builds in and pyjj-cli does not have. Listed per command so a future
-# built-in editor can remove them one at a time.
-_INTERACTIVE = (
-    "Opens jj's built-in diff editor. pyjj-cli has no built-in editor "
-    "and takes `--tool` instead, so accepting `-i` would either do "
-    "nothing or silently pick a different editor than jj would. The "
-    "parity harness cannot drive a TUI either -- its editor-based "
-    "scenarios all script an external tool."
-)
-for _command in ("absorb", "commit", "split", "squash", "restore"):
-    EXCLUDED_FLAGS.setdefault(_command, {})
-    EXCLUDED_FLAGS[_command]["-i"] = "See --interactive."
-    EXCLUDED_FLAGS[_command]["--interactive"] = _INTERACTIVE
-del _command
-
-
 #: Value names that differ from jj's on purpose: `{subcommand: {flag:
 #: reason}}`. clap makes jj's from the field name where nobody chose one.
 _OPERATION_VALUE = (

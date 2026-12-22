@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-import os
-import subprocess
 import sys
 import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from ..common import _pyjj_template, read_repo
+from ..common import _pyjj_template, edit_file, read_repo
 from .store import store
 from .templates_set import check_template
 
@@ -36,17 +34,7 @@ def templates_edit(args: argparse.Namespace) -> int:
             tf_path = tf.name
 
         try:
-            editor = os.environ.get("JJ_EDITOR") or os.environ.get("VISUAL") or os.environ.get("EDITOR") or "vi"
-            # Use same herestring trick as _run_editor: split editor into args
-            import shlex
-
-            editor_args = shlex.split(editor)
-            editor_args.append(tf_path)
-            result = subprocess.run(editor_args)
-            if result.returncode != 0:
-                print(f"Editor exited with {result.returncode}, aborting", file=sys.stderr)
-                return result.returncode
-
+            edit_file(settings, tf_path)
             new_content = Path(tf_path).read_text(encoding="utf-8")
             # Strip our header comments
             lines = [l for l in new_content.splitlines() if not l.startswith("#")]

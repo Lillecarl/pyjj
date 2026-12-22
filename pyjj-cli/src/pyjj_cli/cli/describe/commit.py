@@ -14,9 +14,7 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     add_flags(p, [Flag.MESSAGE])
     p.add_argument("--editor", action="store_true",
                    help="Open an editor to edit the description")
-    p.add_argument("-i", "--interactive", action="store_true",
-                   help="Interactively choose which changes to include")
-    add_flags(p, [Flag.TOOL])
+    add_flags(p, [Flag.INTERACTIVE])
     p.add_argument("paths_pos", nargs="*", metavar="FILESETS",
                    help="Paths staying in the current commit")
     p.set_defaults(_handler="pyjj_cli.commands.rewrite.commit:commit")

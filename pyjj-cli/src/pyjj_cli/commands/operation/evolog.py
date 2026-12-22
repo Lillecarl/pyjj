@@ -12,12 +12,13 @@ import pyjj
 
 from ...formatter import Line, render_block, separate
 from ..common import (
+    DiffFormat,
     _commit_body_spans,
     _commit_glyph,
     _commit_header_spans,
     _commit_kind,
     _description_diff_bytes,
-    _diff_files_bytes,
+    _diff_bytes,
     _diff_formats_for_log,
     _dot_preamble,
     _format_timestamp,
@@ -98,8 +99,8 @@ def evolog(args: argparse.Namespace) -> int:
     # `jj evolog` compares a version with the one it was rewritten
     # from, not with its parent, so `--patch` asks for an interdiff.
     # The pair may name no format at all.
-    formats = _diff_formats_for_log(args, getattr(args, "patch", False))
-    with_diff = formats != (None, None)
+    formats = _diff_formats_for_log(settings, args)
+    with_diff = bool(formats)
 
     # jj takes the limit first and reverses what is left. Without the
     # graph that is the plain order; with it, each version's
@@ -196,7 +197,7 @@ def evolog(args: argparse.Namespace) -> int:
 
 
 def _patch_bytes(args: argparse.Namespace, ws: pyjj.raw.Workspace, settings: pyjj.raw.UserSettings, repo: pyjj.raw.ReadonlyRepo,
-                 entry: pyjj.raw.EvolutionEntry, formats: tuple[str | None, str | None]) -> bytes:
+                 entry: pyjj.raw.EvolutionEntry, formats: Sequence[DiffFormat]) -> bytes:
     """What `jj evolog --patch` prints under one version.
 
     jj compares the version with the ones it was rewritten from, and
@@ -223,10 +224,9 @@ def _patch_bytes(args: argparse.Namespace, ws: pyjj.raw.Workspace, settings: pyj
             [d.encode("utf-8", "surrogateescape") for d in descriptions],
             settings,
         ).decode("utf-8", "surrogateescape")
-    files = repo.interdiff_files(predecessors, entry.commit, settings, None)
-    return (_description_diff_bytes(args, before, entry.commit.description,
-                                    use_color(settings), formats)
-            + _diff_files_bytes(args, ws, files, settings, formats))
+    base = repo.rebased_to_parents(predecessors, entry.commit)
+    return (_description_diff_bytes(settings, args, before, entry.commit.description, formats)
+            + _diff_bytes(args, ws, settings, base, entry.commit, None, formats))
 
 
 def _context(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, commit: pyjj.raw.Commit,

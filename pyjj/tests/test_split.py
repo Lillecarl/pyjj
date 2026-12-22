@@ -125,5 +125,6 @@ def test_an_edited_split_keeps_the_executable_bit(workspace, settings):
     repo, _ = workspace.snapshot(settings)
     target = repo.resolve_single(settings, "@")
     tx = repo.start_transaction(settings)
-    first = tx.split_selected_edited(target, {"run.sh": b"one\n"}).write()
+    edited = tx.parent_tree(target).overlaid({"run.sh": b"one\n"}, like=target)
+    first = tx.rewrite_commit(settings, target).set_tree(edited).write()
     assert first.is_executable("run.sh") is True

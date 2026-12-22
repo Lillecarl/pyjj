@@ -154,14 +154,35 @@ pub fn diff_commits(
 /// -r MERGE` compares against, so a merge that resolves nothing shows no
 /// change. No commits give the empty tree, as the root commit has.
 ///
+/// `restored`, `overlaid` and a diff editor give trees no commit has;
+/// `CommitBuilder.set_tree()` puts one in a commit.
+///
 /// It has the diffing methods of `Commit`, and either can stand on
-/// either side of one.
+/// either side of one. Trees with the same content are equal.
 #[pyclass(name = "MergedTree", module = "pyjj_bindings", frozen, from_py_object)]
 #[derive(Clone)]
 pub struct PyMergedTree {
     tree: MergedTree,
-    store: std::sync::Arc<jj_lib::store::Store>,
+    /// Empty for a tree no commit has, so it has no copy records.
     commit_ids: Vec<jj_lib::backend::CommitId>,
+    /// What a conflict calls a side that comes from here.
+    label: String,
+}
+
+impl PyMergedTree {
+    /// A tree no commit has.
+    pub(crate) fn bare(tree: MergedTree) -> Self {
+        Self::labelled(tree, String::new())
+    }
+
+    /// The same, with what a conflict calls a side from it.
+    pub(crate) fn labelled(tree: MergedTree, label: String) -> Self {
+        Self { tree, commit_ids: vec![], label }
+    }
+
+    pub(crate) fn inner(&self) -> &MergedTree {
+        &self.tree
+    }
 }
 
 /// One side of a diff: a commit's tree, or several merged.
@@ -182,7 +203,14 @@ impl DiffSide {
     fn store(&self) -> &std::sync::Arc<jj_lib::store::Store> {
         match self {
             Self::Commit(commit) => commit.inner.store(),
-            Self::Merged(merged) => &merged.store,
+            Self::Merged(merged) => merged.tree.store(),
+        }
+    }
+
+    fn label(&self) -> String {
+        match self {
+            Self::Commit(commit) => commit.inner.conflict_label(),
+            Self::Merged(merged) => merged.label.clone(),
         }
     }
 
@@ -226,9 +254,54 @@ impl PyMergedTree {
             .map_err(map_backend_err)?;
             Ok(Self {
                 tree,
-                store: repo.inner.store().clone(),
                 commit_ids: commits.iter().map(|c| c.id().clone()).collect(),
+                label: jj_lib::commit::conflict_label_for_commits(&commits),
             })
+        })
+    }
+
+    fn __eq__(&self, other: &Self) -> bool {
+        self.tree.tree_ids() == other.tree.tree_ids()
+    }
+
+    /// This tree with `paths` taken from `source`: `restore_tree`. What
+    /// `jj restore --from source --into self PATHS` writes, and, from a
+    /// commit's parents with the commit as `source`, what `jj split
+    /// PATHS` selects.
+    #[pyo3(signature = (source, paths=None))]
+    fn restored(
+        &self,
+        py: Python<'_>,
+        source: DiffSide,
+        paths: Option<crate::rewrite::PathSpec>,
+    ) -> PyResult<Self> {
+        py.detach(|| {
+            let matcher = crate::rewrite::paths_matcher(paths)?;
+            pollster::block_on(jj_lib::rewrite::restore_tree(
+                &source.tree(),
+                &self.tree,
+                source.label(),
+                self.label.clone(),
+                matcher.as_ref(),
+            ))
+            .map(Self::bare)
+            .map_err(map_backend_err)
+        })
+    }
+
+    /// This tree with the files of `contents` written over it: bytes for
+    /// a file's content, `None` to remove it. A file keeps the executable
+    /// bit it has in `like`, or here.
+    #[pyo3(signature = (contents: "dict[str, bytes | None]", like))]
+    fn overlaid(
+        &self,
+        py: Python<'_>,
+        contents: std::collections::HashMap<String, Option<Vec<u8>>>,
+        like: DiffSide,
+    ) -> PyResult<Self> {
+        py.detach(|| {
+            crate::rewrite::overlay_contents(self.tree.clone(), Some(&like.tree()), contents)
+                .map(Self::bare)
         })
     }
 
@@ -720,54 +793,22 @@ pub fn git_diff_files(
     git_diff_trees(&from.tree(), &to.tree(), from.store(), settings, paths, &records)
 }
 
-/// The interdiff of two commits, in the same per-file shape as
-/// `git_diff_files`.
-///
-/// `interdiff_commits` answers which paths differ; this answers what
-/// their content is, so every format `jj interdiff` can print has the
-/// same source as the corresponding `jj diff` format.
-pub fn interdiff_files(
-    repo: &PyReadonlyRepo,
-    from: &[jj_lib::commit::Commit],
-    to: &PyCommit,
-    settings: &crate::settings::PyUserSettings,
-    paths: Option<crate::rewrite::PathSpec>,
-) -> PyResult<Vec<PyGitDiffFile>> {
-    let from_tree = pollster::block_on(jj_lib::rewrite::rebase_to_dest_parent(
-        repo.inner.index(),
-        from,
-        &to.inner,
-    ))
-    .map_err(map_backend_err)?;
-    // No copy detection: the rebased tree has no commit id to ask the
-    // backend about, and `jj interdiff` does not detect copies either.
-    git_diff_trees(
-        &from_tree,
-        &to.inner.tree(),
-        to.inner.store(),
-        settings,
-        paths,
-        &CopyRecords::default(),
-    )
-}
-
 /// `jj interdiff` between two revision sets, each given as its roots and
 /// heads: `get_from_to_trees` in jj's `cli/src/commands/interdiff.rs`.
 /// The combined change from `from_roots`' parents to `from_heads` is
 /// rebased onto `to_roots`' parents as one diff, not commit by commit.
-pub fn interdiff_sets_files(
+/// Returns the two trees to compare.
+pub fn interdiff_trees(
     repo: &PyReadonlyRepo,
     (from_roots, from_heads): (&[Commit], &[Commit]),
     (to_roots, to_heads): (&[Commit], &[Commit]),
-    settings: &crate::settings::PyUserSettings,
-    paths: Option<crate::rewrite::PathSpec>,
-) -> PyResult<Vec<PyGitDiffFile>> {
+) -> PyResult<(PyMergedTree, PyMergedTree)> {
     use jj_lib::commit::conflict_label_for_commits;
     use jj_lib::merge::{Diff, Merge};
     use jj_lib::rewrite::merge_commit_trees;
 
     let index = repo.inner.as_ref();
-    let (from_tree, to_tree) = pollster::block_on(async {
+    pollster::block_on(async {
         let from_parents = unique_parents(from_roots).await?;
         let to_parents = unique_parents(to_roots).await?;
         let from_parent_tree = merge_commit_trees(index, &from_parents).await?;
@@ -797,17 +838,14 @@ pub fn interdiff_sets_files(
             )],
         ))
         .await?;
-        Ok::<_, jj_lib::backend::BackendError>((from_tree, to_tree))
+        // No copy detection: the rebased tree has no commit to ask the
+        // backend about, and `jj interdiff` does not detect copies either.
+        Ok::<_, jj_lib::backend::BackendError>((
+            PyMergedTree::bare(from_tree),
+            PyMergedTree::bare(to_tree),
+        ))
     })
-    .map_err(map_backend_err)?;
-    git_diff_trees(
-        &from_tree,
-        &to_tree,
-        repo.inner.store(),
-        settings,
-        paths,
-        &CopyRecords::default(),
-    )
+    .map_err(map_backend_err)
 }
 
 /// Parents of `commits`, first occurrence first, so conflict sides keep

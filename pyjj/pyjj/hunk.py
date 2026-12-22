@@ -426,8 +426,8 @@ def collect_file_contents_for_commit(
 @dataclass(frozen=True)
 class Selection:
     """`overrides`: the selected content of each file whose selection
-    differs from the parent, in the shape `split_selected_edited` and
-    `squash_edited` take. `notes`: likely mistakes worth telling the caller."""
+    differs from the parent, for `selected_tree`. `notes`: likely mistakes
+    worth telling the caller."""
 
     overrides: dict[str, bytes | None]
     notes: list[str]
@@ -484,3 +484,10 @@ def load_spec_from_input(spec_str: str | None, spec_file: str | None) -> Spec:
     if spec_str == "-":
         return parse_spec(sys.stdin.read())
     return parse_spec(spec_str)
+
+
+def selected_tree(tx: pyjj_bindings.Transaction, commit: pyjj_bindings.Commit,
+                  selection: Selection) -> pyjj_bindings.MergedTree:
+    """`commit`'s parents with only the selected changes made: what
+    `CommitBuilder.set_tree` and `Transaction.squash_selected` take."""
+    return tx.parent_tree(commit).overlaid(selection.overrides, like=commit)

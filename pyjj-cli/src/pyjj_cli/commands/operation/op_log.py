@@ -233,8 +233,8 @@ def op_log(args: argparse.Namespace) -> int:
         # `--op-diff` shows what each operation changed, and `--patch`
         # implies it -- so does any other diff-format flag, since a format
         # with nothing to format would print nothing at all.
-        formats = _diff_formats_for_log(args, getattr(args, "patch", False))
-        with_diff = getattr(args, "op_diff", False) or formats != (None, None)
+        formats = _diff_formats_for_log(settings, args)
+        with_diff = getattr(args, "op_diff", False) or bool(formats)
 
         rows = Rows(settings, "op_log operation node", coloured=use_color(settings),
                     dot=dot, no_graph=getattr(args, "no_graph", False))

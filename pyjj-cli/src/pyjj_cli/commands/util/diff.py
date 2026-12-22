@@ -8,8 +8,8 @@ from typing import TYPE_CHECKING
 
 from ..common import (
     CommandError,
+    DiffOptions,
     _color_words_rows,
-    _compare_mode,
     _diff_formats,
     _render_diff,
     _unified_hunk_lines,
@@ -53,23 +53,23 @@ def util_diff(args: argparse.Namespace) -> int:
     # Formats first: jj errors on a bad `--tool` or conflicting flags
     # even when the files are identical, and only then takes the
     # identical-files early return.
-    _short, long = _diff_formats(args)
+    formats = _diff_formats(settings, args)
     if before == after:
         return 0
-    if long not in ("git", "color_words"):
+    long = next((f for f in formats if f in ("git", "color_words")), None)
+    if long is None:
         return 0
-    context = getattr(args, "context", None)
-    context = 3 if context is None else context
-    compare = _compare_mode(args)
+    options = DiffOptions.read(settings, args)
     coloured = use_color(settings)
     if long == "git":
         lines = [
-            [(f"diff --git a/{before_path} b/{after_path}", "file_header")],
+            [("diff --git " + (f"a/{before_path} b/{after_path}" if options.git_path_prefix
+                               else f"{before_path} {after_path}"), "file_header")],
             [(f"--- {before_path}", "file_header")],
             [(f"+++ {after_path}", "file_header")],
         ]
         # `show_git_diff_texts`: jj looks for no source symbol here.
-        lines += _unified_hunk_lines(before, after, context, compare)
+        lines += _unified_hunk_lines(before, after, options)
         out = _render_diff(lines, coloured)
     else:
         if before_path != after_path:
@@ -77,8 +77,7 @@ def util_diff(args: argparse.Namespace) -> int:
         else:
             header = f"Modified {after_path}:"
         lines = [[(header, "header")]]
-        lines += _color_words_rows(before, after, context, coloured, compare,
-                                   path=after_path)
+        lines += _color_words_rows(before, after, options, coloured, path=after_path)
         out = _render_diff(lines, coloured, "diff color_words")
     sys.stdout.flush()
     sys.stdout.buffer.write(out)

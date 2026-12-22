@@ -307,53 +307,45 @@ impl PyReadonlyRepo {
         local_bookmarks(self.inner.view())
     }
 
-    /// The interdiff of some commits against one, per file, in the same
-    /// shape `Commit.git_diff()` returns. `interdiff()` says which
-    /// paths differ; this says what their content is, so `jj interdiff`
-    /// can print every format `jj diff` can.
-    ///
-    /// `from` is a list because `jj evolog --patch` compares a commit
-    /// against its predecessors, and a squash gives a commit more than
-    /// one. jj merges their trees before rebasing, exactly as it does
-    /// for a merge commit's parents.
-    #[pyo3(signature = (from_, to, settings, paths=None))]
-    fn interdiff_files(
+    /// The changes `from_` make, as they are on `to`'s parents:
+    /// `rebase_to_dest_parent`. `jj evolog --patch` compares a version
+    /// with this tree of its predecessors. With none, it is the tree of
+    /// `to`'s parents.
+    fn rebased_to_parents(
         &self,
         py: Python<'_>,
-        from_: Vec<PyRef<'_, PyCommit>>,
-        to: &PyCommit,
-        settings: &crate::settings::PyUserSettings,
-        paths: Option<crate::rewrite::PathSpec>,
-    ) -> PyResult<Vec<crate::tree::PyGitDiffFile>> {
-        let from: Vec<_> = from_.iter().map(|c| c.inner.clone()).collect();
-        py.detach(|| crate::tree::interdiff_files(self, &from, to, settings, paths))
+        from_: Vec<PyCommit>,
+        to: PyCommit,
+    ) -> PyResult<crate::tree::PyMergedTree> {
+        let from: Vec<_> = from_.into_iter().map(|c| c.inner).collect();
+        py.detach(|| {
+            pollster::block_on(jj_lib::rewrite::rebase_to_dest_parent(
+                self.inner.index(),
+                &from,
+                &to.inner,
+            ))
+            .map(crate::tree::PyMergedTree::bare)
+            .map_err(crate::errors::map_backend_err)
+        })
     }
 
-    /// `jj interdiff --from A --to B` where each side is a revision set,
-    /// given as its `roots()` and `heads()`: each side reads as if its
-    /// revisions were squashed into one.
-    #[pyo3(signature = (from_roots, from_heads, to_roots, to_heads, settings, paths=None))]
-    fn interdiff_sets_files(
+    /// The two trees `jj interdiff --from A --to B` compares, each side a
+    /// revision set given as its `roots()` and `heads()`: each side reads
+    /// as if its revisions were squashed into one, and `from`'s change is
+    /// rebased onto `to`'s parents.
+    #[pyo3(signature = (from_roots, from_heads, to_roots, to_heads))]
+    fn interdiff_trees(
         &self,
         py: Python<'_>,
-        from_roots: Vec<PyRef<'_, PyCommit>>,
-        from_heads: Vec<PyRef<'_, PyCommit>>,
-        to_roots: Vec<PyRef<'_, PyCommit>>,
-        to_heads: Vec<PyRef<'_, PyCommit>>,
-        settings: &crate::settings::PyUserSettings,
-        paths: Option<crate::rewrite::PathSpec>,
-    ) -> PyResult<Vec<crate::tree::PyGitDiffFile>> {
-        let inner =
-            |cs: &[PyRef<'_, PyCommit>]| -> Vec<_> { cs.iter().map(|c| c.inner.clone()).collect() };
-        let (fr, fh, tr, th) = (
-            inner(&from_roots),
-            inner(&from_heads),
-            inner(&to_roots),
-            inner(&to_heads),
-        );
-        py.detach(|| {
-            crate::tree::interdiff_sets_files(self, (&fr, &fh), (&tr, &th), settings, paths)
-        })
+        from_roots: Vec<PyCommit>,
+        from_heads: Vec<PyCommit>,
+        to_roots: Vec<PyCommit>,
+        to_heads: Vec<PyCommit>,
+    ) -> PyResult<(crate::tree::PyMergedTree, crate::tree::PyMergedTree)> {
+        let inner = |cs: Vec<PyCommit>| -> Vec<_> { cs.into_iter().map(|c| c.inner).collect() };
+        let (fr, fh) = (inner(from_roots), inner(from_heads));
+        let (tr, th) = (inner(to_roots), inner(to_heads));
+        py.detach(|| crate::tree::interdiff_trees(self, (&fr, &fh), (&tr, &th)))
     }
 
     /// jj's `materialize_merge_result_to_bytes`: what a reader sees of
@@ -1367,19 +1359,33 @@ impl PyTransaction {
         })
     }
 
-    /// `jj squash --tool`: squash a diff-editor's selection instead of a
-    /// set of paths. `selections` is the tool's output, per path: bytes
-    /// to write that content, `None` to leave the path out.
-    #[pyo3(signature = (source, destination, selections: "dict[str, bytes | None]", *, keep_emptied=false))]
-    fn squash_edited(
+    /// The merge of `commit`'s parents, which its own changes are counted
+    /// against. `commit` may be one this transaction wrote.
+    fn parent_tree(&self, commit: &PyCommit) -> PyResult<crate::tree::PyMergedTree> {
+        with_mut_repo(self, |mut_repo| {
+            pollster::block_on(async {
+                Ok(crate::tree::PyMergedTree::labelled(
+                    commit.inner.parent_tree(mut_repo.index()).await?,
+                    commit.inner.parents_conflict_label().await?,
+                ))
+            })
+            .map_err(|err: jj_lib::backend::BackendError| crate::errors::map_backend_err(err))
+        })
+    }
+
+    /// `jj squash --from A --from B --into C`: move changes of several
+    /// commits at once. Each source comes with the tree that holds the
+    /// changes selected from it, against its parents: a
+    /// `MergedTree.restored()`, or what a diff editor left.
+    #[pyo3(signature = (sources, destination, *, keep_emptied=false))]
+    fn squash_selected(
         slf: &Bound<'_, Self>,
-        source: &PyCommit,
+        sources: Vec<(PyCommit, crate::tree::PyMergedTree)>,
         destination: &PyCommit,
-        selections: std::collections::HashMap<String, Option<Vec<u8>>>,
         keep_emptied: bool,
     ) -> PyResult<Option<PyCommitBuilder>> {
         PyCommitBuilder::bind_squash(slf, |mut_repo| {
-            crate::rewrite::squash_edited(mut_repo, source, destination, selections, keep_emptied)
+            crate::rewrite::squash_selected(mut_repo, sources, destination, keep_emptied)
         })
     }
 
@@ -1397,20 +1403,6 @@ impl PyTransaction {
     ) -> PyResult<PyCommitBuilder> {
         PyCommitBuilder::bind(slf, |mut_repo| {
             crate::rewrite::split_selected(mut_repo, target, paths, hunks)
-        })
-    }
-
-    /// `split_selected()` for diff-editor flows: `selections` maps changed
-    /// paths to post-editing content (`None` = dropped). The first half's
-    /// tree is the parent tree overlaid with exactly these contents.
-    #[pyo3(signature = (target, selections: "dict[str, bytes | None]"))]
-    fn split_selected_edited(
-        slf: &Bound<'_, Self>,
-        target: &PyCommit,
-        selections: std::collections::HashMap<String, Option<Vec<u8>>>,
-    ) -> PyResult<PyCommitBuilder> {
-        PyCommitBuilder::bind(slf, |mut_repo| {
-            crate::rewrite::split_selected_edited(mut_repo, target, selections)
         })
     }
 
@@ -1579,7 +1571,7 @@ impl PyTransaction {
     /// rebased after the last rewrites", same assertion every other
     /// rewrite-registering call here is subject to).
     #[pyo3(signature = (settings, source_commit, destinations=None, paths=None, *,
-                        check_immutable=false, selections: "dict[str, bytes | None] | None" = None))]
+                        check_immutable=false, selected=None))]
     #[allow(clippy::too_many_arguments)]
     fn absorb(
         &self,
@@ -1588,7 +1580,7 @@ impl PyTransaction {
         destinations: Option<&str>,
         paths: Option<crate::rewrite::PathSpec>,
         check_immutable: bool,
-        selections: Option<std::collections::HashMap<String, Option<Vec<u8>>>>,
+        selected: Option<crate::tree::PyMergedTree>,
     ) -> PyResult<crate::absorb::PyAbsorbStats> {
         with_mut_repo(self, |mut_repo| {
             crate::absorb::absorb(
@@ -1599,7 +1591,7 @@ impl PyTransaction {
                 destinations.unwrap_or("mutable()"),
                 paths,
                 check_immutable,
-                selections,
+                selected,
             )
         })
     }
@@ -2089,6 +2081,14 @@ impl PyCommitBuilder {
     #[getter]
     fn abandoned_sources(&self) -> Vec<crate::ids::PyCommitId> {
         self.abandoned.clone()
+    }
+
+    fn set_tree<'a>(
+        mut slf: PyRefMut<'a, Self>,
+        tree: &crate::tree::PyMergedTree,
+    ) -> PyResult<PyRefMut<'a, Self>> {
+        slf.builder_mut()?.set_tree(tree.inner().clone());
+        Ok(slf)
     }
 
     fn set_description(

@@ -1248,19 +1248,10 @@ Current state:
   didn't touch that file so it isn't lost (`FixSummary.num_checked_commits`,
   `.num_fixed_commits`, `.rewrites` — old commit id -> new). A file whose
   key is missing from `fixes` is left unchanged. `rebase_descendants()` is
-  still required before `commit()`, same as every other rewrite here. This
-  two-call, data-in/data-out split — not a callback — is the same idiom
-  `diff_hunks()` + `squash(hunks=...)`/`split_selected(hunks=...)` already
-  use for interactive hunk selection, and `Commit.materialize_conflict()` +
-  `Transaction.resolve_conflict()` use for external merge tools: none of
-  jj's external-tool-invoking commands (`jj fix`, `jj resolve`, `jj
-  diffedit`/`split -i`/`squash -i`) actually need a jj_lib-level trait
-  satisfied by calling back into Python — `cli/src/merge_tools/*`'s
-  merge/diff-editor invocation is pure `cli`-crate subprocess orchestration
-  on top of already-bound `jj_lib` primitives, and even `jj fix`'s
-  `FileFixer` trait (the one case that does exist as a real `jj_lib`
-  trait) is satisfiable with a plain Rust closure over precomputed data, as
-  `RecordingFixer`/`LookupFixer` in `pyjj-bindings/src/fix.rs` do.
+  still required before `commit()`, same as every other rewrite here. Two
+  calls, data in and data out, instead of a callback from Rust into
+  Python: `RecordingFixer`/`LookupFixer` in `pyjj-bindings/src/fix.rs`
+  satisfy `FileFixer` over precomputed data.
 - **Shortest unique id prefix**: `ReadonlyRepo.shortest_commit_id_prefix_len(
   commit_id, settings=None) -> int` /
   `.shortest_change_id_prefix_len(change_id, settings=None) -> int` are the
@@ -1592,16 +1583,9 @@ Current state:
   conflicted). Both raise `JjError` for paths that aren't file conflicts
   (not conflicted at all, or a non-file conflict like a file/directory
   conflict, which can't be materialized as text).
-  Two additions back `jj resolve`'s external-merge-tool flow:
-  `Commit.conflict_sides(path) -> {"base", "left", "right", "executable"}`
-  exposes the raw remove/add contents exactly as `$base`/`$left`/`$right`
-  in merge-args (rejecting non-file, >2-sided, and executable-bit
-  conflicts — the same restrictions real `jj resolve` enforces), and
-  `Transaction.resolve_conflicts(commit, {path: edited_text})` resolves
-  every path in ONE tree rewrite (a single committer-timestamp bump
-  regardless of path count, matching upstream's apply-all-then-
-  set_tree-once shape; empty map still rewrites, since real jj records
-  the attempt even when the tool changed nothing).
+  `Commit.conflict_sides(path)` gives the raw contents of a two-sided
+  conflict, and `Transaction.resolve_conflicts(commit, {path: text})`
+  resolves every path in one tree rewrite.
 
   The real `jj st`/`jj diff` editing workflow works transparently too, with
   no extra binding: `Workspace.check_out()` on a conflicted commit writes
@@ -1691,6 +1675,19 @@ Current state:
   the cost of shelling out per operation. What's implemented here instead
   stays fully in-process against `jj_lib`, with no subprocess or temp-file
   round trip.)
+- **External tools**: `pyjj-bindings/src/merge_tools.rs` ports jj's
+  `cli/src/merge_tools/` (all but the built-in TUI), and nothing else
+  runs a tool. `DiffEditor`, `DiffTool` and `MergeEditor` read the config
+  (`ui.diff-editor`, `ui.diff-formatter`, `ui.merge-editor`,
+  `[merge-tools.*]`) or take a `--tool` name; `editor_command` is
+  `ui.editor`. Diff its jj sources on every bump.
+  The currency is a tree, `pyjj.raw.MergedTree`: an editor takes two and
+  returns one, `restored()` takes paths from another, `overlaid()` writes
+  file contents over one, and `CommitBuilder.set_tree`,
+  `Transaction.squash_selected` and `absorb(selected=)` take the result.
+  So modes, symlinks and conflicts survive an edit. A command calls
+  `select_changes` in `common.py` (jj's `DiffSelector::select`).
+  `tests/parity/test_tools.py` compares each of them with jj.
 - **Split descriptions**: since jj 0.46 `split` edits both halves in one
   editor session, not one per half. `_run_bulk_editor(settings,
   sections)` in `commands/common.py` is `edit_multiple_descriptions`,

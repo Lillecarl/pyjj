@@ -8,17 +8,18 @@ from typing import TYPE_CHECKING
 from ..common import (
     CommandError,
     Status,
-    _changed_files,
     _cli_fileset,
+    _commit_summary,
     _finish,
     _ignore_immutable,
     _resolve_one,
-    _run_diff_tool,
-    _split_changed,
     _summary_lines,
     _ui_path_formatter,
     _warn_unmatched_paths,
+    commit_tree,
     immutable_summary,
+    is_interactive,
+    select_changes,
     write_tx,
 )
 
@@ -33,21 +34,31 @@ def absorb(args: argparse.Namespace) -> int:
         paths = _cli_fileset(settings, ws, getattr(args, "filesets", None)) or None
         if paths:
             _warn_unmatched_paths(ws, paths, [source])
-        selections = None
-        tool = getattr(args, "tool", None)
-        if tool:
-            parent = repo.get_commit(source.parent_ids[0])
-            before, after = _split_changed(
-                _changed_files(repo, settings, parent, source))
-            selections = _run_diff_tool(settings, tool, before, after)
-        elif getattr(args, "interactive", False):
-            raise CommandError("no diff editor specified; pass --tool", exit_code=2)
+        selected = None
+        if is_interactive(args):
+            parents = tx.parent_tree(source)
+            selected = select_changes(
+                args, settings, ws, parents, commit_tree(repo, source), paths, f"""\
+You are selecting changes from: {_commit_summary(repo, settings, source)} to be considered for
+absorption into ancestors.
+
+The left side of the diff shows the parent commit. The right side
+initially shows the contents of the commit you're absorbing from.
+
+Adjust the right side until the diff shows the changes you want to
+absorb. Selected hunks will be considered for assignment to the
+closest ancestor where the corresponding lines were last modified
+(using annotation). Any hunks that cannot be absorbed unambiguously
+remain in the source commit.
+""")
+            if selected == parents:
+                raise CommandError("No changes selected")
         # The destinations are computed inside the binding, so the
         # immutability check has to happen there too.
         with immutable_summary(repo, settings):
             stats = tx.absorb(settings, source, destinations=dest_expr, paths=paths,
                               check_immutable=not _ignore_immutable(),
-                              selections=selections)
+                              selected=selected)
 
         def report(rebased: int) -> None:
             status = Status(tx, settings)

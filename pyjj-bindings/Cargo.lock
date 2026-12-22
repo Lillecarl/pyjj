@@ -2117,6 +2117,8 @@ dependencies = [
  "regex",
  "sapling-renderdag",
  "serde",
+ "shlex",
+ "tempfile",
  "thiserror 2.0.19",
  "toml_edit",
  "whoami",

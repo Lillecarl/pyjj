@@ -31,7 +31,8 @@ def hunk_split(args: argparse.Namespace) -> int:
         if not selection.overrides:
             print("No changes selected.", file=sys.stderr)
             return 1
-        first_builder = tx.split_selected_edited(target, selection.overrides)
+        first_builder = tx.rewrite_commit(settings, target).set_tree(
+            hunk_mod.selected_tree(tx, target, selection))
         first_builder.set_description(complete_newline(message))
         first = first_builder.write(repo)
         second = tx.split_remainder(target, first).write(repo)

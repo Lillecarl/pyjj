@@ -14,7 +14,5 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
                    help="Source revision to absorb from (default: @)")
     p.add_argument("-t", "--into", "--to", dest="into", default=None, metavar="REVSETS",
                    help="Destination revisions to absorb into (default: mutable())")
-    p.add_argument("-i", "--interactive", action="store_true",
-                   help="Interactively choose which parts to absorb")
-    add_flags(p, [Flag.TOOL, Flag.FILESETS, Flag.TRIAL])
+    add_flags(p, [Flag.INTERACTIVE, Flag.FILESETS, Flag.TRIAL])
     p.set_defaults(_handler="pyjj_cli.commands.rewrite.absorb:absorb")

@@ -5,7 +5,7 @@ Default tool for turning a messy working copy (or any commit) into clean commits
 ## Non-interactive form
 
 - With path arguments, `pyjj split` never opens a diff editor. Matched paths go to the first commit, everything else to the second.
-- **Never run `pyjj split` with no paths.** Without a configured diff tool it errors (`no diff editor specified; pass --tool`); with one it launches it. jj itself fails with a terminal error headless.
+- **Never run `pyjj split` with no paths.** It opens `ui.diff-editor`, and errors where none is set. jj itself fails with a terminal error headless.
 - **Always pass `-m`/`--message`.** It is the first half's description. Without it, a split of a described revision opens the description editor and fails headless.
 - Second half keeps the original description (usually none for a WIP `@`).
 

@@ -32,6 +32,7 @@ mod run;
 mod secure_config;
 mod settings;
 mod source_symbol;
+mod merge_tools;
 mod tree;
 mod workspace;
 
@@ -210,6 +211,14 @@ mod _native {
     use crate::ids::PyTimestamp;
     #[pymodule_export]
     use crate::ids::PyTreeId;
+    #[pymodule_export]
+    use crate::merge_tools::PyDiffEditor;
+    #[pymodule_export]
+    use crate::merge_tools::PyDiffTool;
+    #[pymodule_export]
+    use crate::merge_tools::PyMergeEditor;
+    #[pymodule_export]
+    use crate::merge_tools::editor_command;
     #[pymodule_export]
     use crate::name_pattern::PyNamePatterns;
     #[pymodule_export]
