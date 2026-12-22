@@ -149,7 +149,7 @@ def evolog(args: argparse.Namespace) -> int:
             context = _context(repo, settings, commit, operation)
             dot_attrs[hex_id] = {
                 field: (_patch_bytes(args, ws, settings, repo, entry,
-                                     (None, "git")
+                                     ("git",)
                                      ).decode("utf-8", "surrogateescape")
                         if field == "diff"
                         else dot_attribute(context[field]))

@@ -192,7 +192,7 @@ def _dot_attributes(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings
         elif field == "diff":
             base = base or _diff_base(repo, settings, commit)
             attributes[field] = _diff_bytes(
-                args, ws, settings, base, commit, paths, (None, "git"),
+                args, ws, settings, base, commit, paths, ("git",),
             ).decode("utf-8", "surrogateescape")
         else:
             attributes[field] = dot_attribute(context[field])

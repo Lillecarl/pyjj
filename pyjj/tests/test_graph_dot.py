@@ -407,6 +407,17 @@ def test_cli_log_dot_fields_selects_and_adds(workspace, repo, settings):
     assert added_attrs["files"] == "a.txt"
 
 
+@pytest.mark.parametrize("command", ["log", "evolog"])
+def test_cli_dot_fields_carry_the_diff(workspace, repo, settings, command):
+    (Path(workspace.workspace_root) / "added.txt").write_text("content\n")
+    result = subprocess.run(
+        [sys.executable, "-m", "pyjj_cli", "-R", workspace.workspace_root, command,
+         "-r", "@", "--dot", "--dot-fields", "diff"],
+        capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    assert "+++ b/added.txt" in result.stdout
+
+
 def test_cli_log_dot_fields_rejects_a_typo_and_a_stray_flag(
         workspace, repo, settings):
     root = str(workspace.workspace_root)
