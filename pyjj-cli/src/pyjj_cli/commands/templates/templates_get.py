@@ -13,7 +13,7 @@ if TYPE_CHECKING:
 def templates_get(args: argparse.Namespace) -> int:
     with read_repo(args) as (settings, ws, _):
         name = getattr(args, "name")
-        value = _pyjj_template(settings, name, cwd=ws.workspace_root)
+        value = _pyjj_template(settings, name)
         if value is None:
             raise CommandError(f"template '{name}' not found")
         print(value)

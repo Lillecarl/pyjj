@@ -10,7 +10,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ..common import _pyjj_template, read_repo
-from .templates_set import _validate_template
+from .store import store
+from .templates_set import check_template
 
 if TYPE_CHECKING:
     import argparse
@@ -19,11 +20,10 @@ if TYPE_CHECKING:
 def templates_edit(args: argparse.Namespace) -> int:
     with read_repo(args) as (settings, ws, _):
         name = getattr(args, "name")
-        is_repo = getattr(args, "repo", False)
         key = f"pyjj.templates.{name}"
 
         # Load current value for initial content, repo config included.
-        current = _pyjj_template(settings, name, cwd=ws.workspace_root)
+        current = _pyjj_template(settings, name)
 
         initial = current if current is not None else ""
         # Provide a helpful header comment for the user (like sudoedit)
@@ -61,21 +61,8 @@ def templates_edit(args: argparse.Namespace) -> int:
                 print("No changes, aborting", file=sys.stderr)
                 return 0
 
-            ok, msg = _validate_template(new_value)
-            if not ok:
-                print(f"Error: template validation failed: {msg}", file=sys.stderr)
-                print(f"Template left in {tf_path} for inspection", file=sys.stderr)
-                return 1
-
-            scope = "--repo" if is_repo else "--user"
-            toml_value = "'''" + new_value.replace("'''", "\\'\\'\\'") + "'''"
-            result = subprocess.run(
-                ["jj", "config", "set", scope, key, toml_value],
-                cwd=ws.workspace_root, capture_output=True, text=True,
-            )
-            if result.returncode != 0:
-                print(f"Error: {result.stderr}", file=sys.stderr)
-                return result.returncode
+            check_template(new_value)
+            store(args, name, new_value)
             print(f"Updated {key}")
             return 0
         finally:

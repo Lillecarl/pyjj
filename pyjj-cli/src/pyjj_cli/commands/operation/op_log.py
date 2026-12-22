@@ -51,7 +51,7 @@ def _shape(settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace, args: argpar
     """
     given = getattr(args, "template", None)
     if not given:
-        given = _pyjj_template(settings, name, cwd=ws.workspace_root)
+        given = _pyjj_template(settings, name)
         if not given:
             return "compact", None
     if given in _SHAPES:

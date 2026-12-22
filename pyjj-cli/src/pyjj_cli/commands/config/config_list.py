@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import sys
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -59,7 +58,7 @@ def config_list(args: argparse.Namespace) -> int:
         template_str = _BUILTINS[template_str]
     if not template_str:
         template_str = (
-            _pyjj_template(settings, "config_list", cwd=os.getcwd())
+            _pyjj_template(settings, "config_list")
             or _DEFAULT_TEMPLATE
         )
     try:

@@ -298,7 +298,7 @@ def log(args: argparse.Namespace) -> int:
         coloured = use_color(settings)
 
         given = (getattr(args, "template", None)
-                 or _pyjj_template(settings, "log", cwd=ws.workspace_root))
+                 or _pyjj_template(settings, "log"))
         builtin = given == _COMPACT
         jinja_template = (None if builtin or not given
                           else _resolve_template(settings, ws, args, "log",

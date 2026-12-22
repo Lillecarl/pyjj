@@ -2087,44 +2087,9 @@ def _run_merge_tool(settings: pyjj.raw.UserSettings, tool: str, sides: Mapping[s
 
 
 
-def _jj_config_get(key: str, cwd: str | None = None) -> str | None:
-    """Read one dotted config key the way `jj` itself does, repo config
-    included.
-
-    `UserSettings` does not load repo config on purpose (see AGENTS.md's
-    Config section). `jj` keeps repo config outside the repo: the id in
-    `.jj/repo/config-id` names a directory under the user's config dir.
-    That indirection is `jj_lib::secure_config`. Do not copy it here --
-    ask `jj` for the value instead, so pyjj follows the same rules.
-
-    `jj config get` prints the raw string with no TOML quotes, so the
-    value needs no unquoting."""
-    try:
-        result = subprocess.run(
-            ["jj", "config", "get", key],
-            cwd=cwd,
-            capture_output=True,
-            text=True,
-        )
-    except OSError:
-        return None
-    if result.returncode != 0:
-        return None
-    value = result.stdout
-    if value.endswith("\n"):
-        value = value[:-1]
-    return value or None
-
-def _pyjj_template(settings: pyjj.raw.UserSettings, name: str, cwd: str | None = None) -> str | None:
-    """Look up `pyjj.templates.<name>`: user config first, then repo config."""
-    key = f"pyjj.templates.{name}"
-    try:
-        value = settings.get_string(key)
-    except pyjj.JjError:
-        value = None
-    if value is not None:
-        return value
-    return _jj_config_get(key, cwd)
+def _pyjj_template(settings: pyjj.raw.UserSettings, name: str) -> str | None:
+    """`pyjj.templates.<name>`, from whichever layer sets it last."""
+    return settings.get_string(f"pyjj.templates.{name}") or None
 
 
 def _tracking_distance_spans(repo: pyjj.raw.ReadonlyRepo, remote_ids: Sequence[pyjj.raw.CommitId], local_ids: Sequence[pyjj.raw.CommitId]) -> list[Span]:
@@ -2464,11 +2429,11 @@ def _resolve_template(settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace, a
     """
     template_str = getattr(args, "template", None)
     if not template_str:
-        template_str = _pyjj_template(settings, name, cwd=ws.workspace_root)
+        template_str = _pyjj_template(settings, name)
     elif builtins and template_str in builtins:
         template_str = builtins[template_str]
     elif "{{" not in template_str and " " not in template_str and "\n" not in template_str:
-        from_config = _pyjj_template(settings, template_str, cwd=ws.workspace_root)
+        from_config = _pyjj_template(settings, template_str)
         if from_config:
             template_str = from_config
         else:

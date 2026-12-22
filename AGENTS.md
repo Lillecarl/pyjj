@@ -666,7 +666,8 @@ imported once per process. Three registries:
   `--config` pairs placed *before* the command line's, in one
   `with_command_args` call; no answer means no rebuild (RNG reseed).
   The hooks see settings with `--config` applied, so `--config
-  pyjj.extensions=...` works. A raising hook is `ConfigArgsError`.
+  pyjj.extensions=...` works. A raising hook is
+  `ExtensionError`, exit 1.
 - **Workflows** (`pyjj.Workflow` subclasses). `cli/workflow.py` adds
   `workflow`/`wf` and loads extensions only when the scanned command
   line (or the line being completed) names the command; every other run
@@ -762,6 +763,20 @@ annotate`, `file edit`) uses `_cli_paths` (binding `parse_file_paths`).
 Not converted: `debug` (passes cwd itself), `util diff` (disk paths),
 hunk specs (repo-relative by design). `fix` converts but does not warn:
 its trees are chosen in the binding.
+
+### Errors
+
+A command raises; `run_command` in `common.py` prints and picks the exit
+code. Never `print("Error: ...")` in a command (`test_command_errors`).
+
+- `CommandError(message, causes=, hints=, exit_code=)`: exit 2 for a
+  command line jj's `cli_error` refuses. `ConfigFailure`: jj's `Config
+  error:` form with its footer.
+- Library refusals are `pyjj.PyjjError` (`pyjj/errors.py`): `message`,
+  `causes`, `hints`. A hint names `jj`; `print_error` writes `pyjj`.
+- To add a hint to a caught error, set `e.hints` and re-raise.
+
+No command may run the `jj` program: users need not have it.
 
 ### Operation metadata
 

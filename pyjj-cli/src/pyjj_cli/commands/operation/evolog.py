@@ -120,7 +120,7 @@ def evolog(args: argparse.Namespace) -> int:
     # purpose -- a name instead of an email, and a shorter stamp -- but
     # it is the same fields in the same order, so it shares the code.
     given = getattr(args, "template", None) or _pyjj_template(
-        settings, "evolog", cwd=ws.workspace_root)
+        settings, "evolog")
     builtin = given == "builtin_evolog_compact"
     jinja_template = (None if builtin or not given
                       else _resolve_template(settings, ws, args, "evolog"))

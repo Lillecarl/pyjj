@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-import subprocess
-import sys
 from typing import TYPE_CHECKING
 
 from ..common import CommandError
+from .store import PREFIX, store
 
 if TYPE_CHECKING:
     import argparse
@@ -43,27 +42,14 @@ def _validate_template(value: str) -> tuple[bool, str]:
         return False, str(e)
 
 
-def templates_set(args: argparse.Namespace) -> int:
-    name = getattr(args, "name")
-    value = getattr(args, "value")
-    is_repo = getattr(args, "repo", False)
-
-    ok, msg = _validate_template(value)
+def check_template(value: str) -> None:
+    ok, message = _validate_template(value)
     if not ok:
-        raise CommandError(f"template validation failed: {msg}")
+        raise CommandError(f"template validation failed: {message}")
 
-    key = f"pyjj.templates.{name}"
-    scope = "--repo" if is_repo else "--user"
-    # jj config set expects TOML string, so we need to quote as TOML string
-    # Use triple single quotes to avoid shell quoting issues: '''...'''
-    toml_value = "'''" + value.replace("'''", "\\'\\'\\'") + "'''"
-    cwd = getattr(args, "repository", None) or "."
-    result = subprocess.run(
-        ["jj", "config", "set", scope, key, toml_value],
-        cwd=cwd, capture_output=True, text=True,
-    )
-    if result.returncode != 0:
-        print(f"Error: {result.stderr}", file=sys.stderr)
-        return result.returncode
-    print(f"Set {key} = {value}")
+
+def templates_set(args: argparse.Namespace) -> int:
+    check_template(args.value)
+    store(args, args.name, args.value)
+    print(f"Set {PREFIX}.{args.name} = {args.value}")
     return 0

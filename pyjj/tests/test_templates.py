@@ -1,11 +1,9 @@
 """Tests for the `pyjj templates` helper and `pyjj.templates.*` Jinja in log.
 
-These tests drive the CLI as a subprocess, because the templates commands
-shell out to `jj config`. `jj config set --repo` writes into the user's
-config directory, not into the repo (see `_jj_config_get` in
-`pyjj_cli.commands.common`), so every run needs its own HOME and
-XDG_CONFIG_HOME. Without that the tests write to the developer's real
-config.
+These tests drive the CLI as a subprocess. Config set with `--repo` lives in
+the user's config directory, not in the repo, so every run needs its own
+HOME and XDG_CONFIG_HOME: without that the tests write to the developer's
+real config. `PATH` holds no `jj`, since no pyjj command may need one.
 """
 
 import os
@@ -15,7 +13,6 @@ import sys
 from pathlib import Path
 
 import pytest
-
 
 from pyjj_cli.commands.templates.templates_set import _validate_template
 
@@ -41,13 +38,7 @@ def cli(tmp_path_factory, workspace):
         # FORCE_COLOR the developer's shell exports.
         NO_COLOR="1",
     )
-    # The commands shell out to `jj` from PATH. Use the pinned binary the
-    # bindings were built against when the harness names one.
-    pinned = os.environ.get("PYJJ_PARITY_JJ")
-    if pinned:
-        env["PATH"] = os.pathsep.join(
-            [str(Path(pinned).parent), env.get("PATH", "")]
-        )
+    env["PATH"] = str(home / "bin")
 
     root = Path(workspace.workspace_root)
 
@@ -61,13 +52,6 @@ def cli(tmp_path_factory, workspace):
         )
 
     return run
-
-
-@pytest.fixture(autouse=True)
-def _needs_jj():
-    """Skip when no `jj` binary is reachable -- these tests shell out."""
-    if not (os.environ.get("PYJJ_PARITY_JJ") or shutil.which("jj")):
-        pytest.skip("no jj binary on PATH")
 
 
 def test_validate_template_accepts_known_vars():
@@ -138,7 +122,7 @@ def test_templates_set_get_list_unset_repo(cli):
 
 
 def test_templates_get_reads_repo_config(cli):
-    """The point of `_jj_config_get`: UserSettings cannot see repo config."""
+    """The repo layer counts, though `UserSettings()` alone lacks it."""
     assert cli("templates", "set", "--repo", "fromrepo", "x {{ description }}").returncode == 0
     result = cli("templates", "get", "fromrepo")
     assert result.returncode == 0, result.stderr
@@ -160,7 +144,7 @@ def test_templates_edit_with_editor(cli):
     # An editor that rewrites the file in place.
     result = cli(
         "templates", "edit", "--repo", "editme",
-        JJ_EDITOR="sed -i s/original/edited/",
+        JJ_EDITOR=f"{shutil.which('sed')} -i s/original/edited/",
     )
     assert result.returncode == 0, result.stderr + result.stdout
     assert "Updated" in result.stdout
@@ -174,7 +158,7 @@ def test_templates_edit_empty_aborts(cli):
     assert cli("templates", "set", "--repo", "emptytest", "keep {{ description }}").returncode == 0
 
     result = cli(
-        "templates", "edit", "--repo", "emptytest", JJ_EDITOR="truncate -s 0"
+        "templates", "edit", "--repo", "emptytest", JJ_EDITOR=f"{shutil.which('truncate')} -s 0"
     )
     assert result.returncode != 0
     assert "empty" in result.stderr.lower()

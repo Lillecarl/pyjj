@@ -196,37 +196,15 @@ def operations(prefix: str, parsed_args: argparse.Namespace) -> list[str]:
 
 @_answering
 def templates(prefix: str, parsed_args: argparse.Namespace) -> list[str]:
-    """A template name: one of jj's builtins, or one this user saved.
-
-    A saved one lives under `pyjj.templates.<name>` in the config, and
-    only `jj config list` walks every layer that a name can come from.
-    The call is short-lived and the answer is nothing when there is no
-    `jj` to ask, which is the same shape as every other failure here.
-    """
-    return list(_BUILTIN_TEMPLATES) + _saved_template_names(parsed_args)
+    """A template name: one of jj's builtins, or one this user saved
+    under `pyjj.templates.<name>`, in any config layer."""
+    return [*_BUILTIN_TEMPLATES, *_saved_template_names(parsed_args)]
 
 
 def _saved_template_names(parsed_args: argparse.Namespace) -> list[str]:
-    """The names under `pyjj.templates.` this repository can see."""
-    import subprocess
+    from pyjj_cli.commands.common import settings_for
 
-    cwd = getattr(parsed_args, "repository", None) or os.getcwd()
-    try:
-        result = subprocess.run(
-            ["jj", "--no-pager", "config", "list", "--include-defaults=false",
-             "pyjj.templates"],
-            cwd=cwd, capture_output=True, text=True, timeout=2,
-        )
-    except (OSError, subprocess.SubprocessError):
-        return []
-    if result.returncode != 0:
-        return []
-    names = []
-    for line in result.stdout.splitlines():
-        key = line.split("=", 1)[0].strip()
-        if key.startswith("pyjj.templates."):
-            names.append(key[len("pyjj.templates."):].strip('"'))
-    return names
+    return settings_for(parsed_args).table_keys("pyjj.templates")
 
 
 @_answering
