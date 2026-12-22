@@ -275,6 +275,8 @@ mod _native {
     #[pymodule_export]
     use crate::tree::PyDiffStat;
     #[pymodule_export]
+    use crate::tree::PyConflictDiffHunk;
+    #[pymodule_export]
     use crate::tree::PyGitDiffFile;
     #[pymodule_export]
     use crate::workspace::PyGitClone;

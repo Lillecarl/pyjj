@@ -1,12 +1,15 @@
 use futures::StreamExt as _;
 use futures::TryStreamExt as _;
+use bstr::BString;
 use jj_lib::repo::Repo as _;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
 use jj_lib::backend::{FileId, MergedTreeValue, TreeValue};
 use jj_lib::commit::Commit;
+use jj_lib::conflict_labels::ConflictLabels;
 use jj_lib::copies::{CopyOperation, CopyRecords};
+use jj_lib::merge::Merge;
 use jj_lib::merged_tree::{MergedTree, TreeDiffEntry};
 use jj_lib::repo_path::{RepoPath, RepoPathBuf};
 
@@ -753,6 +756,70 @@ pub struct PyGitDiffFile {
     pub before_conflict: bool,
     #[pyo3(get)]
     pub after_conflict: bool,
+    /// Both sides term by term, when either is a file conflict.
+    terms: Option<jj_lib::merge::Diff<ConflictTerms>>,
+}
+
+/// jj's `DiffContentAsMerge`: a side's content, unmaterialized.
+struct ConflictTerms {
+    contents: Merge<BString>,
+    labels: ConflictLabels,
+}
+
+impl ConflictTerms {
+    /// The terms of a file conflict; `None` for any other value.
+    fn of(value: &jj_lib::conflicts::MaterializedTreeValue) -> Option<Self> {
+        match value {
+            jj_lib::conflicts::MaterializedTreeValue::FileConflict(file) => Some(Self {
+                contents: file.contents.clone(),
+                labels: file.labels.clone(),
+            }),
+            _ => None,
+        }
+    }
+
+    fn resolved(contents: &[u8]) -> Self {
+        Self {
+            contents: Merge::resolved(contents.into()),
+            labels: ConflictLabels::unlabeled(),
+        }
+    }
+
+    /// `describe_conflict_term` in jj's `diff_util.rs`, for the term at
+    /// `index` of one hunk of this side.
+    fn describe(&self, hunk: &Merge<&bstr::BStr>, index: usize) -> String {
+        if hunk.is_resolved() {
+            return String::new();
+        }
+        let (name, label) = if index.is_multiple_of(2) {
+            ("side", self.labels.get_add(index / 2))
+        } else {
+            ("base", self.labels.get_remove(index / 2))
+        };
+        let number = index / 2 + 1;
+        match label {
+            Some(label) => format!(" {name} #{number} ({label})"),
+            None => format!(" {name} #{number}"),
+        }
+    }
+}
+
+/// One region of `GitDiffFile.conflict_hunks()`.
+#[pyclass(name = "ConflictDiffHunk", frozen)]
+pub struct PyConflictDiffHunk {
+    /// `None` for a region with one text on each side: `pairs` then holds
+    /// just those. Otherwise jj's name for what happened to the conflict,
+    /// such as `Created conflict`.
+    #[pyo3(get)]
+    pub title: Option<String>,
+    /// Whether nothing changed here.
+    #[pyo3(get)]
+    pub is_matching: bool,
+    /// The texts to compare, as `(heading, before, after)`: the conflict's
+    /// sides and bases in turn, sides first. A base counts against the
+    /// conflict, so what it gains the file loses.
+    #[pyo3(get)]
+    pub pairs: Vec<(String, Vec<u8>, Vec<u8>)>,
 }
 
 /// Whether a materialized tree value was an unresolved conflict, by the
@@ -769,6 +836,68 @@ fn is_conflict(value: &jj_lib::conflicts::MaterializedTreeValue) -> bool {
 impl PyGitDiffFile {
     fn __repr__(&self) -> String {
         format!("GitDiffFile({})", self.path)
+    }
+
+    /// `diff.color-words.conflict = "pair"`: the change compared one
+    /// conflict term at a time, not as materialized markers. `compare` is
+    /// `content_hunks()`'s. `None` when neither side is a file conflict.
+    #[pyo3(signature = (compare: "typing.Literal['exact', 'ignore-all-space', 'ignore-space-change']" = "exact"))]
+    fn conflict_hunks(&self, compare: &str) -> PyResult<Option<Vec<PyConflictDiffHunk>>> {
+        let Some(terms) = &self.terms else {
+            return Ok(None);
+        };
+        let compare = crate::hunks::compare_mode(compare)?;
+        let (before, after) = (&terms.before, &terms.after);
+        let diff = jj_lib::diff_presentation::diff_by_line(
+            before.contents.iter().chain(after.contents.iter()),
+            &compare,
+        );
+        let hunks =
+            jj_lib::files::conflict_diff_hunks(diff.hunks(), before.contents.as_slice().len());
+        Ok(Some(
+            hunks
+                .map(|hunk| {
+                    let bytes = |text: &bstr::BStr| -> Vec<u8> { text.to_vec() };
+                    let is_matching = hunk.kind == jj_lib::diff::DiffHunkKind::Matching;
+                    let resolved = hunk.lefts.is_resolved() && hunk.rights.is_resolved();
+                    if is_matching || resolved {
+                        return PyConflictDiffHunk {
+                            title: None,
+                            is_matching,
+                            pairs: vec![(
+                                String::new(),
+                                bytes(hunk.lefts.first()),
+                                bytes(hunk.rights.first()),
+                            )],
+                        };
+                    }
+                    let title = if hunk.lefts.is_resolved() {
+                        "Created conflict"
+                    } else if hunk.rights.is_resolved() {
+                        "Resolved conflict"
+                    } else {
+                        "Modified conflict"
+                    };
+                    // The side with fewer terms pads with its first one.
+                    let (lefts, rights) = (hunk.lefts.as_slice(), hunk.rights.as_slice());
+                    let at = |terms: &[&bstr::BStr], index: usize| {
+                        if index < terms.len() { index } else { 0 }
+                    };
+                    let pairs = (0..lefts.len().max(rights.len()))
+                        .map(|index| {
+                            let (left, right) = (at(lefts, index), at(rights, index));
+                            let heading = format!(
+                                "left{} to right{}",
+                                before.describe(&hunk.lefts, left),
+                                after.describe(&hunk.rights, right),
+                            );
+                            (heading, bytes(lefts[left]), bytes(rights[right]))
+                        })
+                        .collect();
+                    PyConflictDiffHunk { title: Some(title.to_owned()), is_matching, pairs }
+                })
+                .collect(),
+        ))
     }
 }
 
@@ -905,6 +1034,8 @@ fn git_diff_trees(
             let values = entry.values.map_err(map_backend_err)?;
             let before_conflict = is_conflict(&values.before);
             let after_conflict = is_conflict(&values.after);
+            let before_terms = ConflictTerms::of(&values.before);
+            let after_terms = ConflictTerms::of(&values.after);
             let before = git_diff_part(entry.path.source(), values.before, &materialize_options)
                 .await
                 .map_err(crate::errors::map_py_err)?;
@@ -917,6 +1048,18 @@ fn git_diff_trees(
                     CopyOperation::Rename => "rename",
                 }
                 .to_owned()
+            });
+            let terms = (before_terms.is_some() || after_terms.is_some()).then(|| {
+                let merged = |terms: Option<ConflictTerms>, content: &[u8]| {
+                    let mut terms = terms.unwrap_or_else(|| ConflictTerms::resolved(content));
+                    terms.contents =
+                        jj_lib::files::merge(&terms.contents, &materialize_options.merge);
+                    terms
+                };
+                Diff::new(
+                    merged(before_terms, &before.content.contents),
+                    merged(after_terms, &after.content.contents),
+                )
             });
             out.push(PyGitDiffFile {
                 path: entry.path.target().as_internal_file_string().to_string(),
@@ -931,6 +1074,7 @@ fn git_diff_trees(
                 after_content: after.content.contents.into(),
                 before_conflict,
                 after_conflict,
+                terms,
             });
         }
         Ok(out)

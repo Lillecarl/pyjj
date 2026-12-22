@@ -3193,10 +3193,6 @@ def _split_inclusive(data: bytes) -> list[bytes]:
     return out
 
 
-# The label a row's left and right side carry.
-_COLOR_WORDS_SIDES = {"left": "removed", "right": "added"}
-
-
 def _split_by_matching_newline(hunks: WordHunks) -> Iterator[list[tuple[str, bytes, bytes]]]:
     """Groups of hunks that belong to one run of changed lines.
 
@@ -3316,22 +3312,6 @@ def _unzip_word_hunks(hunks: WordHunks) -> tuple[list[Tokens], list[Tokens]]:
     return lines[0], lines[1]
 
 
-def _color_words_number_spans(left: int | None, right: int | None) -> list[Span]:
-    """The `   1    1: ` gutter. A missing number leaves its column blank."""
-    spans = []
-    if left is None:
-        spans.append(("     ", ""))
-    else:
-        spans.append((f"{left:>4}", "removed line_number"))
-        spans.append((" ", ""))
-    if right is None:
-        spans.append(("    : ", ""))
-    else:
-        spans.append((f"{right:>4}", "added line_number"))
-        spans.append((": ", ""))
-    return spans
-
-
 def _strip_newline(parts: Iterable[tuple[str, bytes]]) -> Tokens:
     """Drops the row's trailing newline; `render_block` writes it back.
 
@@ -3346,163 +3326,204 @@ def _strip_newline(parts: Iterable[tuple[str, bytes]]) -> Tokens:
     return parts
 
 
-def _color_words_content_spans(parts: Iterable[tuple[str, bytes]]) -> list[Span]:
-    """One row's text, which may come from both sides at once."""
-    spans = []
-    for side, data in _strip_newline(parts):
-        labels = _COLOR_WORDS_SIDES.get(side)
-        spans.append((data.decode("utf-8", "surrogateescape"),
-                      f"{labels} token" if labels else ""))
-    return spans
+class _ColorWordsBody:
+    """The numbered body of a color-words diff, as labelled rows.
 
-
-def _color_words_token_spans(tokens: Iterable[tuple[str, bytes]], side: str) -> list[Span]:
-    """One single-sided row. Only the words that moved carry `token`."""
-    return [(data.decode("utf-8", "surrogateescape"),
-             f"{side} token" if kind == "different" else side)
-            for kind, data in _strip_newline(tokens)]
-
-
-def _changed_rows(rows: list[SpanLine] | list[Row], before: bytes, after: bytes, numbers: list[int], coloured: bool,
-                  options: DiffOptions) -> None:
-    """Rows for one changed region, word-diffed.
-
-    An inline row tells the two sides apart by colour alone, so a plain
-    rendering always splits it into a removed row and an added row. That
-    is why the coloured and the plain output are not the same shape.
+    `coloured` picks the shape: an inline row tells the two sides apart
+    by colour alone, so a plain rendering always splits it into a removed
+    row and an added row. `path` gives the source symbols jj prints
+    beside skipped lines; without one there are none.
     """
-    hunks = pyjj.raw.content_hunks(before, after, by="word")
-    if coloured and _can_inline(hunks, options.max_inline_alternation):
-        grouped, left, right = _diff_line_rows(hunks, numbers[0], numbers[1])
-        for row_left, row_right, parts in grouped:
-            has_left = any(side != "right" for side, _ in parts)
-            has_right = any(side != "left" for side, _ in parts)
-            rows.append(
-                _color_words_number_spans(row_left if has_left else None,
-                                          row_right if has_right else None)
-                + _color_words_content_spans(parts))
-        numbers[0], numbers[1] = left, right
-        return
-    left_lines, right_lines = _unzip_word_hunks(hunks)
-    for tokens in left_lines:
-        rows.append(_color_words_number_spans(numbers[0], None)
-                    + _color_words_token_spans(tokens, "removed"))
-        numbers[0] += 1
-    for tokens in right_lines:
-        rows.append(_color_words_number_spans(None, numbers[1])
-                    + _color_words_token_spans(tokens, "added"))
-        numbers[1] += 1
 
+    def __init__(self, options: DiffOptions, *, coloured: bool, path: str | None) -> None:
+        self.rows: list[Row] = []
+        self._options = options
+        self._coloured = coloured
+        self._path = path
+        self._left = 1
+        self._right = 1
+        #: The labels of what is on the left alone, and on the right.
+        self._sides = ("removed", "added")
 
-def _unchanged_rows(rows: list[Row], left_lines: Sequence[bytes], right_lines: Sequence[bytes],
-                    numbers: list[int], coloured: bool, options: DiffOptions) -> None:
-    """Rows for lines both sides share, under the `context` label."""
-    if left_lines != right_lines:
-        # Only `-w` or `-b` reaches this: the line diff called the
-        # lines the same and they still differ to the eye. jj
-        # word-diffs them and keeps the `context` label on the rows,
-        # so they stay dim however they are told apart.
-        changed: list[SpanLine] = []
-        _changed_rows(changed, b"".join(left_lines), b"".join(right_lines),
-                      numbers, coloured, options)
-        rows.extend(Line(spans, "context") for spans in changed)
-        return
-    for line in left_lines:
-        rows.append(Line(_color_words_number_spans(numbers[0], numbers[1])
-                         + _color_words_content_spans([("both", line)]),
-                         "context"))
-        numbers[0] += 1
-        numbers[1] += 1
+    def resolved(self, before: bytes, after: bytes) -> None:
+        """Two texts, compared by line and then by word."""
+        self._regions((kind, lhs, rhs, None) for kind, lhs, rhs in pyjj.raw.content_hunks(
+            before, after, by="line", compare=self._options.compare))
 
+    def conflict(self, hunks: Iterable[pyjj.raw.ConflictDiffHunk]) -> None:
+        """`diff.color-words.conflict = "pair"`: each term of a conflict
+        against its counterpart, between jj's own markers."""
+        self._regions(("matching" if hunk.is_matching else "different",
+                       *hunk.pairs[0][1:], hunk) for hunk in hunks)
 
-def _context_rows(rows: list[Row], pending: tuple[bytes, bytes] | None, numbers: list[int],
-                  num_after: int, num_before: int, coloured: bool, options: DiffOptions,
-                  path: str | None = None) -> None:
-    """`num_after` unchanged rows, `    ...`, then `num_before` more.
+    def _regions(self, regions: Iterable[tuple[
+            str, bytes, bytes, pyjj.raw.ConflictDiffHunk | None]]) -> None:
+        """jj keeps `context` unchanged lines after a change and `context`
+        before the next one, and replaces what is left with `    ...`. It
+        keeps nothing before the first change and nothing after the last.
+        """
+        context = self._options.words_context
+        # A conflict can settle in a region of its own, so two matching
+        # regions can follow each other there.
+        pending = (b"", b"")
+        emitted = False
+        for kind, lhs, rhs, hunk in regions:
+            if kind == "matching":
+                pending = (pending[0] + lhs, pending[1] + rhs)
+                continue
+            self._context(pending, context if emitted else 0, context, self._path)
+            pending = (b"", b"")
+            emitted = True
+            if hunk is None or hunk.title is None:
+                self.rows.extend(self._changed(lhs, rhs))
+            else:
+                self._unresolved(hunk)
+        # No path: jj shows no source symbol in the trailing context.
+        self._context(pending, context if emitted else 0, 0, None)
 
-    The `...` carries the last source symbol line jj finds in the skipped
-    range (`    ...    def main():`), unless the first shown trailing line
-    is a symbol itself. Without `path` it carries none.
-    """
-    if pending is None:
-        return
+    def _unresolved(self, hunk: pyjj.raw.ConflictDiffHunk) -> None:
+        """Every pair numbers its lines from the same place, and what
+        follows counts on from the longest."""
+        self.rows.append([(f"<<<<<<< {hunk.title}", "hunk_header")])
+        start = most = (self._left, self._right)
+        sides = self._sides
+        for index, (heading, before, after) in enumerate(hunk.pairs):
+            is_base = index % 2 == 1
+            self.rows.append([(f"{'-------' if is_base else '+++++++'} {heading}",
+                               "hunk_header")])
+            self._left, self._right = start
+            self._sides = (sides[1], sides[0]) if is_base else sides
+            self.resolved(before, after)
+            most = (max(most[0], self._left), max(most[1], self._right))
+        self._left, self._right = most
+        self._sides = sides
+        self.rows.append([(">>>>>>> Conflict ends", "hunk_header")])
 
-    def split(side: bytes) -> tuple[list[bytes], list[bytes], int]:
-        lines = _split_inclusive(side)
-        head = lines[:num_after]
-        rest = lines[num_after:]
-        # jj takes one line more than it will show. If nothing is
-        # skipped that line belongs to the block; if something is, the
-        # ellipsis takes its place, because it costs the same row.
-        tail = rest[max(0, len(rest) - num_before - 1):]
-        return head, tail, len(rest) - len(tail)
-
-    left_head, left_tail, left_skipped = split(pending[0])
-    right_head, right_tail, right_skipped = split(pending[1])
-    _unchanged_rows(rows, left_head, right_head, numbers, coloured, options)
-    if left_skipped or right_skipped:
-        right_lines = _split_inclusive(pending[1])[num_after:]
-        shown = right_lines[len(right_lines) - num_before:] if num_before else list[bytes]()
-        hidden = right_lines[:len(right_lines) - len(shown)]
-        symbol = None
-        if path is not None and not (
-                shown and pyjj.raw.source_symbol_from_line(shown[0], path) is not None):
-            symbol = next((line for line in reversed(hidden)
-                           if pyjj.raw.source_symbol_from_line(line, path) is not None), None)
-        if symbol is None:
-            rows.append([("    ...", "")])
+    def _numbers(self, left: int | None, right: int | None) -> list[Span]:
+        """The `   1    1: ` gutter. A missing number leaves its column blank."""
+        spans = []
+        if left is None:
+            spans.append(("     ", ""))
         else:
-            text = symbol.decode("utf-8", "surrogateescape").removesuffix("\n")
-            rows.append([("    ...    ", ""), (text, "context")])
-        numbers[0] += left_skipped
-        numbers[1] += right_skipped
-        if len(left_tail) > num_before:
-            left_tail = left_tail[1:]
-            numbers[0] += 1
-        if len(right_tail) > num_before:
-            right_tail = right_tail[1:]
-            numbers[1] += 1
-    _unchanged_rows(rows, left_tail, right_tail, numbers, coloured, options)
+            spans.append((f"{left:>4}", f"{self._sides[0]} line_number"))
+            spans.append((" ", ""))
+        if right is None:
+            spans.append(("    : ", ""))
+        else:
+            spans.append((f"{right:>4}", f"{self._sides[1]} line_number"))
+            spans.append((": ", ""))
+        return spans
+
+    def _inline(self, parts: Iterable[tuple[str, bytes]]) -> list[Span]:
+        """One row's text, which may come from both sides at once."""
+        labels = {"left": f"{self._sides[0]} token", "right": f"{self._sides[1]} token"}
+        return [(data.decode("utf-8", "surrogateescape"), labels.get(side, ""))
+                for side, data in _strip_newline(parts)]
+
+    def _one_sided(self, tokens: Iterable[tuple[str, bytes]], side: str) -> list[Span]:
+        """Only the words that moved carry `token`."""
+        return [(data.decode("utf-8", "surrogateescape"),
+                 f"{side} token" if kind == "different" else side)
+                for kind, data in _strip_newline(tokens)]
+
+    def _changed(self, before: bytes, after: bytes) -> list[SpanLine]:
+        """Rows for one changed region, word-diffed."""
+        rows: list[SpanLine] = []
+        hunks = pyjj.raw.content_hunks(before, after, by="word")
+        if self._coloured and _can_inline(hunks, self._options.max_inline_alternation):
+            grouped, self._left, self._right = _diff_line_rows(hunks, self._left, self._right)
+            for row_left, row_right, parts in grouped:
+                has_left = any(side != "right" for side, _ in parts)
+                has_right = any(side != "left" for side, _ in parts)
+                rows.append(self._numbers(row_left if has_left else None,
+                                          row_right if has_right else None)
+                            + self._inline(parts))
+            return rows
+        left_lines, right_lines = _unzip_word_hunks(hunks)
+        for tokens in left_lines:
+            rows.append(self._numbers(self._left, None)
+                        + self._one_sided(tokens, self._sides[0]))
+            self._left += 1
+        for tokens in right_lines:
+            rows.append(self._numbers(None, self._right)
+                        + self._one_sided(tokens, self._sides[1]))
+            self._right += 1
+        return rows
+
+    def _unchanged(self, left_lines: Sequence[bytes], right_lines: Sequence[bytes]) -> None:
+        """Rows for lines both sides share, under the `context` label."""
+        if left_lines != right_lines:
+            # Only `-w`, `-b` and a conflict that reads the same on both
+            # sides reach this: the line diff called the lines the same
+            # and they still differ to the eye. jj word-diffs them and
+            # keeps the `context` label on the rows, so they stay dim
+            # however they are told apart.
+            self.rows.extend(Line(spans, "context") for spans in self._changed(
+                b"".join(left_lines), b"".join(right_lines)))
+            return
+        for line in left_lines:
+            self.rows.append(Line(self._numbers(self._left, self._right)
+                                  + self._inline([("both", line)]), "context"))
+            self._left += 1
+            self._right += 1
+
+    def _context(self, pending: tuple[bytes, bytes], num_after: int, num_before: int,
+                 path: str | None) -> None:
+        """`num_after` unchanged rows, `    ...`, then `num_before` more.
+
+        The `...` carries the last source symbol line jj finds in the skipped
+        range (`    ...    def main():`), unless the first shown trailing line
+        is a symbol itself. Without `path` it carries none.
+        """
+        def split(side: bytes) -> tuple[list[bytes], list[bytes], int]:
+            lines = _split_inclusive(side)
+            head = lines[:num_after]
+            rest = lines[num_after:]
+            # jj takes one line more than it will show. If nothing is
+            # skipped that line belongs to the block; if something is, the
+            # ellipsis takes its place, because it costs the same row.
+            tail = rest[max(0, len(rest) - num_before - 1):]
+            return head, tail, len(rest) - len(tail)
+
+        left_head, left_tail, left_skipped = split(pending[0])
+        right_head, right_tail, right_skipped = split(pending[1])
+        self._unchanged(left_head, right_head)
+        if left_skipped or right_skipped:
+            right_lines = _split_inclusive(pending[1])[num_after:]
+            shown = right_lines[len(right_lines) - num_before:] if num_before else list[bytes]()
+            hidden = right_lines[:len(right_lines) - len(shown)]
+            symbol = None
+            if path is not None and not (
+                    shown and pyjj.raw.source_symbol_from_line(shown[0], path) is not None):
+                symbol = next((line for line in reversed(hidden)
+                               if pyjj.raw.source_symbol_from_line(line, path) is not None), None)
+            if symbol is None:
+                self.rows.append([("    ...", "")])
+            else:
+                text = symbol.decode("utf-8", "surrogateescape").removesuffix("\n")
+                self.rows.append([("    ...    ", ""), (text, "context")])
+            self._left += left_skipped
+            self._right += right_skipped
+            if len(left_tail) > num_before:
+                left_tail = left_tail[1:]
+                self._left += 1
+            if len(right_tail) > num_before:
+                right_tail = right_tail[1:]
+                self._right += 1
+        self._unchanged(left_tail, right_tail)
 
 
 def _color_words_rows(before: bytes, after: bytes, options: DiffOptions,
                       coloured: bool = False, path: str | None = None) -> list[Row]:
-    """The numbered body of a color-words diff, as labelled rows.
-
-    jj keeps `context` unchanged lines after a change and `context`
-    before the next one, and replaces what is left with `    ...`. It
-    keeps nothing before the first change and nothing after the last.
-    """
-    context = options.words_context
-    rows: list[Row] = []
-    numbers = [1, 1]
-    pending: tuple[bytes, bytes] | None = None
-    emitted = False
-    for kind, lhs, rhs in pyjj.raw.content_hunks(before, after, by="line",
-                                                  compare=options.compare):
-        if kind == "matching":
-            pending = (lhs, rhs)
-            continue
-        _context_rows(rows, pending, numbers,
-                      context if emitted else 0, context, coloured, options, path)
-        pending = None
-        emitted = True
-        _changed_rows(rows, lhs, rhs, numbers, coloured, options)
-    # No path: jj shows no source symbol in the trailing context.
-    _context_rows(rows, pending, numbers,
-                  context if emitted else 0, 0, coloured, options)
-    return rows
+    """The color-words diff of two texts."""
+    body = _ColorWordsBody(options, coloured=coloured, path=path)
+    body.resolved(before, after)
+    return body.rows
 
 
 def _color_words_lines(files: Iterable[pyjj.raw.GitDiffFile], to_ui_path: UiPath, options: DiffOptions,
                        coloured: bool = False) -> list[Row]:
-    """`jj diff`'s default output for a list of `Commit.git_diff()` files.
-
-    A conflicted path reads as a regular file here. jj names it a
-    conflict and says whether the change created, resolved or moved it;
-    `git_diff()` has already materialized the markers by this point, so
-    that distinction is gone. The status scenarios mark the gap.
-    """
+    """`jj diff`'s default output for a list of `Commit.git_diff()` files."""
     rows: list[Row] = []
     for f in files:
         rows.append([(_color_words_header(f, to_ui_path), "header")])
@@ -3519,7 +3540,13 @@ def _color_words_lines(files: Iterable[pyjj.raw.GitDiffFile], to_ui_path: UiPath
         after = b"" if removed else f.after_content
         if before == after:
             continue
-        rows.extend(_color_words_rows(before, after, options, coloured, path=f.path))
+        body = _ColorWordsBody(options, coloured=coloured, path=f.path)
+        hunks = f.conflict_hunks(options.compare) if options.conflict_pairs else None
+        if hunks is None:
+            body.resolved(before, after)
+        else:
+            body.conflict(hunks)
+        rows.extend(body.rows)
     return rows
 
 
@@ -3726,6 +3753,9 @@ class DiffOptions:
     words_context: int
     #: How often a row of color-words may change side; `None` for no limit.
     max_inline_alternation: int | None
+    #: Whether color-words compares a conflict term by term, not as the
+    #: markers it reads as.
+    conflict_pairs: bool
 
     @classmethod
     def read(cls, settings: pyjj.raw.UserSettings, args: argparse.Namespace) -> DiffOptions:
@@ -3736,6 +3766,9 @@ class DiffOptions:
             return value
 
         inline = settings.get_int("diff.color-words.max-inline-alternation")
+        conflict = settings.get_string("diff.color-words.conflict")
+        if conflict not in ("materialize", "pair"):
+            raise CommandError("Invalid type or value for diff.color-words.conflict")
         context = getattr(args, "context", None)
         return cls(
             compare=("ignore-all-space" if getattr(args, "ignore_all_space", False)
@@ -3744,7 +3777,8 @@ class DiffOptions:
             git_context=number("diff.git.context") if context is None else context,
             git_path_prefix=settings.get_bool("diff.git.show-path-prefix") is not False,
             words_context=number("diff.color-words.context") if context is None else context,
-            max_inline_alternation=None if inline == -1 else inline)
+            max_inline_alternation=None if inline == -1 else inline,
+            conflict_pairs=conflict == "pair")
 
 
 def _diff_bytes(args: argparse.Namespace, ws: pyjj.raw.Workspace, settings: pyjj.raw.UserSettings, base: DiffSide, target: DiffSide,

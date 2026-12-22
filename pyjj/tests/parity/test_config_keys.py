@@ -145,3 +145,40 @@ def test_cryptographic_signatures(pair: RepoPair, signing_keys: list[Path],
     pair.add_config(f'[signing.backends.ssh]\nallowed-signers = "{allowed}"')
     pair.add_config("[ui]\nshow-cryptographic-signatures = true")
     _same_but_operation_ids(pair, ["--color", "always", *argv])
+
+
+BASE = b"def f():\n" + b"".join(b"line %d\n" % n for n in range(12)) + b"last\n"
+
+
+def _with(*edits: tuple[bytes, bytes]) -> bytes:
+    text = BASE
+    for old, new in edits:
+        text = text.replace(old, new)
+    return text
+
+
+@pytest.mark.parametrize("color", ["never", "always"])
+@pytest.mark.parametrize("argv", [
+    ["diff", "-r", 'subject("merge")'],
+    ["diff", "-r", 'subject("resolve")'],
+    ["diff", "-r", 'subject("resolve")', "--context", "0"],
+    ["diff", "-r", 'subject("resolve")', "-w"],
+    ["diff", "--from", 'subject("one")', "--to", 'subject("merge")'],
+    ["diff", "--from", 'subject("merge")', "--to", 'subject("wider")'],
+    ["diff", "--from", 'subject("wider")', "--to", 'subject("merge")'],
+], ids=" ".join)
+def test_a_conflict_compares_by_pair(pair: RepoPair, argv: list[str], color: str) -> None:
+    pair.add_config("[diff.color-words]\nconflict = \"pair\"")
+    pair.init()
+    pair.op(files={"f.py": BASE}, jj=["describe", "-m", "base"])
+    for name in (b"one", b"two", b"three"):
+        pair.op(jj=["new", 'subject("base")', "-m", name.decode()])
+        pair.op(files={"f.py": _with((b"line 1\n", b"line 1 " + name + b"\n"),
+                                     (b"line 8\n", b"line 8\nadded " + name + b"\n"))},
+                jj=["status"])
+    pair.op(jj=["new", 'subject("one")', 'subject("two")', "-m", "wider"])
+    pair.op(jj=["new", 'subject("wider")', 'subject("three")', "-m", "merge"])
+    pair.op(jj=["new", 'subject("wider")', "-m", "resolve"])
+    pair.op(files={"f.py": _with((b"line 1\n", b"line 1 done\n"), (b"last", b"end"))},
+            jj=["status"])
+    pair.assert_output(["--color", color, *argv])
