@@ -47,11 +47,7 @@ def bisect_run(args: argparse.Namespace) -> int:
         print_error(e)
         return 1
 
-    # `argparse.REMAINDER` keeps a leading `--` separator; jj's clap does not.
-    extra = list(getattr(args, "cmd_args", None) or [])
-    if extra and extra[0] == "--":
-        extra = extra[1:]
-    argv = [args.cmd] + extra
+    argv = [args.cmd, *args.cmd_args]
 
     def _check_out(commit: pyjj.raw.Commit) -> int | None:
         """Check out `commit` for one evaluation, like `evaluate_commit`

@@ -20,15 +20,8 @@ def _parse_duration(text: str) -> timedelta:
     return timedelta(seconds=sum(int(n) * _UNIT_SECONDS[u] for n, u in parts))
 
 
-def _workspace_help(args: argparse.Namespace):
-    import sys
-    print("usage: pyjj workspace {add,clean,forget,list,remove,rename,root,update-stale}", file=sys.stderr)
-    return 2
-
-
 def add_parsers(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     p_ws = sub.add_parser("workspace", help="Commands for working with workspaces")
-    p_ws.set_defaults(_handler="pyjj_cli.cli.workspace:_workspace_help")
     ws_sub = p_ws.add_subparsers(dest="workspace_command")
     p_ws_add = ws_sub.add_parser("add", help="Add a workspace")
     p_ws_add.add_argument("destination", help="Where to create the new workspace")

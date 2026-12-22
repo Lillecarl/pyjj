@@ -47,8 +47,8 @@ async def test_tagged_commands_are_not_tools(server):
     params, _ = server
     async with Client(params()) as client:
         names = {t.name for t in (await client.list_tools()).tools}
-    assert {"status", "log", "describe", "git_push", "bookmark_set", "hunk_split", "op_log"} <= names
-    hidden = {"mcp", "python", "arrange", "debug_revset", "diffedit", "config_edit", "operation_log", "skill_path"}
+    assert {"status", "log", "describe", "git_push", "bookmark_set", "hunk_split", "operation_log"} <= names
+    hidden = {"mcp", "python", "arrange", "debug_revset", "diffedit", "config_edit", "skill_path"}
     assert not hidden & names
 
 

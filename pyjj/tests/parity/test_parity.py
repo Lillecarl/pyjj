@@ -4333,7 +4333,8 @@ def test_util_markdown_help_describes_the_parser(pair: RepoPair) -> None:
     as clap leaves them off jj's."""
     import argparse
 
-    from pyjj_cli.__main__ import GLOBAL_FLAGS_OUTSIDE_ARGPARSE, build_parser
+    from pyjj_cli.__main__ import build_parser
+    from pyjj_cli.cli.command_line import add_globals
 
     declared: dict[str, set[str]] = {}
     seen: set[int] = set()
@@ -4351,8 +4352,9 @@ def test_util_markdown_help_describes_the_parser(pair: RepoPair) -> None:
                   and not isinstance(action, argparse._HelpAction)):
                 declared[path] |= set(action.option_strings)
 
-    walk(build_parser(), "")
-    declared[""] |= set(GLOBAL_FLAGS_OUTSIDE_ARGPARSE)
+    parser = build_parser()
+    add_globals(parser)
+    walk(parser, "")
     chain(pair)
     page = _stdout(pair, "py", ["util", "markdown-help"]).decode()
     assert cli_surface.parse_markdown_help(page, "pyjj") == declared

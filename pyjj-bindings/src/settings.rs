@@ -105,12 +105,16 @@ pub struct PyUserSettings(
     pub(crate) Option<std::path::PathBuf>,
 );
 
+fn config_key(key: &str) -> PyResult<jj_lib::config::ConfigNamePathBuf> {
+    key.parse().map_err(|err| {
+        crate::errors::ConfigError::new_err(format!("invalid config key `{key}`: {err}"))
+    })
+}
+
 impl PyUserSettings {
     /// The value at dotted `key`, or `None` where no layer sets it.
     fn get_opt<T: serde::de::DeserializeOwned>(&self, key: &str) -> PyResult<Option<T>> {
-        let path: jj_lib::config::ConfigNamePathBuf = key.parse().map_err(|err| {
-            crate::errors::ConfigError::new_err(format!("invalid config key `{key}`: {err}"))
-        })?;
+        let path = config_key(key)?;
         match self.0.config().get::<T>(path) {
             Ok(value) => Ok(Some(value)),
             Err(jj_lib::config::ConfigGetError::NotFound { .. }) => Ok(None),
@@ -311,9 +315,7 @@ impl PyUserSettings {
     /// as itself, anything else (a table, an array, a number) in TOML
     /// syntax with its decoration trimmed. `None` where no layer sets it.
     fn get_value_text(&self, key: &str) -> PyResult<Option<String>> {
-        let path: jj_lib::config::ConfigNamePathBuf = key.parse().map_err(|err| {
-            crate::errors::ConfigError::new_err(format!("invalid config key `{key}`: {err}"))
-        })?;
+        let path = config_key(key)?;
         match self.0.get_value(path) {
             Ok(jj_lib::config::ConfigValue::String(v)) => Ok(Some(v.into_value())),
             Ok(value) => Ok(Some(value.decorated("", "").to_string())),
@@ -344,17 +346,12 @@ impl PyUserSettings {
         self.get_opt(key)
     }
 
-    /// Lists the tool names under `fix.tools` (e.g. `["clang-format", "black"]`
-    /// for `fix.tools.clang-format` / `fix.tools.black`). Returns an empty
-    /// list if the table is not set anywhere. Used by `jj fix` to discover
-    /// which formatters to run.
-    fn list_fix_tools(&self) -> PyResult<Vec<String>> {
-        use jj_lib::config::ConfigGetError;
-        match self.0.config().get_table("fix.tools") {
-            Ok(table) => Ok(table.iter().map(|(k, _)| k.to_string()).collect()),
-            Err(ConfigGetError::NotFound { .. }) => Ok(vec![]),
-            Err(err) => Err(crate::errors::map_config_err(err)),
-        }
+    /// The names in the table at a dotted key, over every layer (e.g.
+    /// `aliases`, or `fix.tools`). Empty if the table is unset anywhere.
+    /// A name may need quotes to stand in a dotted key again.
+    fn table_keys(&self, key: &str) -> PyResult<Vec<String>> {
+        let path = config_key(key)?;
+        Ok(self.0.config().table_keys(path).map(str::to_owned).collect())
     }
 
     /// Every layer of the stacked config, lowest precedence first: the

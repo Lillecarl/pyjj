@@ -3,30 +3,10 @@
 from __future__ import annotations
 
 import argparse
-import sys
 
 from pyjj_cli.cli import mcp_tags
 
 _H = "pyjj_cli.commands.debug"
-
-
-def _debug_help(args: argparse.Namespace):
-    print("usage: pyjj debug {copy-detection,fileset,index,index-changed-paths,"
-          "init-simple,local-working-copy,object,reindex,revset,stacked-table,"
-          "template,tree,watchman,working-copy}", file=sys.stderr)
-    return 2
-
-
-def _object_help(args: argparse.Namespace):
-    print("usage: pyjj debug object {commit,file,operation,symlink,tree,view}",
-          file=sys.stderr)
-    return 2
-
-
-def _watchman_help(args: argparse.Namespace):
-    print("usage: pyjj debug watchman "
-          "{status,query-clock,query-changed-files,reset-clock}", file=sys.stderr)
-    return 2
 
 
 def _object_target(p: argparse.ArgumentParser, name: str, metavar: str) -> None:
@@ -39,7 +19,6 @@ def add_parsers(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> Non
     # Hidden, as clap hides it in jj: off `--help` and `markdown-help`.
     p = sub.add_parser("debug", help=argparse.SUPPRESS,
                        description="Low-level commands not intended for users")
-    p.set_defaults(_handler=f"{__name__}:_debug_help")
     mcp_tags.hide(p)
     debug = p.add_subparsers(dest="debug_command")
 
@@ -75,7 +54,6 @@ def add_parsers(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> Non
 
     c = debug.add_parser("object",
                          help="Show information about an operation and its view")
-    c.set_defaults(_handler=f"{__name__}:_object_help")
     objects = c.add_subparsers(dest="object_command")
     o = objects.add_parser("commit")
     o.add_argument("id", metavar="ID")
@@ -121,7 +99,6 @@ def add_parsers(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> Non
     c.add_argument("paths", nargs="*", metavar="FILESETS")
 
     c = debug.add_parser("watchman")
-    c.set_defaults(_handler=f"{__name__}:_watchman_help")
     watchman = c.add_subparsers(dest="watchman_command")
     w = watchman.add_parser(
         "status", help="Check whether `watchman` is enabled and whether it's "

@@ -25,13 +25,16 @@ _FOOTER = """<hr/>
 
 
 def util_markdown_help(args: argparse.Namespace) -> int:
-    from pyjj_cli.__main__ import GLOBAL_FLAGS_OUTSIDE_ARGPARSE, build_parser
+    from pyjj_cli.__main__ import build_parser
+    from pyjj_cli.cli.command_line import add_globals
 
-    sys.stdout.write(render(build_parser(), sorted(GLOBAL_FLAGS_OUTSIDE_ARGPARSE)))
+    parser = build_parser()
+    add_globals(parser)
+    sys.stdout.write(render(parser))
     return 0
 
 
-def render(parser: argparse.ArgumentParser, global_flags: Sequence[str] = ()) -> str:
+def render(parser: argparse.ArgumentParser) -> str:
     commands = list(_walk(parser, parser.prog, parser.description or ""))
     out = [f"# Command-Line Help for `{parser.prog}`\n\n",
            f"This document contains the help content for the "
@@ -41,8 +44,7 @@ def render(parser: argparse.ArgumentParser, global_flags: Sequence[str] = ()) ->
         out.append(f"* [`{path}`↴](#{path.replace(' ', '-')})\n")
     out.append("\n")
     for path, sub, about in commands:
-        extra = global_flags if sub is parser else ()
-        out.append(_section(path, sub, about, extra))
+        out.append(_section(path, sub, about))
     out.append(_FOOTER)
     return "".join(out)
 
@@ -91,7 +93,7 @@ def _visible(action: argparse.Action) -> bool:
 
 
 def _section(
-    path: str, parser: argparse.ArgumentParser, about: str, global_flags: Sequence[str],
+    path: str, parser: argparse.ArgumentParser, about: str,
 ) -> str:
     positionals = [a for a in parser._actions
                    if not a.option_strings and _visible(a)]
@@ -99,7 +101,7 @@ def _section(
     subparsers = _subparsers(parser)
 
     usage = [path]
-    if options or global_flags:
+    if options:
         usage.append("[OPTIONS]")
     usage += [_positional(a) for a in positionals]
     if subparsers is not None:
@@ -120,12 +122,10 @@ def _section(
             out.append(_item(f"`{_positional(action)}`", action.help,
                              action.choices))
         out.append("\n")
-    if options or global_flags:
+    if options:
         out.append("###### **Options:**\n\n")
         for action in options:
             out.append(_item(_option(action), action.help, action.choices))
-        for flag in global_flags:
-            out.append(_item(f"`{flag}`", None))
         out.append("\n")
     out.append("\n\n")
     return "".join(out)

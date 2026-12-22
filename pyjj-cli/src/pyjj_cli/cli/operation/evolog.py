@@ -9,7 +9,7 @@ if TYPE_CHECKING:
 
 
 def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
-    p = sub.add_parser("evolog", aliases=["evolution-log"],
+    p = sub.add_parser("evolog", aliases=["evolution-log", "obslog"],
                        help="Show how a change has evolved over time")
     add_flags(p, [Flag.REVISIONS, Flag.LIMIT, Flag.NO_GRAPH, Flag.PATCH,
                   Flag.SUMMARY, Flag.STAT, Flag.NAME_ONLY, Flag.TYPES,

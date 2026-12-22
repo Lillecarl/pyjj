@@ -15,7 +15,7 @@ import pkgutil
 import pytest
 
 import pyjj_cli.cli
-from pyjj_cli.__main__ import build_parser
+from pyjj_cli.__main__ import build_parser, main
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -61,26 +61,6 @@ def test_handler_resolves(path, reference):
     )
 
 
-@pytest.mark.parametrize("alias,canonical", [
-    ("st", "status"),
-    ("ci", "commit"),
-    ("b", "bookmark"),
-    ("evolution-log", "evolog"),
-])
-def test_default_command_aliases_dispatch_like_their_canonical(alias, canonical):
-    """jj's `[default alias: ...]` spellings work, not just the long names.
-
-    Only `desc` had one; `st`, `ci`, `b` and `evolution-log` all errored
-    with `invalid choice`. An alias shares its parser, so the handler
-    must be identical -- argparse records the spelling used, which
-    nothing here reads.
-    """
-    parser = build_parser()
-    via_alias = parser.parse_args([alias])
-    via_canonical = parser.parse_args([canonical])
-    assert getattr(via_alias, "_handler") == getattr(via_canonical, "_handler")
-
-
 @pytest.mark.covers("arrange", "-r")
 def test_arrange_parses_r_flag():
     """`arrange` is a stub that refuses everything, but `-r` is argv jj
@@ -97,7 +77,7 @@ def test_subcommand_help_lists_the_global_options(capsys, argv):
     agent read `describe --help` and concluded `--ignore-immutable` did
     not exist (#85)."""
     with pytest.raises(SystemExit):
-        build_parser(argv).parse_args(argv)
+        main(argv)
     out = capsys.readouterr().out
     assert "global options:" in out
     assert "--ignore-immutable" in out

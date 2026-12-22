@@ -16,19 +16,26 @@ import argparse
 import importlib
 import os
 import sys
+from typing import TYPE_CHECKING, Final
+
+from pyjj_cli.cli.command_line import (
+    RecursiveAliasError,
+    add_globals,
+    needs_expansion,
+    scan,
+)
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from pyjj_cli.cli.command_line import CommandLine
 
 
-def build_parser(argv: list[str] | None = None) -> argparse.ArgumentParser:
-    """`argv` is the command line, when known: `workflow` reads it to
-    decide whether to load the user's extensions."""
+def build_parser() -> argparse.ArgumentParser:
+    """Every command, without the global options: `scan` reads those."""
     parser = argparse.ArgumentParser(
         prog="pyjj",
         description="Jujutsu VCS — Python CLI (pyjj bindings)",
-    )
-    parser.add_argument(
-        "-R", "--repository", dest="repository", default=None,
-        help="Path to the workspace to operate on (default: search up from "
-             "the current directory)",
     )
     # Not argparse's `version` action: its text is fixed when the parser
     # is built, and naming the bindings' version imports `pyjj`, which
@@ -94,172 +101,13 @@ def build_parser(argv: list[str] | None = None) -> argparse.ArgumentParser:
     debug.add_parsers(sub)
     stubs.add_parsers(sub)
     mcp.add_parsers(sub)
-    workflow.add_parsers(sub, argv)
+    workflow.add_parsers(sub)
     conflicts.declare(parser)
-
-    if argv is not None and ("-h" in argv or "--help" in argv):
-        _add_global_help(parser)
     return parser
 
 
-# What a subcommand's `--help` lists under "global options", as jj's
-# "Global Options:" does. Help only: `main()` lifts these out of argv
-# before argparse sees them.
-_GLOBAL_HELP = (
-    ("--ignore-working-copy", "Don't snapshot the working copy, and don't update it"),
-    ("--ignore-immutable", "Allow rewriting immutable commits"),
-    ("--at-operation", "Operation to load the repo at (alias: --at-op)"),
-    ("--color", "When to colorize output: always, never, debug, auto"),
-    ("--config", "Additional configuration options (NAME=VALUE, repeatable)"),
-    ("--config-file", "Additional configuration files (repeatable)"),
-    ("--allow-nonff", "Allow moving a fast-forward-only bookmark backwards or sideways"),
-    ("--no-pager", "Accepted for jj compatibility; pyjj has no pager"),
-    ("--quiet", "Accepted for jj compatibility; ignored"),
-    ("--debug", "Accepted for jj compatibility; ignored"),
-)
-
-
-def _add_global_help(parser: argparse.ArgumentParser) -> None:
-    """Give every subcommand's help a "global options" group (#85)."""
-    for action in parser._actions:
-        if not isinstance(action, argparse._SubParsersAction):
-            continue
-        for sub in dict.fromkeys(action.choices.values()):
-            taken = set(sub._option_string_actions)
-            group = sub.add_argument_group("global options")
-            for flag, text in _GLOBAL_HELP:
-                if flag not in taken:
-                    group.add_argument(flag, help=text, action="store_const",
-                                       const=None, dest=argparse.SUPPRESS)
-            _add_global_help(sub)
-
-
-# jj takes its global options anywhere on the command line, before or
-# after the subcommand. Three of them change only what gets printed,
-# never what gets written, so pyjj accepts them and does nothing with
-# them -- a script that passes `--no-pager` must not die on a usage
-# dump. `--config` and `--config-file` are honoured, and handled below
-# rather than here, because they change what happens: each occurrence
-# appends a config layer, in argv order, above every file and env
-# layer. `--at-operation`, `--ignore-working-copy` and `--color` are
-# honoured too.
-_IGNORED_GLOBAL_FLAGS = {"--no-pager", "--quiet", "--debug"}
-
-#: jj's exit status when the reader of its output goes away.
-_BROKEN_PIPE_EXIT_CODE = 3
-_IGNORED_GLOBAL_OPTIONS: set[str] = set()
-
-# Globals that change behaviour. argparse only accepts top-level options
-# before the subcommand, so these are lifted out of `argv` wherever they
-# appear and applied to the parsed namespace afterwards.
-_HOISTED_GLOBAL_FLAGS = {"--ignore-working-copy": "ignore_working_copy",
-                         "--ignore-immutable": "ignore_immutable",
-                         "--allow-nonff": "allow_nonff"}
-_HOISTED_GLOBAL_OPTIONS = {"--at-operation": "at_operation",
-                           "--at-op": "at_operation",
-                           "--color": "color"}
-
-# Config layers, in the argv order the flags were given: each item is a
-# `(kind, text)` pair, `kind` one of `"config"`/`"config-file"`. Kept
-# as a list rather than folded into the dict above because the flags
-# repeat and their relative order decides precedence.
-_CONFIG_ARG_OPTIONS = {"--config": "config", "--config-file": "config-file"}
-
-# What `--color` accepts, in jj's order.
-_COLOR_CHOICES = ("always", "never", "debug", "auto")
-
-
-# The global options above never reach `argparse`, so a walk of the
-# parser tree cannot see them. Publish them for `cli_surface`, which
-# measures pyjj-cli's argument surface against jj's and would otherwise
-# report every one of them as missing.
-GLOBAL_FLAGS_OUTSIDE_ARGPARSE = frozenset(
-    _IGNORED_GLOBAL_FLAGS
-    | _IGNORED_GLOBAL_OPTIONS
-    | set(_HOISTED_GLOBAL_FLAGS)
-    | set(_HOISTED_GLOBAL_OPTIONS)
-    | set(_CONFIG_ARG_OPTIONS)
-)
-
-
-def _hoist_global_options(argv: list[str]):
-    """Pull the behaviour-changing globals out of `argv`.
-
-    Returns the remaining argv, a dict of what was found, and the
-    `--config`/`--config-file` layers in argv order. jj takes these
-    anywhere on the command line; argparse would only see them in
-    front of the subcommand.
-    """
-    kept: list[str] = []
-    found: dict[str, str | bool] = {}
-    config_args: list[tuple[str, str]] = []
-    pending: str | None = None
-    pending_config: str | None = None
-    for arg in argv:
-        if pending is not None:
-            found[pending] = arg
-            pending = None
-            continue
-        if pending_config is not None:
-            if arg == "-" or not arg.startswith("-"):
-                config_args.append((_CONFIG_ARG_OPTIONS[pending_config], arg))
-                pending_config = None
-            else:
-                # clap reads this as a new flag, not the value, so the
-                # value is missing -- and the flag must not be eaten:
-                # `--config --ignore-immutable` skips the guard in jj.
-                raise SystemExit(
-                    f"Error: a value is required for '{pending_config}'"
-                )
-            continue
-        if arg in _HOISTED_GLOBAL_FLAGS:
-            found[_HOISTED_GLOBAL_FLAGS[arg]] = True
-            continue
-        if arg in _HOISTED_GLOBAL_OPTIONS:
-            pending = _HOISTED_GLOBAL_OPTIONS[arg]
-            continue
-        if arg in _CONFIG_ARG_OPTIONS:
-            pending_config = arg
-            continue
-        name, sep, value = arg.partition("=")
-        if sep and name in _HOISTED_GLOBAL_OPTIONS:
-            found[_HOISTED_GLOBAL_OPTIONS[name]] = value
-            continue
-        if sep and name in _CONFIG_ARG_OPTIONS:
-            config_args.append((_CONFIG_ARG_OPTIONS[name], value))
-            continue
-        kept.append(arg)
-    if pending is not None:
-        # jj's clap says "a value is required"; dropping it silently
-        # would run the command against the wrong operation.
-        raise SystemExit(
-            f"Error: a value is required for '--{pending.replace('_', '-')}'"
-        )
-    if pending_config is not None:
-        raise SystemExit(
-            f"Error: a value is required for '{pending_config}'"
-        )
-    return kept, found, config_args
-
-
-def _drop_ignored_global_flags(argv: list[str]):
-    """Strip display-only global options from anywhere in `argv`."""
-    kept = []
-    skip = False
-    for i, arg in enumerate(argv):
-        if skip:
-            skip = False
-            continue
-        if arg in _IGNORED_GLOBAL_FLAGS:
-            continue
-        if arg in _IGNORED_GLOBAL_OPTIONS:
-            # Its value follows, unless it was given as `--color=always`.
-            skip = i + 1 < len(argv)
-            continue
-        if any(arg.startswith(f"{name}=") for name in _IGNORED_GLOBAL_OPTIONS):
-            continue
-        kept.append(arg)
-    return kept
+#: The command `-V` stands for.
+_VERSION: Final = "pyjj_cli.commands.crypto.version:version"
 
 
 def _load_handler(dotted: str):
@@ -268,85 +116,77 @@ def _load_handler(dotted: str):
     return getattr(mod, func_name)
 
 
-# What a shell must not be offered. `-h` and `--help` are argparse's
-# own, and they are noise beside the candidates a reader is after.
-_NOT_OFFERED = ("-h", "--help")
+def _enter(parser: argparse.ArgumentParser, argv: Sequence[str]) -> CommandLine:
+    """`argv` taken apart, with the user's workflows declared when it runs
+    one. Finding those means importing the user's files, so no other
+    command line pays for it."""
+    from pyjj_cli.cli import workflow
+
+    line = scan(parser, argv)
+    if line.path[:1] == [workflow.NAME] and workflow.declare(line):
+        line = scan(parser, argv)
+    return line
 
 
-def _complete(parser: argparse.ArgumentParser) -> None:
-    """Answer a shell completion, when this start is one, and exit.
+def _usage_error(parser: argparse.ArgumentParser, error: str) -> int:
+    print(f"error: {error}\n\nFor more information, try '{parser.prog} --help'.",
+          file=sys.stderr)
+    return 2
 
-    **argcomplete is imported here and not at the top of the module.**
-    It is dozens of modules, and a run that is not a completion needs
-    none of them. The variable is set by the generated script and by
-    nothing else, so the import happens on a Tab press and never on a
-    real command.
-    """
-    if not os.environ.get("_ARGCOMPLETE"):
-        return
-    import argcomplete
 
-    from pyjj_cli.cli import completers
-
-    # The completers are attached here rather than where each argument
-    # is declared: only a completion needs them, and the metavar the
-    # parser already carries says what each one takes.
-    completers.attach(parser)
-    argcomplete.autocomplete(parser, exclude=_NOT_OFFERED)
+#: jj's exit status when the reader of its output goes away.
+_BROKEN_PIPE_EXIT_CODE = 3
 
 
 def main(argv: list[str] | None = None) -> int:
-    from pyjj_cli.cli.workflow import argv_for_parser
+    parser = build_parser()
+    if os.environ.get("_ARGCOMPLETE"):
+        # Completion runs the CLI itself on every <TAB>, and exits here.
+        # argcomplete is dozens of modules, so only a completion loads it.
+        from pyjj_cli.cli.completion import complete
 
-    parser = build_parser(argv_for_parser(argv))
-    # Completion runs the CLI itself on every <TAB>; keep everything heavy
-    # out of that path — handlers are not imported yet.
-    _complete(parser)
-    raw = sys.argv[1:] if argv is None else argv
-    # Kept before the globals are stripped: this is the command line the
-    # operation log records, and it should read as what was typed.
-    invocation = list(raw)
-    raw, globals_, config_args = _hoist_global_options(
-        _drop_ignored_global_flags(raw)
-    )
-    args = parser.parse_args(raw)
-    args.at_operation = globals_.get("at_operation")
+        complete(parser, _enter)
+    argv = list(sys.argv[1:] if argv is None else argv)
+    try:
+        if needs_expansion(parser, argv):
+            from pyjj_cli.commands import aliases
+
+            argv = aliases.expand(parser, argv)
+        line = _enter(parser, argv)
+    except RecursiveAliasError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        return 1
+    if line.error is not None:
+        return _usage_error(parser, line.error)
+    # For the help of the commands on this line; `scan` took the options.
+    if "-h" in line.words or "--help" in line.words:
+        for entered in line.parsers:
+            add_globals(entered)
+    args = parser.parse_args(line.words)
+    args.repository = line.repository
+    args.at_operation = line.found.get("at_operation")
     # Loading the repo at a past operation implies not touching the
     # working copy, the same way jj documents it.
     args.ignore_working_copy = bool(
-        globals_.get("ignore_working_copy") or args.at_operation
+        line.found.get("ignore_working_copy") or args.at_operation
     )
-    # Imported here, not at module scope: it pulls in `pyjj`, and this
-    # line sits after `autocomplete()`, which exits during completion.
+    # Leaf parsers set `_handler` (dotted "module:func").
+    handler_ref = (_VERSION if args.show_version
+                   else getattr(args, "_handler", None))
+    if handler_ref is None:
+        line.parsers[-1].print_help(sys.stderr)
+        return 2
+
+    # Imported here, not at module scope: it pulls in `pyjj`, which
+    # `--help` does without.
     from pyjj_cli.commands import common
     common.set_ignore_working_copy(args.ignore_working_copy)
-    common.set_ignore_immutable(bool(globals_.get("ignore_immutable")))
-    common.set_allow_nonff(bool(globals_.get("allow_nonff")))
-    common.set_config_args(config_args)
-    common.set_operation_args(invocation)
-    colour = globals_.get("color")
-    if colour is not None and colour not in _COLOR_CHOICES:
-        # jj's clap rejects anything else, and naming the accepted
-        # values is what it prints.
-        print(f"Error: invalid value '{colour}' for '--color <WHEN>'\n"
-              f"  [possible values: {', '.join(_COLOR_CHOICES)}]",
-              file=sys.stderr)
-        return 2
-    common.set_color_choice(colour)
-    if args.show_version:
-        from pyjj_cli.commands.crypto.version import version
-        return version(args)
-    if args.command is None:
-        parser.print_help()
-        return 1
-
-    # Leaf parser set `_handler` (dotted "module:func"). Fall back to help
-    # if a subcommand was omitted (e.g. `pyjj git` with no subcommand).
-    handler_ref = getattr(args, "_handler", None)
-    if handler_ref is None:
-        parser.print_help()
-        return 2
-
+    common.set_ignore_immutable("ignore_immutable" in line.found)
+    common.set_allow_nonff("allow_nonff" in line.found)
+    common.set_config_args(line.config_args)
+    common.set_operation_args(argv)
+    colour = line.found.get("color")
+    common.set_color_choice(colour if isinstance(colour, str) else None)
     handler = _load_handler(handler_ref)
     try:
         return handler(args)

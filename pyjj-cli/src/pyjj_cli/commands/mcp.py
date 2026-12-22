@@ -41,6 +41,9 @@ def mcp(args: argparse.Namespace) -> int:
         print(f"Error: `pyjj mcp` needs argparse2mcp ({e})", file=sys.stderr)
         return 1
     from pyjj_cli.__main__ import build_parser
+    from pyjj_cli.cli.command_line import add_globals
 
-    anyio.run(serve_stdio, create(build_parser([]), config(args)))
+    parser = build_parser()
+    add_globals(parser, "repository")
+    anyio.run(serve_stdio, create(parser, config(args)))
     return 0

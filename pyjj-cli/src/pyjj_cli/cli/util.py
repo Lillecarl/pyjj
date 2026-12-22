@@ -3,22 +3,10 @@
 from __future__ import annotations
 
 import argparse
-import sys
 
 from pyjj_cli.cli import mcp_tags
 
 from .flags import Flag, add_flags
-
-
-def _util_help(args: argparse.Namespace):
-    print("usage: pyjj util {backend,completion,config-schema,diff,exec,gc,"
-          "install-man-pages,markdown-help,snapshot}", file=sys.stderr)
-    return 2
-
-
-def _backend_help(args: argparse.Namespace):
-    print("usage: pyjj util backend {name}", file=sys.stderr)
-    return 2
 
 
 def add_parsers(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
@@ -26,7 +14,6 @@ def add_parsers(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> Non
         "util",
         help="Infrequently used commands such as for generating shell completions",
     )
-    p.set_defaults(_handler="pyjj_cli.cli.util:_util_help")
     util_sub = p.add_subparsers(dest="util_command")
 
     p_gc = util_sub.add_parser("gc", help="Run backend-dependent garbage collection")
@@ -42,14 +29,13 @@ def add_parsers(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> Non
     p_exec = util_sub.add_parser("exec", help="Execute an external command via jj")
     p_exec.add_argument("command_name", nargs="?", default=None,
                         metavar="COMMAND", help="External command to execute")
-    p_exec.add_argument("command_args", nargs=argparse.REMAINDER,
+    p_exec.add_argument("command_args", nargs="*",
                         metavar="ARGS",
                         help="Arguments to pass to the external command")
     p_exec.set_defaults(_handler="pyjj_cli.commands.util.exec:util_exec")
 
     p_backend = util_sub.add_parser(
         "backend", help="Commands relating to the backend used in the current repo")
-    p_backend.set_defaults(_handler="pyjj_cli.cli.util:_backend_help")
     backend_sub = p_backend.add_subparsers(dest="backend_command")
     p_backend_name = backend_sub.add_parser(
         "name", help="Print the name of the backend used in the current repo")

@@ -19,13 +19,9 @@ if TYPE_CHECKING:
 def op_restore(args: argparse.Namespace) -> int:
     """`jj op restore <OPERATION>`: make the view match a past operation."""
     with write_tx(args) as (settings, ws, repo, tx):
-        # `operation restore` names the same argument `operation`; the
-        # short `op restore` form calls it `operation_pos`.
-        name = (getattr(args, "operation_pos", None)
-                or getattr(args, "operation", None))
-        target = _resolve_operation(repo, name)
+        target = _resolve_operation(repo, args.operation)
         tx.restore_operation(target, _restore_what(args))
         _restore_view_command(
-            tx, f"restore operation {name}", settings, ws, repo
+            tx, f"restore to operation {target.id}", settings, ws, repo
         )
         return 0

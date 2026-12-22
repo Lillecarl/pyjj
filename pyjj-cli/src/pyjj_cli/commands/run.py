@@ -78,12 +78,7 @@ def run(args: argparse.Namespace) -> int:
         if passthrough and jobs > 1:
             raise CommandError(
                 "cannot use --passthrough with more than one job")
-        # `argparse.REMAINDER` keeps a leading `--` separator; jj's clap
-        # does not.
-        extra = list(args.args or [])
-        if extra and extra[0] == "--":
-            extra = extra[1:]
-        argv = [args.command] + extra
+        argv = [args.command, *args.args]
         spec = " ".join(argv)
 
         subdir = "" if args.root else _run.subdirectory(ws.workspace_root, os.getcwd())

@@ -1,8 +1,8 @@
 """Parser for `pyjj run`.
 
-Mirrors `RunArgs` in `cli/src/commands/run.rs`. `ARGS` is
-`argparse.REMAINDER` so `pyjj run -- cargo build --release` passes the
-command's own flags through instead of trying to parse them.
+Mirrors `RunArgs` in `cli/src/commands/run.rs`. As in
+jj, the command's own flags need a `--` before them: `pyjj run -- cargo
+build --release`.
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ def add_parsers(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> Non
     p = sub.add_parser("run", help="Run a command across a set of revisions")
     p.add_argument("command", metavar="COMMAND",
                    help="Command to run across all selected revisions")
-    p.add_argument("args", nargs=argparse.REMAINDER, metavar="ARGS",
+    p.add_argument("args", nargs="*", metavar="ARGS",
                    help="Arguments to pass to the command")
     p.add_argument("-r", "--revision", "--revisions", dest="revisions",
                    action="append", default=None, metavar="REVSETS",

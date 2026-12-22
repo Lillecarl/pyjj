@@ -10,15 +10,8 @@ if TYPE_CHECKING:
     import argparse
 
 
-def _sparse_help(args: argparse.Namespace):
-    import sys
-    print("usage: pyjj sparse {list,set,reset,edit}", file=sys.stderr)
-    return 2
-
-
 def add_parsers(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     p_sparse = sub.add_parser("sparse", help="Manage which paths are present in the working copy")
-    p_sparse.set_defaults(_handler="pyjj_cli.cli.sparse:_sparse_help")
     sparse_sub = p_sparse.add_subparsers(dest="sparse_command")
     p_sparse_list = sparse_sub.add_parser("list", help="List the patterns that are currently present")
     p_sparse_list.set_defaults(_handler="pyjj_cli.commands.sparse.sparse_list:sparse_list")

@@ -6,7 +6,7 @@ from .flags import Flag, add_flags
 
 
 def add_parsers(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
-    p_status = sub.add_parser("status", aliases=["st"],
+    p_status = sub.add_parser("status",
                               help="Show working copy status")
     add_flags(p_status, [Flag.FILESETS])
     p_status.set_defaults(_handler="pyjj_cli.commands.history.status:status")

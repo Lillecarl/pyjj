@@ -22,13 +22,8 @@ if TYPE_CHECKING:
 @command(catch=(pyjj.WorkspaceLoadError, pyjj.RepoLoadError,))
 def git_colocation(args: argparse.Namespace) -> int:
     """`jj git colocation` — manage colocation status."""
-    sub = getattr(args, "colocation_command", None)
     handler = {"status": _status, "enable": _enable,
-               "disable": _disable}.get(sub or "")
-    if handler is None:
-        print("usage: pyjj git colocation {status,enable,disable}",
-              file=sys.stderr)
-        return 2
+               "disable": _disable}[args.colocation_command]
     with read_repo(args) as (settings, ws, repo):
         return handler(settings, ws, repo)
 

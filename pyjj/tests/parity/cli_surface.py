@@ -185,7 +185,8 @@ def parse_markdown_help(page: str, prog: str) -> dict[str, set[str]]:
 
 def pyjj_surface() -> dict[str, set[str]]:
     """The same shape, walked out of pyjj-cli's own `argparse` tree."""
-    from pyjj_cli.__main__ import GLOBAL_FLAGS_OUTSIDE_ARGPARSE, build_parser
+    from pyjj_cli.__main__ import build_parser
+    from pyjj_cli.cli.command_line import add_globals
 
     surface: dict[str, set[str]] = {}
     seen: set[int] = set()
@@ -206,12 +207,10 @@ def pyjj_surface() -> dict[str, set[str]]:
             flags |= set(action.option_strings)
         surface[path] = flags
 
-    walk(build_parser(), "")
-    # jj takes its global options on either side of the subcommand, which
-    # argparse cannot express, so pyjj-cli strips or hoists those out of
-    # argv before parsing. They are real, accepted flags; the parser tree
-    # just never sees them.
-    surface[""] |= set(GLOBAL_FLAGS_OUTSIDE_ARGPARSE)
+    parser = build_parser()
+    # `command_line.scan` reads these, so the bare parser lacks them.
+    add_globals(parser)
+    walk(parser, "")
     return surface
 
 

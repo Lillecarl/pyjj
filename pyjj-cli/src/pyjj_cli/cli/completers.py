@@ -290,7 +290,6 @@ _BY_DEST = {
     "parents_pos": revsets,
     "operation": operations,
     "operations": operations,
-    "operation_pos": operations,
     "filesets": filesets,
     "paths": filesets,
     "paths_pos": filesets,

@@ -37,14 +37,8 @@ def util_exec(args: argparse.Namespace) -> int:
     else:
         env["JJ_WORKSPACE_ROOT"] = str(ws.workspace_root)
 
-    # `argparse.REMAINDER` keeps a leading `--` separator; jj's clap does
-    # not.
-    extra = list(getattr(args, "command_args", None) or [])
-    if extra and extra[0] == "--":
-        extra = extra[1:]
-
     try:
-        return subprocess.run([args.command_name, *extra], env=env).returncode
+        return subprocess.run([args.command_name, *args.command_args], env=env).returncode
     except OSError as e:
         print(f"Error: Failed to execute external command "
               f"'{args.command_name}': {e}", file=sys.stderr)

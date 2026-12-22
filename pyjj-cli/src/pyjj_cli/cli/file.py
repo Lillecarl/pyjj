@@ -10,15 +10,8 @@ if TYPE_CHECKING:
     import argparse
 
 
-def _file_help(args: argparse.Namespace):
-    import sys
-    print("usage: pyjj file {list,show,annotate}", file=sys.stderr)
-    return 2
-
-
 def add_parsers(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     p_file = sub.add_parser("file", help="File operations")
-    p_file.set_defaults(_handler="pyjj_cli.cli.file:_file_help")
     file_sub = p_file.add_subparsers(dest="file_command")
 
     p_flist = file_sub.add_parser("list", help="List files in a revision")

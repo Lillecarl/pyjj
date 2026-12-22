@@ -153,8 +153,9 @@ def test_config_flag_does_not_eat_a_flag_as_its_value(tmp_path):
     # is missing -- and `--color` must survive to be parsed itself.
     result = _run(root, "--config", "--color", "config", "get",
                   "user.name", home=home)
-    assert result.returncode == 1
-    assert result.stderr == "Error: a value is required for '--config'\n"
+    assert result.returncode == 2
+    assert result.stderr.startswith(
+        "error: a value is required for '--config <NAME=VALUE>' but none was supplied\n")
 
 
 def test_config_flag_without_equals_reports_like_jj(tmp_path):

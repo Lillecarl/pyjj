@@ -102,7 +102,7 @@ def configured(settings: UserSettings) -> Configured:
     tool is configured, none is enabled, or one is set up wrongly."""
     tools: list[Tool] = []
     deprecated: list[str] = []
-    for name in sorted(settings.list_fix_tools()):
+    for name in sorted(settings.table_keys("fix.tools")):
         key = f"fix.tools.{name}"
         command = _strings(settings, f"{key}.command")
         if not command:
@@ -122,7 +122,7 @@ def configured(settings: UserSettings) -> Configured:
         tools.append(Tool(name, tuple(command),
                           tuple(settings.get_string_list(f"{key}.patterns") or ()),
                           tuple(ranges or ()), run_if_zero))
-    if not settings.list_fix_tools():
+    if not settings.table_keys("fix.tools"):
         raise ConfigError("No `fix.tools` are configured")
     if not tools:
         raise ConfigError("At least one entry of `fix.tools` must be enabled.")

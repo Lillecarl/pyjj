@@ -42,6 +42,7 @@ def _stub_gerrit(args: argparse.Namespace):
 def help_command(args: argparse.Namespace):
     """`jj help [COMMAND]`: print the top-level help, or one command's."""
     from pyjj_cli.__main__ import build_parser
+    from pyjj_cli.cli.command_line import add_globals
 
     parser = build_parser()
     for name in getattr(args, "topic", None) or []:
@@ -50,6 +51,7 @@ def help_command(args: argparse.Namespace):
             import sys
             print(f"Error: Unknown command `{name}`", file=sys.stderr)
             return 2
+    add_globals(parser)
     parser.print_help()
     return 0
 

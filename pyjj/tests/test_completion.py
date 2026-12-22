@@ -115,6 +115,25 @@ def test_a_bookmark_name_is_offered(repo_dir):
     assert _candidates("pyjj bookmark delete ", repo_dir) == ["feature"]
 
 
+def test_an_alias_completes_as_what_it_stands_for(repo_dir):
+    """`b` is no command of pyjj's: jj's own config makes it `bookmark`."""
+    assert _candidates("pyjj b delete ", repo_dir) == ["feature"]
+    assert _candidates("pyjj b d ", repo_dir) == ["feature"]
+
+
+def test_the_default_command_offers_its_flags(repo_dir):
+    assert "--reversed" in _candidates("pyjj --rev", repo_dir)
+
+
+def test_a_global_option_is_offered_after_the_command(repo_dir):
+    assert _candidates("pyjj log --ignore-w", repo_dir) == ["--ignore-working-copy"]
+    assert "never" in _candidates("pyjj log --color ", repo_dir)
+
+
+def test_the_repository_named_after_the_command_is_the_one_read(repo_dir, tmp_path):
+    assert _candidates(f"pyjj bookmark delete -R {repo_dir} ", tmp_path) == ["feature"]
+
+
 def test_an_operation_is_offered(repo_dir):
     offered = _candidates("pyjj op show ", repo_dir)
     assert "@" in offered

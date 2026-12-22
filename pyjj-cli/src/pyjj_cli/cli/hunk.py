@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+import argparse
 
 from pyjj_cli.cli import mcp_tags
 
@@ -12,24 +12,6 @@ from .flags import (
     add_revision_flag,
     add_stdin_flag,
 )
-
-if TYPE_CHECKING:
-    import argparse
-
-
-def _hunk_help(args: argparse.Namespace):
-    import sys
-    print("usage: pyjj hunk {list,split,commit,squash,schema}", file=sys.stderr)
-    return 2
-
-
-def _hunk_root(args: argparse.Namespace):
-    if getattr(args, "json_schema", False):
-        # lazy load heavy handler
-        from pyjj_cli.commands.hunk.schema import hunk_schema
-
-        return hunk_schema(args)
-    return _hunk_help(args)
 
 
 def _add_spec(parser: argparse.ArgumentParser) -> None:
@@ -46,8 +28,9 @@ def _add_message(parser: argparse.ArgumentParser) -> None:
 
 def add_parsers(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     p_hunk = sub.add_parser("hunk", help="Select changes by hunk or line number, for agents")
-    add_flags(p_hunk, [Flag.JSON_SCHEMA])
-    p_hunk.set_defaults(_handler="pyjj_cli.cli.hunk:_hunk_root")
+    p_hunk.add_argument("--json-schema", dest="_handler", action="store_const",
+                        const="pyjj_cli.commands.hunk.schema:hunk_schema",
+                        help="Print the JSON schema of a selection spec")
     hunk_sub = p_hunk.add_subparsers(dest="hunk_command")
 
     p_hunk_list = hunk_sub.add_parser("list", help="List a revision's hunks")

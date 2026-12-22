@@ -9,7 +9,7 @@ if TYPE_CHECKING:
 
 
 def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
-    p = sub.add_parser("commit", aliases=["ci"],
+    p = sub.add_parser("commit",
                        help="Describe @ and create a new empty change on top")
     add_flags(p, [Flag.MESSAGE])
     p.add_argument("--editor", action="store_true",

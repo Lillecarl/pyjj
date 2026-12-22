@@ -535,22 +535,22 @@ def set_allow_nonff(value: bool) -> None:
 
 
 def _workspace_path(args: argparse.Namespace) -> str:
-    """The workspace directory this command should load.
-
-    `-R` names it outright. Without `-R`, jj walks up from the current
-    directory looking for a `.jj`, so a command works anywhere inside a
-    workspace and not only at its root (`find_workspace_dir` in
-    `cli/src/cli_util.rs`). A search that finds nothing falls back to the
-    current directory, which then fails with the same "no repo here"
-    error as before.
-    """
+    """The workspace directory this command should load. `-R` names it
+    outright."""
     if args.repository is not None:
         return args.repository
-    cwd = Path(os.getcwd()).resolve()
-    for candidate in (cwd, *cwd.parents):
+    return workspace_dir(os.getcwd())
+
+
+def workspace_dir(path: str) -> str:
+    """The workspace around `path`: a command works anywhere inside one,
+    not only at its root (`find_workspace_dir` in `cli/src/cli_util.rs`).
+    `path` itself when there is none, for the caller to fail on."""
+    start = Path(path).resolve()
+    for candidate in (start, *start.parents):
         if (candidate / ".jj").is_dir():
             return str(candidate)
-    return str(cwd)
+    return str(start)
 
 
 def _open(settings: pyjj.raw.UserSettings, args: argparse.Namespace):

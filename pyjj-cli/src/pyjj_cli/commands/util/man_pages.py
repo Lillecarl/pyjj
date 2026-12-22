@@ -27,17 +27,18 @@ if TYPE_CHECKING:
 
 
 def util_install_man_pages(args: argparse.Namespace) -> int:
-    from pyjj_cli.__main__ import GLOBAL_FLAGS_OUTSIDE_ARGPARSE, build_parser
+    from pyjj_cli.__main__ import build_parser
+    from pyjj_cli.cli.command_line import add_globals
 
     parser = build_parser()
+    add_globals(parser)
     man1 = Path(args.path) / "man1"
     try:
         man1.mkdir(parents=True, exist_ok=True)
         for path, sub, about in _walk(parser, parser.prog,
                                       parser.description or ""):
             name = path.replace(" ", "-")
-            extra = sorted(GLOBAL_FLAGS_OUTSIDE_ARGPARSE) if sub is parser else ()
-            (man1 / f"{name}.1").write_text(_page(name, path, sub, about, extra))
+            (man1 / f"{name}.1").write_text(_page(name, path, sub, about))
     except OSError as e:
         print_error(e)
         return 1
@@ -58,7 +59,6 @@ def _bold(flag: str) -> str:
 
 def _page(
     name: str, path: str, parser: argparse.ArgumentParser, about: str | None,
-    global_flags: Sequence[str],
 ) -> str:
     positionals = [a for a in parser._actions
                    if not a.option_strings and _visible(a)]
@@ -68,7 +68,6 @@ def _page(
     synopsis = [_bold(path)]
     for action in options:
         synopsis.append("[" + "|".join(_bold(s) for s in action.option_strings) + "]")
-    synopsis += [f"[{_bold(f)}]" for f in global_flags]
     synopsis += [f"\\fI{_esc(_positional(a))}\\fR" for a in positionals]
     if subparsers is not None:
         synopsis.append("<\\fIsubcommands\\fR>")
@@ -78,15 +77,13 @@ def _page(
            ".SH SYNOPSIS\n", " ".join(synopsis) + "\n"]
     if about:
         out += [".SH DESCRIPTION\n", f"{_esc(about)}\n"]
-    if options or positionals or global_flags:
+    if options or positionals:
         out.append(".SH OPTIONS\n")
         for action in options:
             label = ", ".join(_bold(s) for s in action.option_strings)
             if action.nargs != 0:
                 label += f" \\fI<{_esc(_name(action))}>\\fR"
             out += [".TP\n", f"{label}\n", f"{_esc(_help(action))}\n"]
-        for flag in global_flags:
-            out += [".TP\n", f"{_bold(flag)}\n"]
         for action in positionals:
             out += [".TP\n", f"\\fI{_esc(_positional(action))}\\fR\n",
                     f"{_esc(_help(action))}\n"]

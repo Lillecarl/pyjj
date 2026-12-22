@@ -90,9 +90,9 @@ COMMANDS: Final[dict[str, list[Rule]]] = {
     "new": [rule for insert in ("--insert-after", "--insert-before")
             for rule in _against(insert, "-o", "<parents_pos>")],
     "next": [("--edit", "--no-edit"), ("--conflict", "<amount>")],
-    "op diff": _against("--operation", "--from", "--to"),
-    "op log": _against("--dot", "--op-diff", *_DOT),
-    "op show": _against("--no-op-diff", "--patch", *_DIFF),
+    "operation diff": _against("--operation", "--from", "--to"),
+    "operation log": _against("--dot", "--op-diff", *_DOT),
+    "operation show": _against("--no-op-diff", "--patch", *_DIFF),
     "prev": [("--edit", "--no-edit"), ("--conflict", "<amount>")],
     "rebase": [("--revisions", "--source", "--branch")],
     "resolve": [("--list", "--tool")],
@@ -110,9 +110,6 @@ COMMANDS: Final[dict[str, list[Rule]]] = {
     ],
     "tag list": _against("--all-remotes", "--tracked", "--conflicted"),
 }
-
-#: Second names registered as parsers of their own.
-_SAME_AS: Final = {"operation": "op"}
 
 #: Holds the user's own commands, whose flags mean what their authors say.
 _EXTENSIONS: Final = "workflow"
@@ -142,7 +139,7 @@ def _declare(parser: argparse.ArgumentParser, path: tuple[str, ...],
                     for name, sub in reversed(action.choices.items())}
             for name, sub in subs.values():
                 if name != _EXTENSIONS:
-                    _declare(sub, (*path, _SAME_AS.get(name, name)), unused)
+                    _declare(sub, (*path, name), unused)
 
 
 def _named_actions(parser: argparse.ArgumentParser) -> dict[str, argparse.Action]:
