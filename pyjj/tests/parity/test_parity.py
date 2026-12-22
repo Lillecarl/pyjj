@@ -19,6 +19,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import tomllib
 from pathlib import Path
 
 import re
@@ -130,6 +131,38 @@ def test_describe_multiple_revisions_shared_message(pair: RepoPair) -> None:
         jj=["describe", "-r", rev("base"), "-r", rev("one"),
             "-m", "shared description"]
     )
+    pair.assert_parity()
+
+
+def test_describe_writes_a_revision_under_another_once(pair: RepoPair) -> None:
+    """Each version of a commit is an entry in its evolution log."""
+    chain(pair)
+    pair.op(jj=["describe", rev("one"), rev("two"), "-m", "shared"])
+    pair.assert_parity()
+    cli, py = pair.outputs_asymmetric(
+        ["evolog", "-r", "@-", "--no-graph", "-T", 'commit.commit_id().short(8) ++ "\\n"'],
+        ["evolog", "-r", "@-", "--no-graph", "-T", "{{ commit_id_short }}"])
+    assert cli == py
+
+
+@pytest.mark.parametrize("message", ["one\n", "renamed\n"], ids=["same", "new"])
+def test_describe_with_the_description_it_has(pair: RepoPair, message: str) -> None:
+    chain(pair)
+    pair.op(jj=["describe", rev("one"), "-m", message])
+    pair.assert_parity()
+
+
+@pytest.mark.parametrize("spec", [
+    {"op": "drop_jj_comments"},
+    {"op": "set_first_section", "value": "first edited\n"},
+    {"op": "append", "value": "typed at the end\n"},
+], ids=lambda spec: spec["op"])
+@pytest.mark.parametrize("flags", [[], ["-m", "seed"]], ids=["bare", "message"])
+def test_describe_edits_several_revisions_in_one_buffer(
+        pair: RepoPair, flags: list[str], spec: dict[str, str]) -> None:
+    chain(pair)
+    pair.op(jj=["describe", rev("one"), rev("two"), *flags, *(["--editor"] if flags else [])],
+            editor_spec=spec, any_exit=True)
     pair.assert_parity()
 
 
@@ -641,7 +674,8 @@ def test_a_failed_combining_editor_names_the_ways_around_it(pair: RepoPair) -> N
     """The combining editor fails as jj's does, and pyjj adds a hint
     naming the flags that squash without it (#62)."""
     chain(pair)
-    pair.op(jj=["squash", "-r", rev("one")], may_fail=True)
+    pair.op(jj=["squash", "-r", rev("one")], may_fail=True,
+            stderr_differs="pyjj's own hint, and the name of the file with the text")
     jj_err, py_err = pair.stderr
     assert "\nError: Failed to edit description\n" in jj_err, jj_err
     assert "\nError: Failed to edit description\n" in py_err, py_err
@@ -715,7 +749,8 @@ def test_split_of_an_empty_commit_needs_no_diff_editor(pair: RepoPair) -> None:
     commits, as jj does."""
     chain(pair)
     pair.op(jj=["new", "-m", "empty"])
-    pair.op(jj=["split", "-m", "x"])
+    pair.op(jj=["split", "-m", "x"],
+            stderr_differs="pyjj has no built-in diff editor to announce as the default")
     pair.assert_parity()
 
 
@@ -1113,29 +1148,48 @@ def test_revert_insert_after(pair: RepoPair) -> None:
 _make_bare_remote = make_bare_remote
 
 
-def test_git_clone(pair: RepoPair) -> None:
-    # Clone via both CLIs from the same bare remote and assert parity.
-    # This is the only git test that doesn't use pair.init() — it creates its own repos.
-    base = Path(tempfile.mkdtemp())
-    try:
-        remote = _make_bare_remote(base)
-        root = pair.root
-        cli_dest = root / "cli-clone"
-        py_dest = root / "py-clone"
-        env = pair._env(bump=False)
-        subprocess.run([pair.jj_bin, "git", "clone", str(remote), str(cli_dest)], check=True, capture_output=True, env=env)
-        pair._run([sys.executable, str(DRIVER), str(py_dest), "git", "clone", str(remote), str(py_dest)], env, cwd=py_dest.parent)
-        got_cli = pair._extract_repo(cli_dest)
-        got_py = pair._extract_repo(py_dest)
-        if got_cli != got_py:
-            import difflib, json
-            a = json.dumps(got_cli, indent=1, sort_keys=True).splitlines()
-            b = json.dumps(got_py, indent=1, sort_keys=True).splitlines()
-            diff = "\n".join(difflib.unified_diff(a, b, "cli", "py", lineterm=""))
-            raise AssertionError(f"git clone repos diverged:\n{diff}")
-    finally:
-        import shutil
-        shutil.rmtree(str(base), ignore_errors=True)
+def _clone_both(pair: RepoPair, *argv: str) -> None:
+    """`git clone` with `argv` into each side's `clone`, compared by
+    state. The pair's own repositories are only where it runs from."""
+    pair.init()
+    dests = [repo.with_name("clone") for repo in (pair.cli_repo, pair.py_repo)]
+    pair.op(jj=["git", "clone", *argv, str(dests[0])],
+            py=["git", "clone", *argv, str(dests[1])])
+    cli, py = map(pair._extract_repo, dests)
+    assert cli == py
+    assert (dests[0] / "file.txt").exists() == (dests[1] / "file.txt").exists()
+
+
+@pytest.mark.parametrize("flags", [
+    [],
+    ["--no-colocate"],
+    ["--remote", "upstream"],
+    ["-b", "main"],
+    ["-b", "main", "-b", "absent"],
+    ["-b", "absent"],
+], ids=" ".join)
+def test_git_clone(pair: RepoPair, tmp_path_factory: pytest.TempPathFactory,
+                   flags: list[str]) -> None:
+    remote = _make_bare_remote(tmp_path_factory.mktemp("remote"))
+    _clone_both(pair, *flags, str(remote))
+
+
+@pytest.mark.parametrize("config", [
+    "[git]\ntrack-default-bookmark-on-clone = false",
+    '[remotes.origin]\nfetch-bookmarks = "none*"',
+], ids=["untracked-default", "fetch-bookmarks"])
+def test_git_clone_follows_its_settings(pair: RepoPair, tmp_path_factory: pytest.TempPathFactory,
+                                        config: str) -> None:
+    pair.add_config(config)
+    remote = _make_bare_remote(tmp_path_factory.mktemp("remote"))
+    _clone_both(pair, str(remote))
+
+
+def test_git_clone_reads_a_relative_source_from_here(pair: RepoPair) -> None:
+    """Git would read it relative to the new repository."""
+    _make_bare_remote(pair.root)
+    _clone_both(pair, "../../remote.git")
+
 
 
 @pytest.mark.covers("git fetch")
@@ -1202,8 +1256,8 @@ def test_git_remote_add_list_remove(pair: RepoPair) -> None:
 def test_git_init_object_hash_sha256(pair: RepoPair) -> None:
     """`--object-hash sha256` creates a SHA-256 git repo on both sides;
     the empty repositories compare equal."""
-    cli_ws = pair.root / "cli-ws"
-    py_ws = pair.root / "py-ws"
+    cli_ws = pair.cli_repo.with_name("ws")
+    py_ws = pair.py_repo.with_name("ws")
     pair.op(
         jj=["git", "init", "--object-hash", "sha256", str(cli_ws)],
         py=["git", "init", "--object-hash", "sha256", str(py_ws)],
@@ -1221,8 +1275,8 @@ def test_git_init_external_backing_repo(pair: RepoPair) -> None:
     base = Path(tempfile.mkdtemp())
     try:
         remote = _make_bare_remote(base)
-        cli_ws = pair.root / "cli-ws"
-        py_ws = pair.root / "py-ws"
+        cli_ws = pair.cli_repo.with_name("ws")
+        py_ws = pair.py_repo.with_name("ws")
         pair.op(
             jj=["git", "init", "--git-repo", str(remote), str(cli_ws)],
             py=["git", "init", "--git-repo", str(remote), str(py_ws)],
@@ -1245,7 +1299,7 @@ def _clone_pair(pair: RepoPair, base: Path) -> tuple[Path, Path]:
     """The same git clone on each side: identical commit ids, an
     `origin/HEAD`, and `main` checked out."""
     remote = _make_bare_remote(base)
-    sides = (pair.root / "cli-ws", pair.root / "py-ws")
+    sides = (pair.cli_repo.with_name("ws"), pair.py_repo.with_name("ws"))
     for side in sides:
         subprocess.run(["git", "clone", "-q", str(remote), str(side)],
                        check=True, capture_output=True)
@@ -1294,6 +1348,52 @@ def _git_config(repo: Path, *args: str) -> str:
         capture_output=True, text=True,
     )
     return out.stdout.strip()
+
+
+def _repo_config(repo: Path, home: Path) -> dict[str, object]:
+    config_id = (repo / ".jj" / "repo" / "config-id").read_text().strip()
+    path = home / ".config" / "jj" / "repos" / config_id / "config.toml"
+    return tomllib.loads(path.read_text())
+
+
+@pytest.mark.parametrize("argv", [
+    ["rename", "origin", "elsewhere"],
+    ["remove", "origin"],
+], ids=" ".join)
+def test_git_remote_settings_follow_the_remote(
+        pair: RepoPair, tmp_path_factory: pytest.TempPathFactory, argv: list[str]) -> None:
+    """`trunk()` and `remotes.<name>` in the repo config name the remote,
+    so a rename moves them and a removal drops them."""
+    remote = _make_bare_remote(tmp_path_factory.mktemp("remote"))
+    pair.init()
+    dests = [repo.with_name("clone") for repo in (pair.cli_repo, pair.py_repo)]
+    env = pair._env(bump=False)
+    for dest, tool in zip(dests, ([pair.jj_bin], [sys.executable, str(DRIVER), str(pair.py_repo)]),
+                          strict=True):
+        pair._run([*tool, "git", "clone", "-b", "main", str(remote), str(dest)], env,
+                  cwd=dest.parent)
+    for dest, tool in zip(dests, ([pair.jj_bin], [sys.executable, str(DRIVER), str(dests[1])]),
+                          strict=True):
+        pair._run([*tool, "git", "remote", *argv], env, cwd=dest)
+    configs = [_repo_config(dest, pair.home) for dest in dests]
+    assert configs[0] == configs[1]
+    assert pair._extract_repo(dests[0]) == pair._extract_repo(dests[1])
+
+
+def test_git_remote_reads_a_path_from_here(pair: RepoPair) -> None:
+    pair.init()
+    pair.op(jj=["git", "remote", "add", "origin", "../elsewhere", "--push-url", "./push"])
+    pair.op(jj=["git", "remote", "set-url", "origin", "--push", "../push"])
+    cli, py = pair.outputs(["git", "remote", "list"])
+    assert pair.told(cli) == pair.told(py)
+    assert str(pair.py_repo.with_name("elsewhere")) in py
+
+
+def test_git_remote_add_warns_about_a_url_in_use(pair: RepoPair) -> None:
+    pair.init()
+    pair.op(jj=["git", "remote", "add", "origin", "https://example.com/repo.git"])
+    pair.op(jj=["git", "remote", "add", "again", "https://example.com/repo.git"])
+    pair.assert_parity()
 
 
 @pytest.mark.covers("git remote add", "--push-url")
@@ -1824,10 +1924,7 @@ def test_no_integrate_operation_leaves_the_log_alone(pair: RepoPair, argv) -> No
 ], ids=" ".join)
 def test_what_a_global_flag_cannot_go_with(pair: RepoPair, argv, flags) -> None:
     chain(pair)
-    pair.op(jj=[*argv, *flags], may_fail=True)
-    told = [[line.replace("`jj ", "`pyjj ") for line in side.splitlines()
-             if line.startswith(("Error", "Hint", "No "))] for side in pair.stderr]
-    assert told[1] == told[0]
+    pair.op(jj=[*argv, *flags], any_exit=True)
 
 
 #: Every command that takes an operation, `{}` standing for it.
@@ -1852,11 +1949,7 @@ def test_every_operation_argument_reads_the_same_names(pair: RepoPair, argv) -> 
             full = pair.op_id(side, depth)
             text = {None: full, "short": full[:10]}.get(name, name)
             sides.append([word.replace("{}", text) for word in argv])
-        pair.op(jj=sides[0], py=sides[1], may_fail=True)
-        errors = [[line for line in side.splitlines() if line.startswith("Error")]
-                  for side in pair.stderr]
-        ids = re.compile(r"[0-9a-f]{12,}")
-        assert ids.sub("ID", str(errors[1])) == ids.sub("ID", str(errors[0])), name
+        pair.op(jj=sides[0], py=sides[1], any_exit=True)
         pair.assert_parity()
 
 
@@ -3673,9 +3766,19 @@ def test_a_listing_reads_the_same_patterns(pair: RepoPair, names) -> None:
 def test_a_bad_name_pattern_is_refused(pair: RepoPair, argv) -> None:
     chain(pair)
     assert pair.op(jj=argv, may_fail=True) in (1, 2)
-    first = [side.splitlines()[0] for side in pair.stderr]
-    assert first[0] == first[1]
     pair.assert_parity()
+
+
+@pytest.mark.parametrize("argv", [
+    ["log", "-r", "a |"], ["log", "-r", "@ ^"], ["log", "-r", "ancestor(@)"],
+    ["log", "-r", "ancestors()"], ["log", "-r", "description(nope:x)"],
+    ["log", "-r", "files(nope:x)"], ["log", "-r", "a && b"],
+    ["file", "list", "a |"], ["file", "list", "nope:x"], ["file", "list", "al()"],
+    ["file", "list", "../../x"],
+], ids=" ".join)
+def test_what_does_not_parse_is_explained(pair: RepoPair, argv) -> None:
+    chain(pair)
+    pair.op(jj=argv, may_fail=True)
 
 
 @pytest.mark.parametrize("argv", [

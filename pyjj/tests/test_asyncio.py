@@ -153,7 +153,7 @@ async def test_workspace_sparse_patterns_async(workspace, settings):
 async def test_workspace_add_and_forget_and_rename_async(workspace, settings, tmp_path):
     second_dir = tmp_path.parent / (tmp_path.name + "-second")
     second_dir.mkdir()
-    second_ws, second_repo = await workspace.add_workspace_async(settings, str(second_dir))
+    second_ws, second_repo, _checkout = await workspace.add_workspace_async(settings, str(second_dir))
     assert second_ws.workspace_name == second_dir.name
     assert second_dir.name in second_repo.view()
 
@@ -174,10 +174,8 @@ async def test_workspace_load_at_head_async(workspace):
 
 async def test_workspace_clone_git_async(bare_remote, settings, tmp_path):
     dest_dir = tmp_path / "clone"
-    _ws, cloned_repo, _trunk = await pyjj.raw.Workspace.clone_git_async(
-        settings, str(bare_remote), str(dest_dir)
-    )
-    assert cloned_repo.git_remotes() == ["origin"]
+    made = await pyjj.raw.Workspace.clone_git_async(settings, str(bare_remote), str(dest_dir))
+    assert made.repo.git_remotes() == ["origin"]
 
 
 async def test_workspace_async_concurrency_frees_event_loop(workspace, settings):

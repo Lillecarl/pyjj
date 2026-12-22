@@ -26,7 +26,7 @@ from .session import PyjjError
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
 
-    from pyjj_bindings import CommitId, ReadonlyRepo, UserSettings, Workspace
+    from pyjj_bindings import CheckoutStats, CommitId, ReadonlyRepo, UserSettings, Workspace
 
 #: `revsets.workspace-add`'s default in jj's bundled config.
 DEFAULT_PARENTS: Final = "heads(::@ & immutable())"
@@ -48,6 +48,7 @@ class Added:
 
     workspace: Workspace
     repo: ReadonlyRepo
+    checkout: CheckoutStats
     #: Whether a Git worktree backs it.
     colocated: bool
     #: Its working copy does not sit on the adding workspace's `@`'s
@@ -69,7 +70,7 @@ def default_parents(repo: ReadonlyRepo, settings: UserSettings) -> list[CommitId
     except _bindings.JjError as e:
         raise NoDefaultParents(getattr(e, "message", str(e))) from e
     if not commits:
-        raise NoDefaultParents(f"Revset `{expression}` didn't resolve to any revisions")
+        raise NoDefaultParents("Empty revision set")
     return [c.id for c in commits]
 
 
@@ -128,7 +129,7 @@ def add(workspace: Workspace, repo: ReadonlyRepo, settings: UserSettings,
             wc_parents = repo.get_commit(_bindings.CommitId(wc_hex)).parent_ids
             moved = sorted(i.hex() for i in revision_ids) != sorted(i.hex() for i in wc_parents)
     colocated = should_colocate(workspace, settings, colocate)
-    new_ws, new_repo = workspace.add_workspace(
+    new_ws, new_repo, checkout = workspace.add_workspace(
         settings, str(destination), name=name, revision_ids=list(revision_ids),
         description=description, sparse_patterns=sparse_patterns(sparse),
         colocate=colocated)
@@ -140,7 +141,7 @@ def add(workspace: Workspace, repo: ReadonlyRepo, settings: UserSettings,
     copied: list[str] = []
     if copy_files:
         copied = wscopy.copy(Path(workspace.workspace_root), Path(new_ws.workspace_root))
-    return Added(new_ws, new_repo, colocated, moved, tuple(copied), error)
+    return Added(new_ws, new_repo, checkout, colocated, moved, tuple(copied), error)
 
 
 #: What jj suggests when it will not remove a workspace's directory.

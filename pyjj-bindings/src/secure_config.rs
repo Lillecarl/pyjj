@@ -97,13 +97,13 @@ pub(crate) fn load_scoped(
     .map_err(map_py_err)
 }
 
-/// The repository a per-repo config directory belongs to.
+/// The repository or workspace a config directory belongs to.
 ///
 /// `None` when the directory holds no metadata file or no recorded path
 /// -- an older layout, or a directory that is not a config directory at
 /// all. Any other read error raises: a permission error is not "absent".
 #[pyfunction]
-pub fn repo_config_repo_path(config_dir: &str) -> PyResult<Option<String>> {
+pub fn config_dir_owner(config_dir: &str) -> PyResult<Option<String>> {
     let dir = Path::new(config_dir);
     let metadata = match jj_lib::secure_config::read_metadata(dir) {
         Ok(metadata) => metadata,
@@ -118,24 +118,31 @@ pub fn repo_config_repo_path(config_dir: &str) -> PyResult<Option<String>> {
     Ok(path.map(|path| path.to_string_lossy().into_owned()))
 }
 
-/// Deletes a per-repo config directory: its `config.toml`, its
+/// Deletes a repo's or workspace's config directory: its `config.toml`, its
 /// `metadata.binpb`, and then the directory itself.
 ///
 /// The directory goes non-recursively, so a directory holding anything
 /// else raises rather than taking a file the user put there.
 #[pyfunction]
-pub fn remove_repo_config_dir(config_dir: &str) -> PyResult<()> {
+pub fn remove_config_dir(config_dir: &str) -> PyResult<()> {
     jj_lib::secure_config::remove_config_dir(Path::new(config_dir))
         .map_err(|err| JjError::new_err(format!("Failed to delete {config_dir}: {err}")))
 }
 
-/// Where per-repo config directories live: `<config>/jj/repos`.
+/// Where a scope's config directories live: `<config>/jj/repos` for
+/// `"repo"`, `<config>/jj/workspaces` for `"workspace"`.
 ///
 /// Returned whether or not it exists, since `jj config gc` treats a
 /// missing root as "nothing to collect" rather than an error.
 #[pyfunction]
-pub fn repo_configs_root_dir() -> PyResult<Option<String>> {
+#[pyo3(signature = (scope: "typing.Literal['repo', 'workspace']"))]
+pub fn configs_root_dir(scope: &str) -> PyResult<Option<String>> {
+    let kind = match scope {
+        "repo" => "repos",
+        "workspace" => "workspaces",
+        other => return Err(JjError::new_err(format!("unknown config scope: {other}"))),
+    };
     // The same resolution the loader uses, so `jj config gc` scans the
     // directory jj writes, relative `XDG_CONFIG_HOME` and Windows included.
-    Ok(crate::config::secure_config_root("repos").map(|dir| dir.to_string_lossy().into_owned()))
+    Ok(crate::config::secure_config_root(kind).map(|dir| dir.to_string_lossy().into_owned()))
 }

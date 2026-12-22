@@ -21,6 +21,7 @@ mod hunks;
 mod ids;
 mod name_pattern;
 mod opdiff;
+mod parse_errors;
 mod operation;
 mod oplog;
 mod repo;
@@ -171,7 +172,11 @@ mod _native {
     #[pymodule_export]
     use crate::git::PyGitExportStats;
     #[pymodule_export]
+    use crate::git::absolute_git_url;
+    #[pymodule_export]
     use crate::git::PyGitImportStats;
+    #[pymodule_export]
+    use crate::git::PyImportedRef;
     #[pymodule_export]
     use crate::git::PyGitPushStats;
     #[pymodule_export]
@@ -235,11 +240,11 @@ mod _native {
     #[pymodule_export]
     use crate::run::PyRunSlot;
     #[pymodule_export]
-    use crate::secure_config::remove_repo_config_dir;
+    use crate::secure_config::remove_config_dir;
     #[pymodule_export]
-    use crate::secure_config::repo_config_repo_path;
+    use crate::secure_config::config_dir_owner;
     #[pymodule_export]
-    use crate::secure_config::repo_configs_root_dir;
+    use crate::secure_config::configs_root_dir;
     #[pymodule_export]
     use crate::secure_config::secure_config_file;
     #[pymodule_export]
@@ -256,6 +261,8 @@ mod _native {
     use crate::tree::PyDiffStat;
     #[pymodule_export]
     use crate::tree::PyGitDiffFile;
+    #[pymodule_export]
+    use crate::workspace::PyGitClone;
     #[pymodule_export]
     use crate::workspace::PyGitImportExportLock;
     #[pymodule_export]

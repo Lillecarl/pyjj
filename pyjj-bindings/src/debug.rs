@@ -460,7 +460,12 @@ pub fn debug_stacked_table(dir: &str, key_size: usize) -> PyResult<String> {
     let store = TableStore::load(PathBuf::from(dir), key_size);
     let table = store
         .get_head()
-        .map_err(|e| err(format!("Failed to load stacked table: {e}")))?;
+        .map_err(|e| {
+            err(format!(
+                "Failed to load stacked table{}",
+                crate::errors::error_causes(Some(&e))
+            ))
+        })?;
     let mut segments: Vec<_> = table.ancestor_segments().collect();
     segments.reverse();
     let total: usize = segments.iter().map(|t| t.segment_num_entries()).sum();

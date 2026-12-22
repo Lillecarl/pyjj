@@ -695,13 +695,15 @@ fn load_head(workspace: &Workspace) -> PyResult<Arc<ReadonlyRepo>> {
 /// function instead of being driven from Python: the abort has to happen
 /// before either half is written.
 ///
-/// Returns the repository and the paths that came back. A non-empty list
-/// means nothing was written.
+/// Returns the repository, the paths that came back, and how many
+/// descendants of `@` were rebased. A path that came back means nothing
+/// was written.
 pub fn untrack_paths(
     workspace: &mut Workspace,
     settings: &PyUserSettings,
     paths: Vec<String>,
-) -> PyResult<(PyReadonlyRepo, Vec<String>)> {
+    args: Option<String>,
+) -> PyResult<(PyReadonlyRepo, Vec<String>, usize)> {
     let workspace_name = workspace.workspace_name().to_owned();
     let workspace_root = workspace.workspace_root().to_path_buf();
     let repo = load_head(workspace)?;
@@ -730,7 +732,7 @@ pub fn untrack_paths(
     }
     let new_tree = pollster::block_on(builder.write_tree()).map_err(map_backend_err)?;
 
-    let mut tx = crate::repo::open_tx(&repo, &workspace_name, None);
+    let mut tx = crate::repo::open_tx(&repo, &workspace_name, args);
     let mut_repo = tx.repo_mut();
     let commit_builder =
         pollster::block_on(mut_repo.rewrite_commit(&old_commit)).set_tree(new_tree);
@@ -738,7 +740,8 @@ pub fn untrack_paths(
     mut_repo
         .set_wc_commit(workspace_name.clone(), new_commit.id().clone())
         .map_err(|err| crate::errors::TransactionError::new_err(err.to_string()))?;
-    pollster::block_on(mut_repo.rebase_descendants()).map_err(map_transaction_err)?;
+    let num_rebased =
+        pollster::block_on(mut_repo.rebase_descendants()).map_err(map_transaction_err)?;
 
     pollster::block_on(locked_ws.locked_wc().reset(&new_commit)).map_err(map_working_copy_err)?;
 
@@ -759,7 +762,7 @@ pub fn untrack_paths(
         // commit are never referenced by any operation.
         drop(locked_ws);
         let py_repo = wrap_repo(workspace, repo);
-        return Ok((py_repo, added_back));
+        return Ok((py_repo, added_back, 0));
     }
 
     // `finish_transaction`: a moved `@` resets Git HEAD and the index.
@@ -772,7 +775,7 @@ pub fn untrack_paths(
         .map_err(map_working_copy_err)?;
 
     let py_repo = wrap_repo(workspace, new_repo);
-    Ok((py_repo, Vec::new()))
+    Ok((py_repo, Vec::new(), num_rebased))
 }
 
 /// `jj new`/`jj edit`'s "update the physical working copy" step: writes

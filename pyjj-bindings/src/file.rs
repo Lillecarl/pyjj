@@ -269,31 +269,10 @@ pub(crate) fn fileset_union(
     let mut expressions = Vec::with_capacity(patterns.len());
     for pattern in patterns {
         let expression = jj_lib::fileset::parse_maybe_bare(&mut diagnostics, pattern, &context)
-            .map_err(|err| JjError::new_err(fileset_error_message(&err)))?;
+            .map_err(crate::parse_errors::fileset)?;
         expressions.push(expression);
     }
     Ok(FilesetExpression::union_all(expressions))
-}
-
-/// jj's report of a fileset parse error: the kind, then every cause,
-/// numbered when there is more than one. The innermost cause names the
-/// path, as in `Path "../x" is not in the repo ".."`.
-fn fileset_error_message(err: &jj_lib::fileset::FilesetParseError) -> String {
-    let mut causes = vec![err.to_string()];
-    let mut source = std::error::Error::source(err);
-    while let Some(cause) = source {
-        causes.push(cause.to_string());
-        source = cause.source();
-    }
-    let mut message = format!("Failed to parse fileset: {}\nCaused by:", err.kind());
-    if causes.len() == 1 {
-        message.push_str(&format!(" {}", causes[0]));
-    } else {
-        for (index, cause) in causes.iter().enumerate() {
-            message.push_str(&format!("\n{}: {cause}", index + 1));
-        }
-    }
-    message
 }
 
 /// `paths` as jj reads a bare path argument: relative to `cwd`, or

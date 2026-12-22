@@ -4,10 +4,8 @@ Mirrors `cli/src/commands/operation/diff.rs`. The whole comparison lives
 in `ReadonlyRepo.operation_diff()`; this module only names the two
 operations and prints the result.
 
-The changed commits are drawn on their own graph, which is why
-`ReadonlyRepo.commits_graph()` exists: some of them are hidden, and no
-revset expression reaches those. The `--patch` diff bodies are not
-drawn yet.
+The changed commits are drawn on their own graph, which comes with the
+comparison: a commit may be in the index of only one of the operations.
 """
 
 from __future__ import annotations
@@ -17,19 +15,20 @@ from typing import TYPE_CHECKING
 
 import pyjj
 
-from ...formatter import Formatter, render_block, separate
+from ...formatter import Formatter, render_block
 from ..common import (
     CommandError,
+    Status,
     _commit_summary_spans,
     _description_diff_bytes,
     _diff_base,
     _diff_bytes,
     _diff_files_bytes,
     _diff_formats_for_log,
-    _format_timestamp,
     _restore_view_command,
     _summary_bookmarks,
     _write_lines,
+    op_summary_spans,
     print_error,
     read_repo,
     use_color,
@@ -40,26 +39,6 @@ if TYPE_CHECKING:
     import argparse
     from collections.abc import Sequence
     from typing import TextIO
-
-
-def _op_summary_spans(op: pyjj.raw.Operation, prefix: str):
-    """jj's `templates.op_summary`, in labelled pieces.
-
-    The id, when the operation ended, and what it did. The root
-    operation says `root()` where a time would go.
-    """
-    base = f"{prefix} operation"
-    id_short = [(op.id[:12], f"{base} id short")]
-    if not op.parent_ids:
-        return separate([id_short, [("root()", f"{base} root")]], labels=base)
-    when = [("(", base),
-            (_format_timestamp(op.end_time), f"{base} time end local format"),
-            (")", base)]
-    first_line = op.description.splitlines()[0] if op.description else ""
-    return separate(
-        [id_short, when, [(first_line, f"{base} description first_line")]],
-        labels=base,
-    )
 
 
 def _restore_command(args: argparse.Namespace, which: str) -> int:
@@ -81,7 +60,7 @@ def _restore_command(args: argparse.Namespace, which: str) -> int:
                   f"{which} it anyway, or use `jj op revert` to revert a specific "
                   f"{target}", file=sys.stderr)
             return 1
-        coloured = use_color(settings)
+        status = Status(repo, settings)
         if which == "undo":
             if undone.description.startswith("remove workspace"):
                 print("Warning: Undoing a workspace removal restores the "
@@ -89,13 +68,8 @@ def _restore_command(args: argparse.Namespace, which: str) -> int:
                       file=sys.stderr)
                 print("Hint: Run `jj workspace forget` then `jj workspace add` "
                       "to recreate the directory.", file=sys.stderr)
-            print(render_block(
-                [[("Undid operation: ", ""), *_op_summary_spans(undone, "")]],
-                (), coloured))
-        print(render_block(
-            [[("Restored to operation: ", ""),
-              *_op_summary_spans(restored_to, "")]],
-            (), coloured))
+            status.operation("Undid operation: ", undone)
+        status.operation("Restored to operation: ", restored_to)
         _restore_view_command(tx, description, settings, ws, repo)
         return 0
 
@@ -208,7 +182,7 @@ def _change_patch_bytes(args: argparse.Namespace, ws: pyjj.raw.Workspace, settin
 
 
 def _changed_commits(fmt: Formatter, out: TextIO, repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings,
-                     changes: Sequence[pyjj.raw.ModifiedChange], no_graph: bool, wc_id: str | None,
+                     result: pyjj.raw.OperationDiff, no_graph: bool, wc_id: str | None,
                      prefix: str, coloured: bool, args: argparse.Namespace | None = None, ws: pyjj.raw.Workspace | None = None,
                      formats: tuple[str | None, str | None] = (None, None)) -> None:
     """The `Changed commits:` block, with or without its graph."""
@@ -233,7 +207,7 @@ def _changed_commits(fmt: Formatter, out: TextIO, repo: pyjj.raw.ReadonlyRepo, s
                                    formats).decode("utf-8", "surrogateescape")
 
     if no_graph:
-        for change in changes:
+        for change in result.changes:
             _write_lines(fmt, summary_lines(change))
             out.write(patch(change))
         return
@@ -242,9 +216,9 @@ def _changed_commits(fmt: Formatter, out: TextIO, repo: pyjj.raw.ReadonlyRepo, s
     # own -- topologically grouped -- rather than the flat order above.
     # renderdag takes a finished string, so each row renders into its
     # own buffer rather than through the stream above.
-    by_id = {_change_key(change).hex(): change for change in changes}
+    by_id = {_change_key(change).hex(): change for change in result.changes}
     renderer = pyjj.raw.GraphRenderer()
-    for node in repo.commits_graph([_change_key(change) for change in changes]):
+    for node in result.graph:
         node_id = node.commit.id.hex()
         edges = [(edge.target.hex(), edge.edge_type) for edge in node.edges]
         change = by_id[node_id]
@@ -310,9 +284,9 @@ def print_operation_diff(args: argparse.Namespace, settings: pyjj.raw.UserSettin
         if heading:
             for op in from_ops:
                 fmt.write("From operation: ")
-                _write_lines(fmt, [_op_summary_spans(op, prefix)])
+                _write_lines(fmt, [op_summary_spans(op, prefix)])
             fmt.write("  To operation: ")
-            _write_lines(fmt, [_op_summary_spans(to_op, prefix)])
+            _write_lines(fmt, [op_summary_spans(to_op, prefix)])
 
         if result.changes or any(
             _elided_count(e) for e in
@@ -320,7 +294,7 @@ def print_operation_diff(args: argparse.Namespace, settings: pyjj.raw.UserSettin
         ):
             fmt.write("\n")
             fmt.write("Changed commits:\n")
-            _changed_commits(fmt, out, to_repo, settings, result.changes,
+            _changed_commits(fmt, out, to_repo, settings, result,
                              getattr(args, "no_graph", False), wc_id, prefix,
                              coloured, args, ws, formats)
             parts = [
@@ -361,13 +335,14 @@ def op_diff(args: argparse.Namespace) -> int:
     try:
         with read_repo(args) as (settings, ws, repo):
 
-            from_arg = getattr(args, "from_", None)
-            to_arg = getattr(args, "to", None)
-            if from_arg is not None or to_arg is not None:
-                from_ops = [repo.resolve_operation(from_arg or "@")]
-                to_op = repo.resolve_operation(to_arg or "@")
+            def named(name: str | None) -> pyjj.raw.Operation:
+                return repo.resolve_operation("@" if name is None else name)
+
+            if args.from_ is not None or args.to is not None:
+                from_ops = [named(args.from_)]
+                to_op = named(args.to)
             else:
-                to_op = repo.resolve_operation(args.operation or "@")
+                to_op = named(args.operation)
                 from_ops = to_op.parents()
     except (pyjj.JjError, pyjj.WorkspaceLoadError, pyjj.RepoLoadError,
             CommandError) as e:

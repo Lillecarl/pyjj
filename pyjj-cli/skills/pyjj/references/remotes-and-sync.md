@@ -28,7 +28,8 @@
   ```
   (jj spells the ref `refs/heads/feature`.) Fix: `pyjj git fetch`, reconcile, push again.
 - A rewrite of an already-pushed commit pushes as a normal move when the remote still matches the last fetch.
-- `pyjj git push --bookmark nosuch` and a bare `pyjj git push` with nothing to push print only `Nothing changed.`, exit 0 (jj warns; pyjj differs, bug reported).
+- `--bookmark nosuch` that matches nothing warns `No matching bookmarks for names: nosuch`, exit 0. Nothing to push: `Nothing changed.`, exit 0.
+- Tags: `--tag <name>`; `--all`, `--tracked` and `--deleted` include them. Several remotes: repeat `--remote`, or set `git.push` to a list.
 - Trial flags `--dry-run` also exist on push; pyjj `--abort-on-conflict` is for rewrites, not push.
 
 ### Git pre-push hook

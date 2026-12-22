@@ -184,7 +184,7 @@ def _second_workspace_operation(workspace, settings, tmp_path):
     Returns `(repo, second_op)`; `repo.operation` carries
     `workspace_name == "second"`.
     """
-    second_ws, second_repo = workspace.add_workspace(
+    second_ws, second_repo, _stats = workspace.add_workspace(
         settings, str(tmp_path / "second"))
     wc = second_repo.resolve_single(settings, "second@")
     tx = second_repo.start_transaction(settings)

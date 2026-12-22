@@ -13,7 +13,7 @@ from ..common import (
     command,
     write_tx,
 )
-from .fetch import _remotes
+from .fetch import _remotes, fetch
 
 if TYPE_CHECKING:
     import argparse
@@ -36,8 +36,7 @@ def git_pull(args: argparse.Namespace) -> int:
         before = {bookmark.name: bookmark for bookmark in repo.bookmarks()}
 
         remotes = _remotes(repo, settings, args)
-        for remote in remotes:
-            tx.git_fetch(settings, remote, getattr(args, "branches", None), None)
+        fetch(tx, repo, settings, remotes, getattr(args, "branches", None), None)
 
         refusal = None
         advance = None

@@ -64,7 +64,7 @@ def test_update_stale_detects_and_recovers_stale_working_copy(workspace, setting
 
 def test_update_stale_requires_workspace_to_exist_in_repo_view(workspace, settings, tmp_path):
     second_dir = tmp_path / "second"
-    second_ws, _second_repo = workspace.add_workspace(settings, str(second_dir))
+    second_ws, _second_repo, _stats = workspace.add_workspace(settings, str(second_dir))
 
     # Forget "second" from the view (from the "default" workspace), then
     # confirm update_stale on the now-orphaned second workspace raises

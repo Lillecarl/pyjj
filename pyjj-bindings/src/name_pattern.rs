@@ -3,18 +3,6 @@ use jj_lib::revset::{self, RevsetDiagnostics, RevsetParseError};
 use jj_lib::str_util::{StringExpression, StringMatcher};
 use pyo3::prelude::*;
 
-use crate::errors::{JjError, error_chain_body};
-
-fn parse_error(what: &str, err: &RevsetParseError) -> PyErr {
-    let source = std::error::Error::source(err).map(error_chain_body);
-    let mut message = format!("Failed to parse {what}: {}", err.kind());
-    if let Some(source) = source {
-        message.push_str("\nCaused by: ");
-        message.push_str(&source);
-    }
-    JjError::new_err(message)
-}
-
 /// `parse_union_name_patterns` in jj's revset_util.rs.
 pub fn parse_union(texts: &[String]) -> PyResult<StringExpression> {
     let mut diagnostics = RevsetDiagnostics::new();
@@ -22,7 +10,7 @@ pub fn parse_union(texts: &[String]) -> PyResult<StringExpression> {
         .iter()
         .map(|text| revset::parse_string_expression(&mut diagnostics, text))
         .collect::<Result<_, _>>()
-        .map_err(|err| parse_error("name pattern", &err))?;
+        .map_err(|err| crate::parse_errors::pattern("name pattern", &err))?;
     Ok(StringExpression::union_all(expressions))
 }
 
@@ -77,7 +65,7 @@ impl PyNamePatterns {
 pub fn parse_names_or_remote_symbols(
     texts: Vec<String>,
 ) -> PyResult<(Option<PyNamePatterns>, Vec<(String, String)>)> {
-    let wrap = |err: RevsetParseError| parse_error("name pattern or remote symbol", &err);
+    let wrap = |err: RevsetParseError| crate::parse_errors::pattern("name pattern or remote symbol", &err);
     let mut diagnostics = RevsetDiagnostics::new();
     let mut expressions = Vec::new();
     let mut symbols = Vec::new();

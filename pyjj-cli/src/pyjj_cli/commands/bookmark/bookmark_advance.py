@@ -9,7 +9,7 @@ import pyjj
 
 from ..common import (
     CommandError,
-    _commit_summary,
+    Status,
     _finish,
     _resolve_one,
     command,
@@ -48,8 +48,7 @@ def bookmark_advance(args: argparse.Namespace) -> int:
                 print("Warning: Target revision is empty.", file=sys.stderr)
             for name in moving:
                 tx.set_bookmark(name, target.id)
-            print(f"Advanced {len(moving)} bookmarks to "
-                  f"{_commit_summary(repo, settings, target)}", file=sys.stderr)
+            Status(tx, settings).commit(f"Advanced {len(moving)} bookmarks to ", target)
             if len(moving) > 1 and names is None:
                 print("Hint: Specify bookmark by name to update just one of the bookmarks.",
                       file=sys.stderr)

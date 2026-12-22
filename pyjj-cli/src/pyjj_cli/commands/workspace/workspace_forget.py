@@ -50,7 +50,7 @@ def report_unlinked(unlinked: list[workspaces.Unlinked]) -> None:
                   file=sys.stderr)
             print(f"Error: {u.error}", file=sys.stderr)
         elif u.removed:
-            print(f"Removed Git worktree for \"{u.path}\".")
+            print(f"Removed Git worktree for \"{u.path}\".", file=sys.stderr)
 
 
 def _unlink_worktree(settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace, name: str) -> None:

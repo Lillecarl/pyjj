@@ -156,7 +156,7 @@ def test_rebase_descendants_leaves_immutable_descendants_alone(repo, settings, w
 
 
 def test_undo_defaults_to_the_transactions_own_workspace(workspace, repo, settings, tmp_path):
-    _other_ws, _ = workspace.add_workspace(settings, str(tmp_path / "other"))
+    _other_ws, _, _stats = workspace.add_workspace(settings, str(tmp_path / "other"))
     repo = workspace.load_at_head()
     tx = repo.start_transaction(settings)
     with pytest.raises(pyjj.JjError, match="(?i)workspace"):

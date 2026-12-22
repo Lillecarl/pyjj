@@ -91,7 +91,8 @@ def config_list(args: argparse.Namespace) -> int:
             print_error(e)
             return 1
     if not rows:
-        print("Warning: No matching config variables found", file=sys.stderr)
+        print("Warning: No config to list." if prefix is None
+              else f"Warning: No matching config key for: {prefix}", file=sys.stderr)
     return 0
 
 

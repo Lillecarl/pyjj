@@ -53,7 +53,7 @@ def _workspaces(work):
 def test_removes_an_idle_workspace(work, tmp_path):
     _ok(work, "workspace", "add", str(tmp_path / "idle"))
     result = _ok(work, *CLEAN, "--force")
-    assert "Removed workspace directory" in result.stdout
+    assert "Removed workspace directory" in result.stderr
     assert not (tmp_path / "idle").exists()
     assert _workspaces(work) == {"default"}
 

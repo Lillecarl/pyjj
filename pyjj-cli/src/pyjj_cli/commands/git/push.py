@@ -15,6 +15,7 @@ from pyjj import push as _push
 
 from ..common import (
     refuse_no_integrate,
+    report_git_message,
     CommandError,
     _finish,
     _hook_args,
@@ -101,7 +102,8 @@ def git_push(args: argparse.Namespace) -> int:
             tx.set_bookmark(name, target)
         stats = tx.git_push_updates(
             settings, remote, updates,
-            list(getattr(args, "push_options", None) or []))
+            list(getattr(args, "push_options", None) or []),
+            on_message=report_git_message)
         _print_push_stats(stats)
         # Git answers for every ref it was given. A ref in none of the
         # three lists means its answer was not understood, and treating

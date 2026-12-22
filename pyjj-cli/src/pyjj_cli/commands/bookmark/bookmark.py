@@ -9,7 +9,7 @@ import pyjj
 
 from ..common import (
     CommandError,
-    _commit_summary,
+    Status,
     _finish,
     _formatter,
     _is_empty,
@@ -20,7 +20,6 @@ from ..common import (
     _resolve_template,
     _select_refs,
     _sort_ref_items,
-    _summary_bookmarks,
     print_error,
     read_repo,
     write_tx,
@@ -61,8 +60,8 @@ def bookmark(args: argparse.Namespace) -> int:
                         )
                     tx.set_bookmark(name, target.id)
                 _warn_empty_target(repo, target)
-                print(f"Created {len(args.names)} bookmarks pointing to "
-                      f"{_summary_in(tx, repo, settings, target)}", file=sys.stderr)
+                Status(tx, settings).commit(
+                    f"Created {len(args.names)} bookmarks pointing to ", target)
                 _finish(tx, f"create bookmark {', '.join(args.names)} "
                             f"pointing to commit {target.id.hex()}",
                         settings, ws, repo)
@@ -94,12 +93,11 @@ def bookmark(args: argparse.Namespace) -> int:
                         moved += 1
                 for name in names:
                     tx.set_bookmark(name, target.id)
-                summary = _summary_in(tx, repo, settings, target)
+                status = Status(tx, settings)
                 if created:
-                    print(f"Created {created} bookmarks pointing to {summary}",
-                          file=sys.stderr)
+                    status.commit(f"Created {created} bookmarks pointing to ", target)
                 if moved:
-                    print(f"Moved {moved} bookmarks to {summary}", file=sys.stderr)
+                    status.commit(f"Moved {moved} bookmarks to ", target)
                 _finish(tx, f"point bookmark {', '.join(names)} to commit "
                             f"{target.id.hex()}", settings, ws, repo)
         except (pyjj.JjError, CommandError) as e:
@@ -136,14 +134,14 @@ def bookmark(args: argparse.Namespace) -> int:
                     if not matched:
                         print("No bookmarks to forget.", file=sys.stderr)
                         return 0
-                    _finish(tx, f"forget bookmark {', '.join(matched)}",
-                            settings, ws, repo)
                     if forgotten_local:
                         print(f"Forgot {forgotten_local} local bookmarks.",
                               file=sys.stderr)
                     if forgotten_remote:
                         print(f"Forgot {forgotten_remote} remote bookmarks.",
                               file=sys.stderr)
+                    _finish(tx, f"forget bookmark {pyjj.ref_names.symbols(matched)}",
+                            settings, ws, repo)
                     return 0
                 matched = _select_refs(
                     args.names, (b.name for b in repo.bookmarks()), "bookmark")
@@ -217,8 +215,7 @@ def bookmark(args: argparse.Namespace) -> int:
                 _warn_empty_target(repo, target)
                 for bookmark in to_move:
                     tx.set_bookmark(bookmark.name, target.id)
-                print(f"Moved {len(to_move)} bookmarks to "
-                      f"{_summary_in(tx, repo, settings, target)}", file=sys.stderr)
+                Status(tx, settings).commit(f"Moved {len(to_move)} bookmarks to ", target)
                 if len(to_move) > 1 and not names:
                     print("Hint: Specify bookmark by name to update just one of "
                           "the bookmarks.", file=sys.stderr)
@@ -231,14 +228,6 @@ def bookmark(args: argparse.Namespace) -> int:
         return 0
     print("usage: pyjj bookmark {create,set,delete,forget,list,move,rename}", file=sys.stderr)
     return 2
-
-
-def _summary_in(tx: pyjj.raw.Transaction, repo: pyjj.raw.ReadonlyRepo,
-                settings: pyjj.raw.UserSettings, target: pyjj.raw.Commit) -> str:
-    """`target`'s summary with the bookmarks the transaction gave it, as
-    jj's `write_commit_summary` prints it mid-command."""
-    names = _summary_bookmarks(repo, tx.bookmarks()).get(target.id.hex(), [])
-    return _commit_summary(repo, settings, target, names)
 
 
 def _warn_empty_target(repo: pyjj.raw.ReadonlyRepo, target: pyjj.raw.Commit) -> None:

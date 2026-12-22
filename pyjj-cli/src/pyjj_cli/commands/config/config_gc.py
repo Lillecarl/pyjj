@@ -1,93 +1,75 @@
-"""config subcommand: gc — drop config directories whose repo is gone.
-
-Mirrors `cli/src/commands/config/gc.rs`. Repo-level config lives outside
-the repository, so deleting a repository leaves its config behind. This
-finds those leftovers and offers to remove them.
-
-The metadata that records which repo a directory belongs to is a
-protobuf, so reading it goes through the binding rather than being
-decoded here -- see `pyjj-bindings/src/secure_config.rs`.
-"""
+"""config subcommand: config_gc."""
 
 from __future__ import annotations
 
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 import pyjj
+
+from ..common import CommandError, command, prompt_yes_no
 
 if TYPE_CHECKING:
     import argparse
 
 
-def _missing_repo_configs(root: Path) -> list[tuple[Path, Path]]:
-    """`(config_dir, repo_path)` for every directory whose repo is gone.
-
-    Sorted by directory name, as jj sorts them.
-    """
-    if not root.exists():
+def _missing(scope: Literal["repo", "workspace"]) -> list[tuple[Path, Path]]:
+    """`(config_dir, owner)` for every config directory of `scope` whose
+    repository or workspace is gone, by directory name."""
+    root = pyjj.raw.configs_root_dir(scope)
+    if root is None:
+        raise CommandError(f"No {scope} configs directory found")
+    if not Path(root).exists():
         return []
+    try:
+        entries = sorted(Path(root).iterdir())
+    except OSError as e:
+        raise CommandError(f"Failed to read {root}\nCaused by: {e}") from e
     missing: list[tuple[Path, Path]] = []
-    for entry in sorted(root.iterdir()):
+    for entry in entries:
         if not entry.is_dir():
             continue
         try:
-            repo_path = pyjj.raw.repo_config_repo_path(str(entry))
+            owner = pyjj.raw.config_dir_owner(str(entry))
         except pyjj.JjError:
             # jj skips a directory whose metadata it cannot read.
             continue
-        if repo_path is None:
-            continue
         try:
-            exists = Path(repo_path).exists()
+            gone = owner is not None and not Path(owner).exists()
         except OSError:
-            # jj treats an unverifiable path as still present, rather
-            # than proposing to delete a config it cannot check.
-            exists = True
-        if not exists:
-            missing.append((entry, Path(repo_path)))
+            # jj keeps a config whose owner it cannot check.
+            gone = False
+        if owner is not None and gone:
+            missing.append((entry, Path(owner)))
     return missing
 
 
+@command
 def config_gc(args: argparse.Namespace) -> int:
-    root = pyjj.raw.repo_configs_root_dir()
-    if root is None:
-        print("Error: No config directory found", file=sys.stderr)
-        return 1
+    """`jj config gc`: offer to delete the config of repositories and
+    workspaces that no longer exist."""
+    found = {scope: _missing(scope) for scope in ("repo", "workspace")}
+    for scope, missing in found.items():
+        print(f"Missing {scope} configs ({scope} path no longer exists):", file=sys.stderr)
+        if not missing:
+            print("  (none)", file=sys.stderr)
+        for config_dir, owner in missing:
+            print(f"  {config_dir}\n    {scope} path: {owner}", file=sys.stderr)
 
-    try:
-        missing = _missing_repo_configs(Path(root))
-    except OSError as e:
-        print(f"Error: Failed to read {root}: {e}", file=sys.stderr)
-        return 1
-
-    print("Missing repo configs (repo path no longer exists):")
-    if not missing:
-        print("  (none)")
+    config_dirs = [config_dir for missing in found.values() for config_dir, _owner in missing]
+    if not config_dirs:
         return 0
-    for config_dir, repo_path in missing:
-        print(f"  {config_dir}")
-        print(f"    repo path: {repo_path}")
-
-    answer = ""
-    try:
-        answer = input(
-            f"Delete {len(missing)} missing repo config directories? (y/N) ")
-    except EOFError:
-        # No one to ask: take the default, which is to delete nothing.
-        pass
-    if answer.strip().lower() not in ("y", "yes"):
-        print("Aborted; nothing was deleted.")
+    if not prompt_yes_no(f"Delete {len(config_dirs)} missing config directories?", False):
+        print("Aborted; nothing was deleted.", file=sys.stderr)
         return 0
-
     deleted = 0
-    for config_dir, _repo_path in missing:
+    for config_dir in config_dirs:
         try:
-            pyjj.raw.remove_repo_config_dir(str(config_dir))
+            pyjj.raw.remove_config_dir(str(config_dir))
         except pyjj.JjError as e:
-            print(f"Warning: {getattr(e, 'message', e)}", file=sys.stderr)
+            print(f"Warning: {e.message}", file=sys.stderr)
         else:
             deleted += 1
-    print(f"Deleted {deleted} config directories.")
+    print(f"Deleted {deleted} config directories.", file=sys.stderr)
     return 0

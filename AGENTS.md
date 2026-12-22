@@ -181,11 +181,19 @@ What parity proves depends on the command:
   commit ids, bookmarks, tags, working-copy names and file contents;
 - a command that only **reads** is proved to exit 0 on both sides and to
   leave the repository untouched -- which still catches a renderer that
-  crashes or snapshots differently on its way to printing. Output text is
+  crashes or snapshots differently on its way to printing. Stdout is
   not compared by default; the two tools format differently on purpose,
   and byte-identical output is not a goal. `RepoPair.assert_output()`
   compares stdout verbatim where the formats *are* meant to agree, and
   the strict `OUTPUT_UNIMPLEMENTED` xfails record where they do not yet.
+- **every** `op()` compares exit code and stderr. `stderr_differs="why"`
+  records a deliberate divergence, and fails once the two agree;
+  `any_exit` accepts whatever jj exits with, still equal on both sides.
+  `PYJJ_PARITY_STDERR_LOG=FILE` writes differences as JSON lines and
+  asserts nothing: survey a change across the whole suite with it.
+- `assert_parity()` also compares operation descriptions
+  (`_compare_operations`) and the refs each local remote holds
+  (`_remotes`): a push that sends nothing looks right from inside.
 
 ### The two ledgers
 
@@ -678,13 +686,19 @@ imported once per process. Three registries:
     push's own `_finish` (`refusable=False`).
   - `after_write`: after commit and checkout; `after` is a read-only
     `pyjj.Repo` at the new operation.
-  - `pre_push`: after `_updates`, before `--dry-run` returns and
+  - `pre_push`: after `pyjj.push.plan`, before `--dry-run` returns and
     before `--change`/`--named` bookmarks are set. `PushContext.repo` is a
-    read-only `pyjj.Repo`; `.updates` holds `PushUpdate(name, old, new)`
-    as `CommitId`. `post_push` adds `pushed`/
+    read-only `pyjj.Repo`; `.updates` holds
+    `PushUpdate(name, old, new, kind)`, `kind` `"bookmark"` or `"tag"`.
+    Runs once per remote. `post_push` adds `pushed`/
     `rejected`. `pyjj.Repo.push` runs the same hooks (`command`
-    `None`); both paths plan through `pyjj.push` (selection, refusals,
-    `run_git_pre_push`), the CLI only parses, reports and prompts.
+    `None`); both paths go through `pyjj.push`: `remotes_to_push`,
+    `plan(repo, settings, remotes, Request) -> Plan` (selection,
+    refusals, notices), `to_sign`/`after_signing`
+    (`revsets.git-sign-on-push`), `run_git_pre_push`, `send`. The CLI only
+    parses, reports and prompts. `change_bookmark_name` reads the subset
+    of `templates.git_push_bookmark` that needs no template engine and
+    refuses the rest.
   - `workspace_added`: after checkout, `.jj/.gitignore` and the
     `.wscopy` copy (core, `pyjj/pyjj/wscopy.py`: pathspec
     matching, walk pruned to directories an anchored pattern can
@@ -696,7 +710,7 @@ imported once per process. Three registries:
   pyjj command does not re-trigger hooks.
   Git's own `pre-push` hook: jj_lib pushes with `--no-verify`, so
   `pyjj.git-push-hooks = true` makes `git push` run it
-  (`_run_git_pre_push`, before the extension `pre_push`): path from
+  (`push.run_git_pre_push`, before the extension `pre_push`): path from
   `git rev-parse --git-path hooks/pre-push`, git's argv and stdin
   lines, cwd the workspace root.
   Not covered (no `_finish`): the load snapshot, `workspace add/rename`
@@ -833,7 +847,13 @@ Current state:
   `revset-aliases`/`fileset-aliases` from `settings`'s config -- including
   jj's bundled `trunk()`/`immutable_heads()`/`mutable()`/`visible()`/
   `hidden()`/etc. when `settings` was built with `load_config=True` (the
-  default; see **Config** below).
+  default; see **Config** below). `files=` filters by fileset, `within=`
+  keeps only those commits, `variables={name: string}` binds names the
+  expression may use (`revsets.git-push` uses `remote`).
+- **Ref names are jj symbols**: a CLI argument that names a bookmark, tag
+  or workspace parses through `parse_ref_symbol(text, kind)` (argparse
+  type `ref_name(kind)` in `cli/flags.py`), so `'"a b"'` is `a b`;
+  output quotes through `pyjj.ref_names.symbol`. Never print a raw name.
 - **Log graph**: `ReadonlyRepo.log_graph(settings, "expr", limit=None) ->
   list[GraphNode]` is like `revset()` but structured for rendering a graph
   (e.g. `jj log`'s) instead of a flat list — each `GraphNode` has `.commit`
@@ -1121,10 +1141,10 @@ Current state:
     be empty, checked and rejected with `JjError` otherwise) and
     `-d`/`-A`/`-B` (via `new_parent_ids`/`new_child_ids` — empty
     `new_child_ids` is a plain `-d`; non-empty splices the moved commits in
-    as parents of those children too, `-A`/`-B`). Binds
-    `RebaseOptions::default()` only (same defaults `jj rebase` uses without
-    `--skip-emptied`) — no exposed way to change `EmptyBehavior` or
-    `simplify_ancestor_merge` yet. Computing which ids `-A`/`-B` imply
+    as parents of those children too, `-A`/`-B`). `skip_emptied`,
+    `keep_divergent` and `simplify_parents` are jj's flags. The stats
+    carry `rebased` (`(old, new | None)`) and `abandoned_divergent`.
+    Computing which ids `-A`/`-B` imply
     (children-of-destination, or destination's-own-original-parents) is
     the caller's job (see `pyjjui/src/pyjjui/mutations.py`'s `rebase()`),
     not this binding's — same split as `cli_util::compute_commit_location`
@@ -1236,9 +1256,13 @@ Current state:
   internally, when a `Workspace`/`ReadonlyRepo` is loaded) already reads the
   real `signing.backend`/`signing.key`/`signing.backends.*` config the same
   way the `jj` CLI does. Real backends (`gpg`, `gpgsm`, `ssh`) all work
-  as-is; there's no `key` argument on `set_sign_behavior` because the
-  signing key itself comes from `signing.key` config, not a per-call
-  parameter. (`SignBehavior` itself moved from `jj_lib::signing` to
+  as-is; `set_sign_behavior` signs with `signing.key`.
+  `Transaction.rewrite_signatures(targets, behavior, key=None) ->
+  RewrittenSignatures(targets, reparented)` is `jj sign`/`unsign`: one
+  pass over the descendants, `key` as `--key`. Go through
+  `pyjj.signing.rewrite`; a commit-by-commit loop with a rebase between
+  signs again what `unsign` unsigned under `signing.behavior = "own"`.
+  (`SignBehavior` itself moved from `jj_lib::signing` to
   `jj_lib::settings` in 0.46.) jj's own CLI integration tests use a fake `signing.backend =
   "test"` (`jj_lib::test_signing_backend::TestSigningBackend`) — that's
   gated behind jj-lib's `testing` Cargo feature (see `lib/Cargo.toml`'s
@@ -1289,7 +1313,7 @@ Current state:
   `--edit`-style interactive pattern editor (that's inherently a `cli`/TUI
   concern, like the interactive hunk-picker noted under **Squash/split**).
 - **Multiple workspaces**: `Workspace.add_workspace(settings,
-  destination_path, name=None, revision_ids=None) -> (Workspace, ReadonlyRepo)`
+  destination_path, name=None, revision_ids=None) -> (Workspace, ReadonlyRepo, CheckoutStats)`
   is `jj workspace add` — creates an independent working-copy directory
   backed by the same repo storage, with its own initial wc commit (parented
   on `revision_ids` if given, else on the *invoking* workspace's own wc
@@ -1375,12 +1399,17 @@ Current state:
   `.git_export_refs()` wrap `jj_lib::git::{import_refs, export_refs}` with
   jj's own built-in defaults (`abandon_unreachable_commits`/
   `record_synthetic_predecessors` = true, matching
-  `lib/src/config/misc.toml`). `Transaction.git_fetch(settings, remote,
-  bookmark_names)` fetches specific named bookmarks (no tags);
+  `lib/src/config/misc.toml`). `Transaction.git_fetch(settings, remotes,
+  branches=None, tags=None, tracked=False)` takes name patterns; naming
+  none of the three fetches what the remote's refspec says.
   `.git_fetch_all(settings, remote)` fetches *every* branch and tag and
   additionally reports `default_branch` (`Optional[str]`, from `git remote
-  show`) in its stats dict — the fetch step behind `clone_git()` below.
-  Both / `.git_push_bookmark(settings, remote, bookmark)` run real `git
+  show`) — the fetch step behind `clone_git()` below. All return
+  `GitImportStats`, whose fields are the lists jj reports from
+  (`abandoned_commits`, `changed_remote_bookmarks`/`_tags`,
+  `failed_ref_names`, `ignored_refspecs`). They and
+  `.git_push_updates(settings, remote, updates, push_options, tags=)`
+  (`(name, before, after)` each) run real `git
   fetch`/`git push` **subprocesses** (not in-process gix transport), so
   they transparently reuse the system's normal Git authentication (SSH
   agent, credential helpers, `~/.netrc`, etc.) — no custom auth plumbing
@@ -1398,11 +1427,14 @@ Current state:
   an already-populated remote, or the push may be rejected as
   non-fast-forward). `.git_track_remote_tag()`/`.git_untrack_remote_tag()`
   are the tag equivalents (`jj tag track`/`untrack`, new in jj 0.45 — these
-  bindings previously stubbed those commands). No progress reporting hooked up
-  (`GitSubprocessCallback` is a silent no-op).
+  bindings previously stubbed those commands). `on_message(kind, text)`
+  gets what git and the remote print, a line at a time; no progress
+  meter. `.auto_track_new_bookmark(settings, name)` applies the
+  `remotes.<name>.auto-track-*` settings to a bookmark just created;
+  `pyjj.bookmark_moves.create` calls it, so create through that.
 
   `Workspace.clone_git(settings, url, destination_path, remote_name=
-  "origin", colocate=True) -> (Workspace, ReadonlyRepo, trunk)` is `jj git clone`
+  "origin", colocate=True) -> GitClone` is `jj git clone`
   (`trunk`: the working branch when it is the remote's default, else
   `None`; the CLI writes it and any `--branch`/`--tag` fetch patterns as
   repo presets via `commands/git/presets.py`, shared with `git init`):

@@ -32,7 +32,7 @@ ones too. Outside `pyjj python`: `pyjj.open(path)` (snapshots).
 - Details the API lacks: `.raw` on `Repo`, `Commit` and `Transaction` gives
   the binding object; `pyjj.Repo.from_raw(workspace, settings)` goes back up.
 - Remotes: `repo.fetch("origin")` and `repo.push("main")` are their own
-  operations. `push` takes jj's forms (`bookmarks`, `revisions=`,
+  operations. `push` takes jj's forms (`bookmarks`, `tags=`, `revisions=`,
   `changes=`, `named={name: rev}`, `tracked=`, `all=`, `deleted=`,
   `allow_*`, `dry_run=`) and returns `Pushed` (`updates`, `pushed`,
   `rejected` refs, `skipped` reasons). A named bookmark jj will not push
@@ -106,7 +106,7 @@ Decorators (or plain calls on a lambda). Each `fn(ctx)`; every `ctx` has
 | --- | --- | --- | --- |
 | `pyjj.before_write` | before every CLI write and `repo.transaction()` commit | yes | `description`, `base` (`Repo`), `after` (`PendingRepo`), `bookmark_changes`, `written`, `hidden` (`Commit` lists), `refusable` |
 | `pyjj.after_write` | after the operation is written | no | same; `after` is a `Repo` at the new operation |
-| `pyjj.pre_push` | `git push`, before sending (also under `--dry-run`) | yes | `repo` (`Repo`), `remote`, `updates` (`PushUpdate(name, old, new)`, `CommitId` or `None`), `dry_run` |
+| `pyjj.pre_push` | `git push`, before sending (also under `--dry-run`) | yes | `repo` (`Repo`), `remote`, `updates` (`PushUpdate(name, old, new, kind)`: `CommitId` or `None`, kind `bookmark` or `tag`); runs once per remote, `dry_run` |
 | `pyjj.post_push` | after the push | no | same, plus `pushed`, `rejected` (ref names) |
 | `pyjj.workspace_added` | after `workspace add` checked out | no | new workspace's fields, `repo`, `source_root` |
 

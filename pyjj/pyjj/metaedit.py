@@ -1,4 +1,5 @@
-"""`jj metaedit`'s rewrite, shared by the CLI and `pyjj.Transaction`.
+"""The rewrite of `jj metaedit` and `jj describe`, shared by the CLI and
+`pyjj.Transaction`.
 
 jj walks the targets and everything after them once, parents first. A
 target is written with the new metadata on its new parents; anything
@@ -15,11 +16,11 @@ from typing import TYPE_CHECKING
 import pyjj_bindings as _bindings
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Container, Mapping, Sequence
 
     from pyjj_bindings import Commit, ReadonlyRepo, Timestamp, Transaction, UserSettings
 
-__all__ = ["Edit", "Outcome", "description", "rewrite"]
+__all__ = ["Edit", "Outcome", "describe", "description", "rewrite"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,7 +66,31 @@ def rewrite(tx: Transaction, settings: UserSettings, repo: ReadonlyRepo,
     the revset ``descendants(targets)`` yields them. After this, nothing
     is left for ``rebase_descendants`` to do.
     """
-    chosen = {c.id.hex() for c in targets}
+    def change(builder: _bindings.CommitBuilder, commit: Commit) -> bool:
+        return _apply(builder, commit, edit) or edit.force_rewrite
+
+    return _transform(tx, settings, repo, {c.id.hex() for c in targets}, walk, change)
+
+
+def describe(tx: Transaction, settings: UserSettings, repo: ReadonlyRepo,
+             descriptions: Mapping[str, str], walk: Sequence[Commit]) -> Outcome:
+    """`jj describe`: give each commit, by id hex, its description. A
+    commit that already has it is left alone. `walk` is as for `rewrite`."""
+    chosen = {c.id.hex() for c in walk
+              if descriptions.get(c.id.hex(), c.description) != c.description}
+
+    def change(builder: _bindings.CommitBuilder, commit: Commit) -> bool:
+        builder.set_description(descriptions[commit.id.hex()])
+        return True
+
+    return _transform(tx, settings, repo, chosen, walk, change)
+
+
+def _transform(tx: Transaction, settings: UserSettings, repo: ReadonlyRepo,
+               chosen: Container[str], walk: Sequence[Commit],
+               change: Callable[[_bindings.CommitBuilder, Commit], bool]) -> Outcome:
+    """Write each `chosen` commit `change` says differs, or whose parents
+    moved, and reparent what follows."""
     written: dict[str, Commit] = {}
     modified: dict[str, Commit] = {}
     reparented = 0
@@ -82,8 +107,7 @@ def rewrite(tx: Transaction, settings: UserSettings, repo: ReadonlyRepo,
         builder = tx.rewrite_commit(settings, commit)
         if moved:
             builder.set_parents(parents)
-        changed = _apply(builder, commit, edit)
-        if changed or moved or edit.force_rewrite:
+        if change(builder, commit) or moved:
             written[key] = builder.write(repo)
             modified[key] = written[key]
     return Outcome(modified, reparented)

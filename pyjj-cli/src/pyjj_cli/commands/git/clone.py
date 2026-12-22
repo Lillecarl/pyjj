@@ -7,56 +7,82 @@ from typing import TYPE_CHECKING
 
 import pyjj
 
-from ..common import refuse_past_operation, refuse_no_integrate, command, apply_config_args, print_error
+from ..common import (
+    Status,
+    _operation_args,
+    _report_working_copy,
+    _wc_commit,
+    apply_config_args,
+    command,
+    print_error,
+    refuse_no_integrate,
+    refuse_past_operation,
+    report_fetched,
+    report_git_message,
+)
 
 if TYPE_CHECKING:
     import argparse
+    from pathlib import Path
 
 
-def report_created(created: pyjj.create.Created, headline: str, warning: str | None = None) -> int:
-    """Print what `git init` or `git clone` made, as jj does. Returns
-    the exit code."""
+def report_checked_out(settings: pyjj.raw.UserSettings, created: pyjj.create.Created) -> None:
+    """Where `@` starts, when it moved onto a branch."""
+    if created.checkout is None:
+        return
+    workspace, repo = created.workspace, created.repo
+    _report_working_copy(settings, workspace, repo, _wc_commit(repo, workspace),
+                         created.checkout)
+
+
+def report_trunk(created: pyjj.create.Created) -> None:
     if created.trunk is not None:
         print(f"Setting the revset alias `trunk()` to `{created.trunk}`.", file=sys.stderr)
-    if warning is not None:
-        print(warning, file=sys.stderr)
-    if created.gitignore_error is not None:
-        print("Error: Failed to write .jj/.gitignore file", file=sys.stderr)
-        print(f"Caused by: {created.gitignore_error}", file=sys.stderr)
-        return 1
-    print(headline)
-    for ws_name, commit_id in created.repo.view().items():
-        print(f"Working copy ({ws_name}) now at: {commit_id[:12]}")
-    return 0
 
 
-@command
+def gitignore_failed(created: pyjj.create.Created) -> bool:
+    if created.gitignore_error is None:
+        return False
+    print("Error: Failed to write .jj/.gitignore file", file=sys.stderr)
+    print(f"Caused by: {created.gitignore_error}", file=sys.stderr)
+    return True
+
+
+def _report_attempt(root: Path, retried_hash: pyjj.create.ObjectHash | None) -> None:
+    if retried_hash is not None:
+        print(f"Remote repository uses the {retried_hash} object format. "
+              "Retrying with it.", file=sys.stderr)
+    print(f'Fetching into new repo in "{root}"', file=sys.stderr)
+
+
+@command(catch=(pyjj.create.CreateRefused,))
 def git_clone(args: argparse.Namespace) -> int:
     """`jj git clone <source> [destination]` — clone a Git repo."""
     refuse_no_integrate()
     refuse_past_operation(args)
     settings = apply_config_args(pyjj.raw.UserSettings())
-    requested_hash = getattr(args, "object_hash", None)
     try:
         created = pyjj.create.clone(
             settings, args.source, args.destination or None,
-            remote=getattr(args, "remote_name", None) or "origin",
-            colocate=getattr(args, "colocate", True),
-            branches=getattr(args, "branches", None),
-            tags=getattr(args, "tags", None),
-            depth=getattr(args, "depth", None),
-            object_hash=requested_hash)
-    except pyjj.create.CreateRefused as e:
+            remote=args.remote_name or "origin", colocate=args.colocate,
+            branches=args.branches, tags=args.tags, depth=args.depth,
+            object_hash=args.object_hash, args=_operation_args(),
+            on_attempt=_report_attempt, on_message=report_git_message)
+    except pyjj.GitObjectFormatMismatchError as e:
         print_error(e)
-        return 1
-    except (pyjj.WorkspaceInitError, pyjj.JjError) as e:
-        print_error(e)
-        if isinstance(e, pyjj.GitObjectFormatMismatchError) and requested_hash is not None:
+        if args.object_hash is not None:
             print("Hint: Remove `--object-hash` to clone with the remote's object format.",
                   file=sys.stderr)
         return 1
-    if created.retried_hash is not None:
-        print(f"Remote repository uses the {created.retried_hash} object format. "
-              "Retrying with it.", file=sys.stderr)
-    return report_created(
-        created, f"Fetched repo from {args.source} into {created.workspace.workspace_root}")
+    if created.missing_branches:
+        print("Warning: No matching branches found on remote: "
+              f"{pyjj.ref_names.symbols(created.missing_branches)}", file=sys.stderr)
+    if created.imported is not None:
+        report_fetched(Status(created.repo, settings), created.imported)
+    if not created.import_recorded:
+        print("Nothing changed.", file=sys.stderr)
+    if gitignore_failed(created):
+        return 1
+    report_trunk(created)
+    report_checked_out(settings, created)
+    return 0

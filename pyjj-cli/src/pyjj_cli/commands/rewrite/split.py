@@ -7,6 +7,7 @@ import sys
 from typing import TYPE_CHECKING
 
 from ..common import (
+    Status,
     _changed_files,
     _check_rewritable,
     _cli_fileset,
@@ -17,7 +18,6 @@ from ..common import (
     _rev,
     _run_bulk_editor,
     _run_diff_tool,
-    _selection_is_empty,
     _split_changed,
     _warn_unmatched_paths,
     command,
@@ -67,14 +67,6 @@ def split(args: argparse.Namespace) -> int:
                     return 2
                 else:
                     selections = _run_diff_tool(settings, args.tool, before, after)
-                if not before and not after:
-                    # An empty diff is a full selection too; jj checks
-                    # that first.
-                    print("Warning: All changes have been selected, so the "
-                          "original revision will become empty.", file=sys.stderr)
-                elif _selection_is_empty(selections, before):
-                    print("Warning: No changes have been selected, so the new "
-                          "revision will be empty.", file=sys.stderr)
                 first_builder = tx.split_selected_edited(target, selections)
 
             forced_editor = getattr(args, "editor", False)
@@ -115,6 +107,7 @@ def split(args: argparse.Namespace) -> int:
             elif first.is_empty(repo):
                 print("Warning: No changes have been selected, so the new "
                       "revision will be empty.", file=sys.stderr)
+            moved = 0
             if parallel:
                 second = (tx.split_remainder_parallel(target, first)
                           .set_description(second_description).write(repo))
@@ -126,6 +119,7 @@ def split(args: argparse.Namespace) -> int:
                                     target_root_ids=[],
                                     new_parent_ids=[first.id, second.id],
                                     new_child_ids=[])
+                    moved = len(children)
             else:
                 second = (tx.split_remainder(target, first,
                                              new_change_id=location is None)
@@ -153,12 +147,25 @@ def split(args: argparse.Namespace) -> int:
                 # which a rebase preserves.
                 parent_changes = _change_ids(repo, new_parent_ids)
                 child_changes = _change_ids(repo, new_child_ids)
-                tx.rebase_descendants(delete_abandoned_bookmarks=False)
-                tx.move_commits(
+                settled = tx.rebase_descendants(delete_abandoned_bookmarks=False)
+                counted = {first.id, *tx.revset(settings, f"{second.id.hex()}::")}
+                halves = _change_ids(repo, [first.id, second.id])
+                stats = tx.move_commits(
                     target_commit_ids=[first.id], target_root_ids=[],
                     new_parent_ids=_by_change_ids(tx, settings, parent_changes),
                     new_child_ids=_by_change_ids(tx, settings, child_changes))
-            _finish(tx, f"split commit {target.id.hex()}", settings, ws, repo, trial=args)
+                # A commit both steps wrote counts once, a half never.
+                moved = settled + sum(old not in counted for old, _new in stats.rebased)
+                first, second = map(repo.get_commit, _by_change_ids(tx, settings, halves))
+
+            def report(rebased: int) -> None:
+                status = Status(tx, settings)
+                status.rebased(moved + rebased)
+                status.commit("Selected changes : ", first)
+                status.commit("Remaining changes: ", second)
+
+            _finish(tx, f"split commit {target.id.hex()}", settings, ws, repo,
+                    trial=args, report=report)
     except subprocess.CalledProcessError as e:
         print(f"Error: diff editor exited with status {e.returncode}",
               file=sys.stderr)

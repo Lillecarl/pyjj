@@ -34,6 +34,7 @@ import difflib
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -72,6 +73,14 @@ PIN_TIME = "2001-02-03T04:05:06+00:00"
 # UTC or to machine-local would still pass a zero pin.
 PIN_TZ_OFFSET = "330"
 SEED_BASE = 1000
+
+_OPERATION_ID = re.compile(r"\b[0-9a-f]{12,128}\b")
+_NAMES_OPERATION = re.compile(r"\boperations?\b|\bop\b", re.IGNORECASE)
+
+
+#: Both sides mint the same config id, from the same seed under one HOME,
+#: so whichever writes a repo config second is taken for a copy.
+_COPIED_REPO = re.compile("Warning: Your repo appears to have been copied from ")
 
 
 def _copy_tree(src: Path, dst: Path) -> None:
@@ -393,6 +402,8 @@ class RepoPair:
         merge_spec: dict | None = None,
         may_fail: bool = False,
         cwd: str | None = None,
+        any_exit: bool = False,
+        stderr_differs: str = "",
     ) -> int | None:
         """Run one logical operation on both sides.
 
@@ -415,7 +426,10 @@ class RepoPair:
         directory under each working copy to run from, for the commands
         that answer differently depending on where they were invoked --
         `jj run --root` is the one that has no other way to be told
-        apart.
+        apart. `any_exit` accepts whatever jj exits with, for a scenario
+        that runs over many command lines. Both sides must exit with the
+        same code and print the same stderr (`told`); `stderr_differs`
+        gives the reason where they do not on purpose.
         """
         env = self._env(bump=True)
         self._write_files({**(files or {}), **(cli_files or {})}, self.cli_repo)
@@ -426,19 +440,20 @@ class RepoPair:
         rc = 0
         cli_rc = 0
         if jj:
-            # `git init` must not carry `-R`: that flag makes every other
-            # command search for an existing repo upward. Commands run with
+            # `git init` and `git clone` must not carry `-R`: that flag makes
+            # every other command search for an existing repo upward. Commands run with
             # their repo as CWD so relative FILESETS resolve identically.
-            if jj[:2] == ["git", "init"]:
+            if jj[:2] in (["git", "init"], ["git", "clone"]):
                 cli_rc = rc = self._run([self.jj_bin, *jj], env, stdin=stdin,
-                                        editor_spec=cli_spec, may_fail=may_fail)
+                                        cwd=self.cli_repo,
+                                        editor_spec=cli_spec, may_fail=may_fail or any_exit)
             else:
                 cli_rc = rc = self._run([self.jj_bin, "-R", str(self.cli_repo), *jj], env,
                                         stdin=stdin,
                                         cwd=self.cli_repo / cwd if cwd else self.cli_repo,
                                         editor_spec=cli_spec,
                                         diff_spec=diff_spec, merge_spec=merge_spec,
-                                        may_fail=may_fail)
+                                        may_fail=may_fail or any_exit)
             cli_stderr = self._last_stderr
             cli_stdout = self._last_stdout
         if jj or py:
@@ -450,10 +465,12 @@ class RepoPair:
                 editor_spec=py_spec,
                 diff_spec=diff_spec,
                 merge_spec=merge_spec,
-                may_fail=may_fail,
+                may_fail=may_fail or any_exit,
             )
             self.stderr = (cli_stderr if jj else "", self._last_stderr)
             self.stdout = (cli_stdout if jj else "", self._last_stdout)
+            if jj:
+                self._compare_told(jj, (cli_rc, py_rc), stderr_differs)
             if may_fail and jj:
                 # State comparison cannot tell "both refused" from "one
                 # side succeeded without writing", and this return value
@@ -463,6 +480,51 @@ class RepoPair:
                 assert cli_rc != 0, f"jj accepted {jj} with rc 0 under may_fail"
             return py_rc
         return rc
+
+    def _compare_told(self, argv: list[str], codes: tuple[int, int],
+                      differs: str) -> None:
+        """Both sides must tell the user the same on stderr, and exit with
+        the same code. State comparison cannot see either.
+
+        A command line both refuse as wrong (exit code 2) compares by code
+        alone: clap and argparse word it differently."""
+        cli, py = (self.told(text) for text in self.stderr)
+        if codes == (2, 2):
+            cli = py = ""
+        same = codes[0] == codes[1] and cli == py
+        if log := os.environ.get("PYJJ_PARITY_STDERR_LOG"):
+            # For working through many differences in one run.
+            if not same and not differs:
+                with open(log, "a") as out:
+                    out.write(json.dumps([os.environ.get("PYTEST_CURRENT_TEST"),
+                                          argv, codes, cli, py]) + "\n")
+            return
+        if differs:
+            assert not same, f"{argv} tells the same on both sides; drop `stderr_differs`"
+            return
+        assert codes[0] == codes[1], (
+            f"exit codes differ on {argv}: jj={codes[0]} pyjj={codes[1]}\n"
+            f"jj stderr:\n{cli}\npyjj stderr:\n{py}")
+        if cli != py:
+            diff = "\n".join(difflib.unified_diff(
+                cli.splitlines(), py.splitlines(),
+                fromfile="jj", tofile="pyjj", lineterm=""))
+            raise AssertionError(f"stderr differs on {argv}:\n{diff}")
+
+    def told(self, text: str) -> str:
+        """`text` without what differs between the sides by construction:
+        the paths, the program's name, and the ids of operations, which
+        hash the recorded command line."""
+        for side in ("cli", "py"):
+            text = text.replace(str(self.root / side), "<SIDE>")
+        text = re.sub(r"(?<=[`'])jj |(?m:(?<=^  )jj )", "pyjj ", text)
+        # The sides of a conflict come in the order of the operations that
+        # made it, and those ids differ.
+        text = re.sub("(?<=select single revision from: ).*",
+                      lambda ids: ", ".join(sorted(ids[0].split(", "))), text)
+        return "\n".join(
+            _OPERATION_ID.sub("<OP>", line) if _NAMES_OPERATION.search(line) else line
+            for line in text.splitlines() if not _COPIED_REPO.match(line))
 
     def _write_files(self, files: dict[str, bytes | None], ws: Path) -> None:
         """Writes each file into a working copy. `None` deletes instead.

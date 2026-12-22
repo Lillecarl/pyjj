@@ -24,7 +24,7 @@ if TYPE_CHECKING:
 def op_show(args: argparse.Namespace) -> int:
     """`jj op show` — an operation's header, then what it changed."""
     with read_repo(args) as (settings, ws, repo):
-        op = repo.resolve_operation(args.operation or "@")
+        op = repo.resolve_operation("@" if args.operation is None else args.operation)
         shape, template = _shape(settings, ws, args, "op_show")
         print(render_operation(op, op.id == repo.operation.id, shape,
                                template, "op_show", use_color(settings)))

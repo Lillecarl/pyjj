@@ -11,7 +11,7 @@ use jj_lib::op_store::RefTarget;
 use jj_lib::op_store::RemoteRef;
 use jj_lib::ref_name::RefName;
 use jj_lib::ref_name::RemoteName;
-use jj_lib::repo::{MutableRepo, ReadonlyRepo, Repo as _};
+use jj_lib::repo::{MutableRepo, ReadonlyRepo, Repo};
 use jj_lib::transaction::Transaction;
 
 use crate::bookmark::PyBookmark;
@@ -50,48 +50,117 @@ fn local_tag(view: &jj_lib::view::View, name: &str) -> Option<crate::tag::PyTag>
     (!target.is_absent()).then(|| crate::tag::PyTag::from_target(name, target))
 }
 
-impl PyReadonlyRepo {
-    /// Build the disambiguation context `shortest_*_prefix_len` shortens
-    /// within, following `jj`'s own rule: `revsets.short-prefixes` if
-    /// set, otherwise `revsets.log`, and no narrowing at all when the
-    /// chosen one is empty or no settings were given.
-    fn id_prefix_context(
-        &self,
-        settings: Option<&PyUserSettings>,
-    ) -> PyResult<jj_lib::id_prefix::IdPrefixContext> {
-        use jj_lib::id_prefix::IdPrefixContext;
-        use jj_lib::revset::RevsetExtensions;
-
-        let context = IdPrefixContext::new(std::sync::Arc::new(RevsetExtensions::new()));
-        let Some(settings) = settings else {
-            return Ok(context);
-        };
-        let revset_string = match settings.0.get_string("revsets.short-prefixes") {
-            Ok(value) => value,
-            // Fall back to `revsets.log` only when the key is unset; a
-            // set-but-not-a-string value is a real type error, surfaced
-            // the same way every other `get_string` call-site surfaces
-            // it rather than silently ignored.
-            Err(jj_lib::config::ConfigGetError::NotFound { .. }) => {
-                match settings.0.get_string("revsets.log") {
-                    Ok(value) => value,
-                    Err(jj_lib::config::ConfigGetError::NotFound { .. }) => String::new(),
-                    Err(err) => return Err(crate::errors::map_config_err(err)),
-                }
+fn remote_bookmarks(view: &jj_lib::view::View) -> Vec<crate::bookmark::PyRemoteBookmark> {
+    view.all_remote_bookmarks()
+        .map(|(symbol, remote_ref)| {
+            let (removed_targets, added_targets) =
+                crate::bookmark::conflict_sides(&remote_ref.target);
+            crate::bookmark::PyRemoteBookmark {
+                name: symbol.name.as_str().to_string(),
+                remote: symbol.remote.as_str().to_string(),
+                target_ids: remote_ref.target.present_adds().map(Into::into).collect(),
+                removed_ids: remote_ref
+                    .target
+                    .present_removes()
+                    .map(Into::into)
+                    .collect(),
+                removed_targets,
+                added_targets,
+                has_conflict: !remote_ref.target.is_resolved(),
+                tracked: remote_ref.is_tracked(),
             }
-            Err(err) => return Err(crate::errors::map_config_err(err)),
-        };
-        if revset_string.is_empty() {
-            return Ok(context);
+        })
+        .collect()
+}
+
+/// Build the disambiguation context `shortest_*_prefix_len` shortens
+/// within, following `jj`'s own rule: `revsets.short-prefixes` if
+/// set, otherwise `revsets.log`, and no narrowing at all when the
+/// chosen one is empty or no settings were given.
+fn id_prefix_context(
+    repo: &dyn Repo,
+    workspace_root: &std::path::Path,
+    workspace_name: &jj_lib::ref_name::WorkspaceNameBuf,
+    settings: Option<&PyUserSettings>,
+) -> PyResult<jj_lib::id_prefix::IdPrefixContext> {
+    use jj_lib::id_prefix::IdPrefixContext;
+    use jj_lib::revset::RevsetExtensions;
+
+    let context = IdPrefixContext::new(std::sync::Arc::new(RevsetExtensions::new()));
+    let Some(settings) = settings else {
+        return Ok(context);
+    };
+    let revset_string = match settings.0.get_string("revsets.short-prefixes") {
+        Ok(value) => value,
+        // Fall back to `revsets.log` only when the key is unset; a
+        // set-but-not-a-string value is a real type error, surfaced
+        // the same way every other `get_string` call-site surfaces
+        // it rather than silently ignored.
+        Err(jj_lib::config::ConfigGetError::NotFound { .. }) => {
+            match settings.0.get_string("revsets.log") {
+                Ok(value) => value,
+                Err(jj_lib::config::ConfigGetError::NotFound { .. }) => String::new(),
+                Err(err) => return Err(crate::errors::map_config_err(err)),
+            }
         }
-        let expression = crate::revset::parse_revset(
-            self.inner.store(),
-            &self.workspace_root,
-            &self.workspace_name,
-            settings,
-            &revset_string,
-        )?;
-        Ok(context.disambiguate_within(expression))
+        Err(err) => return Err(crate::errors::map_config_err(err)),
+    };
+    if revset_string.is_empty() {
+        return Ok(context);
+    }
+    let expression = crate::revset::parse_revset(
+        repo.store(),
+        workspace_root,
+        workspace_name,
+        settings,
+        &revset_string,
+    )?;
+    Ok(context.disambiguate_within(expression))
+}
+
+fn shortest_commit_prefix_len(
+    repo: &dyn Repo,
+    workspace_root: &std::path::Path,
+    workspace_name: &jj_lib::ref_name::WorkspaceNameBuf,
+    id: &jj_lib::backend::CommitId,
+    settings: Option<&PyUserSettings>,
+) -> PyResult<usize> {
+    let context = id_prefix_context(repo, workspace_root, workspace_name, settings)?;
+    let index = pollster::block_on(context.populate(repo)).map_err(map_py_err)?;
+    pollster::block_on(index.shortest_commit_prefix_len(repo, id)).map_err(map_index_err)
+}
+
+fn shortest_change_prefix_len(
+    repo: &dyn Repo,
+    workspace_root: &std::path::Path,
+    workspace_name: &jj_lib::ref_name::WorkspaceNameBuf,
+    id: &jj_lib::backend::ChangeId,
+    settings: Option<&PyUserSettings>,
+) -> PyResult<usize> {
+    let context = id_prefix_context(repo, workspace_root, workspace_name, settings)?;
+    let index = pollster::block_on(context.populate(repo)).map_err(map_py_err)?;
+    pollster::block_on(index.shortest_change_prefix_len(repo, id)).map_err(map_index_err)
+}
+
+/// A repository to read from: a loaded one, or a transaction as its
+/// writes have left it so far.
+#[derive(FromPyObject)]
+pub enum ReadableRepo<'py> {
+    Loaded(PyReadonlyRepo),
+    Open(PyRef<'py, PyTransaction>),
+}
+
+impl ReadableRepo<'_> {
+    /// Run `f` on it with the GIL released.
+    pub(crate) fn read<F, R>(self, py: Python<'_>, f: F) -> PyResult<R>
+    where
+        F: FnOnce(&dyn Repo) -> PyResult<R> + Send,
+        R: Send,
+    {
+        match self {
+            Self::Loaded(repo) => py.detach(|| f(repo.inner.as_ref())),
+            Self::Open(tx) => with_mut_repo_detached(py, &tx, |mut_repo| f(mut_repo)),
+        }
     }
 }
 
@@ -205,18 +274,6 @@ impl PyReadonlyRepo {
                 prioritize.as_deref(),
             )
         })
-    }
-
-    /// The same graph over a set of commits named outright. `jj op diff`
-    /// needs it: some of the commits an operation changed are hidden, and
-    /// no revset expression reaches those. See
-    /// `pyjj_bindings.graph::commits_graph`.
-    fn commits_graph(
-        &self,
-        py: Python<'_>,
-        commit_ids: Vec<crate::ids::PyCommitId>,
-    ) -> PyResult<Vec<crate::graph::PyGraphNode>> {
-        py.detach(|| crate::graph::commits_graph(self, commit_ids))
     }
 
     /// How the given commits evolved: every earlier version of each
@@ -352,28 +409,7 @@ impl PyReadonlyRepo {
     /// has been exported appears here as well as in `bookmarks()`. jj
     /// prints both wherever it lists a commit's refs.
     fn remote_bookmarks(&self) -> Vec<crate::bookmark::PyRemoteBookmark> {
-        self.inner
-            .view()
-            .all_remote_bookmarks()
-            .map(|(symbol, remote_ref)| {
-                let (removed_targets, added_targets) =
-                    crate::bookmark::conflict_sides(&remote_ref.target);
-                crate::bookmark::PyRemoteBookmark {
-                    name: symbol.name.as_str().to_string(),
-                    remote: symbol.remote.as_str().to_string(),
-                    target_ids: remote_ref.target.present_adds().map(Into::into).collect(),
-                    removed_ids: remote_ref
-                        .target
-                        .present_removes()
-                        .map(Into::into)
-                        .collect(),
-                    removed_targets,
-                    added_targets,
-                    has_conflict: !remote_ref.target.is_resolved(),
-                    tracked: remote_ref.is_tracked(),
-                }
-            })
-            .collect()
+        remote_bookmarks(self.inner.view())
     }
 
     /// `revset::walk_revs(wanted, unwanted).count_estimate()`: how many
@@ -478,6 +514,12 @@ impl PyReadonlyRepo {
         crate::git::remote_urls(self.inner.store())
     }
 
+    /// The Git remotes that fetch from or push to one of `urls`, as the
+    /// Git config spells them.
+    fn git_remotes_with_url(&self, urls: Vec<String>) -> PyResult<Vec<String>> {
+        crate::git::remotes_with_url(self.inner.store(), &urls)
+    }
+
     /// The named local bookmark, or `None` if it doesn't exist.
     fn get_bookmark(&self, name: &str) -> Option<PyBookmark> {
         local_bookmark(self.inner.view(), name)
@@ -535,11 +577,13 @@ impl PyReadonlyRepo {
         settings: Option<&PyUserSettings>,
     ) -> PyResult<usize> {
         py.detach(|| {
-            let context = self.id_prefix_context(settings)?;
-            let index =
-                pollster::block_on(context.populate(self.inner.as_ref())).map_err(map_py_err)?;
-            pollster::block_on(index.shortest_commit_prefix_len(self.inner.as_ref(), &commit_id.0))
-                .map_err(map_index_err)
+            shortest_commit_prefix_len(
+                self.inner.as_ref(),
+                &self.workspace_root,
+                &self.workspace_name,
+                &commit_id.0,
+                settings,
+            )
         })
     }
 
@@ -555,11 +599,13 @@ impl PyReadonlyRepo {
         settings: Option<&PyUserSettings>,
     ) -> PyResult<usize> {
         py.detach(|| {
-            let context = self.id_prefix_context(settings)?;
-            let index =
-                pollster::block_on(context.populate(self.inner.as_ref())).map_err(map_py_err)?;
-            pollster::block_on(index.shortest_change_prefix_len(self.inner.as_ref(), &change_id.0))
-                .map_err(map_index_err)
+            shortest_change_prefix_len(
+                self.inner.as_ref(),
+                &self.workspace_root,
+                &self.workspace_name,
+                &change_id.0,
+                settings,
+            )
         })
     }
 
@@ -979,6 +1025,50 @@ impl PyTransaction {
         with_mut_repo(self, |mut_repo| Ok(local_bookmarks(mut_repo.view())))
     }
 
+    /// All remote-tracking bookmarks as currently seen within this
+    /// transaction.
+    fn remote_bookmarks(&self) -> PyResult<Vec<crate::bookmark::PyRemoteBookmark>> {
+        with_mut_repo(self, |mut_repo| Ok(remote_bookmarks(mut_repo.view())))
+    }
+
+    /// `ReadonlyRepo.shortest_commit_id_prefix_len()`, among the commits
+    /// this transaction sees.
+    #[pyo3(signature = (commit_id, settings=None))]
+    fn shortest_commit_id_prefix_len(
+        &self,
+        commit_id: &PyCommitId,
+        settings: Option<&PyUserSettings>,
+    ) -> PyResult<usize> {
+        with_mut_repo(self, |mut_repo| {
+            shortest_commit_prefix_len(
+                mut_repo,
+                self.workspace_root(),
+                self.workspace_name(),
+                &commit_id.0,
+                settings,
+            )
+        })
+    }
+
+    /// `ReadonlyRepo.shortest_change_id_prefix_len()`, among the commits
+    /// this transaction sees.
+    #[pyo3(signature = (change_id, settings=None))]
+    fn shortest_change_id_prefix_len(
+        &self,
+        change_id: &PyChangeId,
+        settings: Option<&PyUserSettings>,
+    ) -> PyResult<usize> {
+        with_mut_repo(self, |mut_repo| {
+            shortest_change_prefix_len(
+                mut_repo,
+                self.workspace_root(),
+                self.workspace_name(),
+                &change_id.0,
+                settings,
+            )
+        })
+    }
+
     /// Point a local tag at a commit, creating it if it didn't exist.
     /// Overwrites any existing (possibly conflicted) target.
     fn set_tag(&self, name: &str, commit_id: &PyCommitId) -> PyResult<()> {
@@ -1095,6 +1185,12 @@ impl PyTransaction {
         })
     }
 
+    /// Make the commit the backing Git repository has checked out visible,
+    /// and return it. `None` when its `HEAD` is unborn.
+    fn git_import_head_commit(&self) -> PyResult<Option<crate::commit::PyCommit>> {
+        with_mut_repo(self, crate::git::import_head_commit)
+    }
+
     /// `jj git export` equivalent: reflect bookmark/tag changes made in this
     /// transaction into the underlying (colocated) Git repo's refs.
     fn git_export_refs(&self) -> PyResult<crate::git::PyGitExportStats> {
@@ -1204,26 +1300,32 @@ impl PyTransaction {
         })
     }
 
-    /// `jj git fetch` equivalent: fetches from `remote` (as a `git fetch`
-    /// subprocess) and imports the result.
+    /// `jj git fetch` equivalent: fetches from each of `remotes` (as a
+    /// `git fetch` subprocess) and imports what they brought.
     ///
     /// `branches` and `tags` are name patterns -- `*` globs, every other
     /// character is itself. `tracked` asks for only the bookmarks and
     /// tags this repository already tracks. Naming none of the three
     /// fetches what the remote's Git refspec says, plus every tag the
     /// fetched commits reach.
-    #[pyo3(signature = (settings, remote, branches=None, tags=None, *, tracked=false))]
+    ///
+    /// `on_message` gets what git and the remote say meanwhile, a line
+    /// at a time, with its line end.
+    #[pyo3(signature = (settings, remotes, branches=None, tags=None, *, tracked=false, on_message: "collections.abc.Callable[[str, str], object] | None"=None))]
+    #[allow(clippy::too_many_arguments)]
     fn git_fetch(
         &self,
         py: Python<'_>,
         settings: &PyUserSettings,
-        remote: &str,
+        remotes: Vec<String>,
         branches: Option<Vec<String>>,
         tags: Option<Vec<String>>,
         tracked: bool,
+        on_message: Option<Py<PyAny>>,
     ) -> PyResult<crate::git::PyGitImportStats> {
         with_mut_repo_detached(py, self, |mut_repo| {
-            crate::git::fetch(mut_repo, settings, remote, branches, tags, tracked)
+            let callback = crate::git::Sideband(on_message);
+            crate::git::fetch(mut_repo, settings, &remotes, branches, tags, tracked, callback)
         })
     }
 
@@ -1805,8 +1907,8 @@ impl PyTransaction {
     ///
     /// `updates` is `(name, before, after)` a bookmark, with `None`
     /// standing for an absent ref on either side. `push_options` is
-    /// `jj git push -o`.
-    #[pyo3(signature = (settings, remote, updates, push_options=Vec::new()))]
+    /// `jj git push -o`, and `on_message` as in `git_fetch`.
+    #[pyo3(signature = (settings, remote, updates, push_options=Vec::new(), *, on_message: "collections.abc.Callable[[str, str], object] | None"=None))]
     fn git_push_updates(
         &self,
         py: Python<'_>,
@@ -1818,9 +1920,11 @@ impl PyTransaction {
             Option<crate::ids::PyCommitId>,
         )>,
         push_options: Vec<String>,
+        on_message: Option<Py<PyAny>>,
     ) -> PyResult<crate::git::PyGitPushStats> {
         with_mut_repo_detached(py, self, |mut_repo| {
-            crate::git::push_updates(mut_repo, settings, remote, updates, push_options)
+            let callback = crate::git::Sideband(on_message);
+            crate::git::push_updates(mut_repo, settings, remote, updates, push_options, callback)
         })
     }
 

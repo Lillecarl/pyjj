@@ -32,7 +32,6 @@ INSTANCE_METHODS: Final[dict[str, tuple[str, ...]]] = {
         "revset",
         "find_divergent_changes",
         "log_graph",
-        "commits_graph",
         "evolution_log",
         "evolution_graph",
         "interdiff_files",

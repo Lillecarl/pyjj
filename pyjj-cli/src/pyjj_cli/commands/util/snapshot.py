@@ -7,6 +7,7 @@ found anything.
 
 from __future__ import annotations
 
+import sys
 from typing import TYPE_CHECKING
 
 import pyjj
@@ -39,5 +40,6 @@ def util_snapshot(args: argparse.Namespace) -> int:
         return 1
     report_snapshot(stats, repo)
     report_refused(stats, ws)
-    print("Snapshot complete." if stats.changed else "No snapshot needed.")
+    print("Snapshot complete." if stats.changed else "No snapshot needed.",
+          file=sys.stderr)
     return 0

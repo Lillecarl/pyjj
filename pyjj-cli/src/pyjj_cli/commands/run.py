@@ -22,26 +22,21 @@ import pyjj
 from pyjj import run as _run
 
 from .common import (
+    PRESERVED,
     CommandError,
+    Status,
     _check_rewritable,
     _commit_summary,
     _finish,
     _load,
     _resolve_all,
     _start_transaction,
+    exit_status,
     print_error,
 )
 
 if TYPE_CHECKING:
     import argparse
-
-
-def _status_text(returncode: int) -> str:
-    """Rust's `ExitStatus` Display, which is what jj's error message
-    interpolates."""
-    if returncode < 0:
-        return f"signal: {-returncode}"
-    return f"exit status: {returncode}"
 
 
 def _failed_runs(spec: str, failures: int) -> int:
@@ -94,7 +89,7 @@ def run(args: argparse.Namespace) -> int:
             commit = done.commit
             if done.skipped:
                 print(f"Skipped commit {commit.id.hex()}: directory does "
-                      f"not exist: {subdir}")
+                      f"not exist: {subdir}", file=sys.stderr)
                 continue
             # Buffered and emitted whole, so one revision's output never
             # interleaves with another's.
@@ -106,7 +101,7 @@ def run(args: argparse.Namespace) -> int:
                 sys.stderr.buffer.flush()
             if done.failed and not ignore_errors:
                 failure = (f"the command '{spec}' failed with "
-                           f"{_status_text(done.returncode or 0)}\nHint: Failed revision: "
+                           f"{exit_status(done.returncode or 0)}\nHint: Failed revision: "
                            f"{_commit_summary(repo, settings, commit)}")
                 if not keep_changes:
                     outcomes.close()
@@ -128,13 +123,9 @@ def run(args: argparse.Namespace) -> int:
         count, moved = tx.run_rewrite(
             [c.id for c in commits], new_trees,
             restore_descendants=args.restore_descendants)
-        print(f"Rewrote {count} commits.")
-        if moved > 0:
-            if args.restore_descendants:
-                print(f"Rebased {moved} descendant commits (while preserving "
-                      f"their content).")
-            else:
-                print(f"Rebased {moved} descendant commits.")
+        status = Status(tx, settings)
+        status.line(f"Rewrote {count} commits.")
+        status.rebased(moved, PRESERVED if args.restore_descendants else "")
         _finish(tx, f"run: rewrite {count} commits", settings, ws, repo)
         return _failed_runs(spec, failures)
     except (CommandError, pyjj.PyjjError) as e:

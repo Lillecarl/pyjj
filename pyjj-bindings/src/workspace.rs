@@ -84,6 +84,23 @@ impl PyWorkspace {
     }
 }
 
+/// What `Workspace.clone_git` made.
+#[pyclass(name = "GitClone", module = "pyjj_bindings", frozen, get_all)]
+pub struct PyGitClone {
+    pub workspace: Py<PyWorkspace>,
+    pub repo: Py<PyReadonlyRepo>,
+    /// The branch `@` starts on, when it is the remote's default.
+    pub trunk: Option<String>,
+    /// What the fetch brought in.
+    pub imported: Py<crate::git::PyGitImportStats>,
+    /// Whether that made an operation of its own.
+    pub import_recorded: bool,
+    /// Branches named exactly that the remote does not have.
+    pub missing_branches: Vec<String>,
+    /// The files written, or `None` when no branch was checked out.
+    pub checkout: Option<Py<crate::checkout::PyCheckoutStats>>,
+}
+
 pub(crate) fn wrap_repo(ws: &Workspace, repo: Arc<ReadonlyRepo>) -> PyReadonlyRepo {
     PyReadonlyRepo {
         inner: repo,
@@ -102,7 +119,7 @@ impl PyWorkspace {
         description: Option<String>,
         sparse_patterns: Option<Vec<String>>,
         colocate: bool,
-    ) -> PyResult<(Self, PyReadonlyRepo)> {
+    ) -> PyResult<(Self, PyReadonlyRepo, crate::checkout::PyCheckoutStats)> {
         let dest_path = std::path::Path::new(&destination_path);
         let workspace_name = match name {
             Some(n) => WorkspaceNameBuf::from(n.as_str()),
@@ -242,8 +259,8 @@ impl PyWorkspace {
             inner: new_wc_commit,
             _repo: Some(py_repo.inner.clone()),
         };
-        crate::checkout::check_out(&mut new_ws, &py_repo, &fresh_commit)?;
-        Ok((Self::new(new_ws), py_repo))
+        let stats = crate::checkout::check_out(&mut new_ws, &py_repo, &fresh_commit)?;
+        Ok((Self::new(new_ws), py_repo, stats.into()))
     }
 }
 
@@ -416,15 +433,17 @@ impl PyWorkspace {
     /// `branches` restricts what is fetched and picks the working-copy
     /// parent: the first pattern that names one branch exactly and
     /// exists on the remote wins, and the remote's default branch is
-    /// the fallback. Returns `(workspace, repo, trunk)`: `trunk` is that
-    /// working branch when it is the remote's default, which jj's clone
-    /// writes as the repo's `trunk()` alias, else `None`. `tags` narrows
-    /// the fetched tags the same way
+    /// the fallback. `tags` narrows the fetched tags the same way
     /// (`jj git clone --tag`); naming either narrows the whole clone,
-    /// tags included. `depth` makes a shallow clone.
+    /// tags included. Without either, `remotes.<name>.fetch-bookmarks`
+    /// and `fetch-tags` decide. `depth` makes a shallow clone. `args` is
+    /// the command line to record on the operations. `on_message` is
+    /// `Transaction.git_fetch`'s.
     #[staticmethod]
     #[pyo3(signature = (settings, url, destination_path, *, remote_name=None, colocate=true,
-                        branches=None, tags=None, depth=None, object_hash=None))]
+                        branches=None, tags=None, depth=None, object_hash=None,
+                        args=None, on_message: "collections.abc.Callable[[str, str], object] | None"=None))]
+    #[allow(clippy::too_many_arguments)]
     fn clone_git(
         py: Python<'_>,
         settings: &PyUserSettings,
@@ -436,8 +455,10 @@ impl PyWorkspace {
         tags: Option<Vec<String>>,
         depth: Option<u32>,
         object_hash: Option<String>,
-    ) -> PyResult<(Self, PyReadonlyRepo, Option<String>)> {
-        py.detach(move || {
+        args: Option<String>,
+        on_message: Option<Py<PyAny>>,
+    ) -> PyResult<PyGitClone> {
+        let (workspace, repo, trunk, imported, import_recorded, missing_branches, checkout) = py.detach(move || {
             let remote_name = remote_name.unwrap_or_else(|| "origin".to_string());
             let path = std::path::Path::new(&destination_path);
             let created = !path.exists();
@@ -470,7 +491,7 @@ impl PyWorkspace {
                 .map_err(map_workspace_init_err)?;
 
                 // Add the remote.
-                let mut tx = open_tx(&repo, initial_ws.workspace_name(), None);
+                let mut tx = open_tx(&repo, initial_ws.workspace_name(), args.clone());
                 crate::git::add_remote(tx.repo_mut(), &remote_name, &url, None)?;
                 let repo = pollster::block_on(tx.commit(format!("add git remote {remote_name}")))
                     .map_err(map_transaction_err)?;
@@ -491,26 +512,16 @@ impl PyWorkspace {
                 let repo = pollster::block_on(new_ws.repo_loader().load_at(&op))
                     .map_err(map_repo_load_err)?;
 
-                // Fetch everything, and see if the remote told us a default branch.
-                let mut tx = open_tx(&repo, new_ws.workspace_name(), None);
+                let mut tx = open_tx(&repo, new_ws.workspace_name(), args.clone());
                 let mut_repo = tx.repo_mut();
-                // Naming branches or tags narrows the whole clone, the
-                // way `-b`/`--tag` do: unnamed bookmarks are not asked
-                // for at all.
-                let is_specific = branches.is_some() || tags.is_some();
-                let bookmark = match &branches {
-                    Some(patterns) => crate::name_pattern::parse_union(patterns)?,
-                    None if is_specific => jj_lib::str_util::StringExpression::none(),
-                    None => jj_lib::str_util::StringExpression::all(),
-                };
-                // A clone fetches every tag. Naming branches or tags
-                // narrows the whole clone, tags included -- same
-                // `is_specific` rule jj applies to `--branch`/`--tag`.
-                let tag = match &tags {
-                    Some(patterns) => crate::name_pattern::parse_union(patterns)?,
-                    None if is_specific => jj_lib::str_util::StringExpression::none(),
-                    None => jj_lib::str_util::StringExpression::all(),
-                };
+                let (bookmark, tag) =
+                    crate::git::clone_expressions(settings, &remote_name, branches, tags)?;
+                let bookmark_matcher = bookmark.to_matcher();
+                let exact_branches: Vec<String> = bookmark
+                    .exact_strings()
+                    .filter(|name| bookmark_matcher.is_match(name))
+                    .map(ToOwned::to_owned)
+                    .collect();
                 let fetch_result = crate::git::fetch_all_inner(
                     mut_repo,
                     settings,
@@ -518,11 +529,11 @@ impl PyWorkspace {
                     bookmark,
                     tag,
                     depth,
+                    crate::git::Sideband(on_message),
                 )?;
 
-                // Which branch the working copy starts on. `-b` names it: the
-                // first pattern that is an exact name and exists on the remote
-                // wins. Otherwise it is the branch the remote calls default.
+                // Which branch the working copy starts on: the first one named
+                // exactly that the remote has, else the remote's default.
                 let present = |name: &str| {
                     let symbol = jj_lib::ref_name::RefName::new(name)
                         .to_remote_symbol(RemoteName::new(&remote_name));
@@ -532,16 +543,10 @@ impl PyWorkspace {
                         .as_normal()
                         .cloned()
                 };
-                let mut working: Option<String> = None;
-                for pattern in branches.iter().flatten() {
-                    if pattern.contains('*') {
-                        continue;
-                    }
-                    if present(pattern).is_some() {
-                        working = Some(pattern.clone());
-                        break;
-                    }
-                }
+                let (found, missing): (Vec<String>, Vec<String>) = exact_branches
+                    .into_iter()
+                    .partition(|name| present(name).is_some());
+                let mut working = found.into_iter().next();
                 let default_name = fetch_result
                     .default_branch
                     .as_ref()
@@ -553,12 +558,19 @@ impl PyWorkspace {
                 let trunk = working
                     .clone()
                     .filter(|name| Some(name) == default_name.as_ref());
+                let track_default = match settings
+                    .0
+                    .get_bool("git.track-default-bookmark-on-clone")
+                {
+                    Err(jj_lib::config::ConfigGetError::NotFound { .. }) => true,
+                    other => other.map_err(crate::errors::map_py_err)?,
+                };
                 // jj creates the local bookmark only when the working branch
                 // is the remote's own default, the way git clone does.
                 let checkout: Option<(String, Commit)> = match working {
                     Some(name) => match present(&name) {
                         Some(commit_id) => {
-                            if Some(&name) == default_name.as_ref() {
+                            if track_default && Some(&name) == default_name.as_ref() {
                                 let symbol = jj_lib::ref_name::RefName::new(name.as_str())
                                     .to_remote_symbol(RemoteName::new(&remote_name));
                                 pollster::block_on(mut_repo.track_remote_bookmark(symbol))
@@ -579,15 +591,29 @@ impl PyWorkspace {
                 if colocate {
                     crate::git::export_refs_only(mut_repo)?;
                 }
-                let repo = pollster::block_on(tx.commit("fetch from git remote into empty repo"))
-                    .map_err(map_transaction_err)?;
+                let imported = fetch_result.into_stats(mut_repo);
+                let import_recorded = mut_repo.has_changes();
+                let repo = if import_recorded {
+                    pollster::block_on(tx.commit("fetch from git remote into empty repo"))
+                        .map_err(map_transaction_err)?
+                } else {
+                    repo
+                };
 
                 let Some((branch, commit)) = checkout else {
                     let py_repo = wrap_repo(&new_ws, repo);
-                    return Ok((Self::new(new_ws), py_repo, trunk));
+                    return Ok((
+                        Self::new(new_ws),
+                        py_repo,
+                        trunk,
+                        imported,
+                        import_recorded,
+                        missing,
+                        None,
+                    ));
                 };
 
-                let mut tx = open_tx(&repo, new_ws.workspace_name(), None);
+                let mut tx = open_tx(&repo, new_ws.workspace_name(), args.clone());
                 let mut_repo = tx.repo_mut();
                 // `check_out` (not `edit`) -- creates a fresh, empty child commit
                 // on top of the branch and moves the working copy there, same as
@@ -610,16 +636,33 @@ impl PyWorkspace {
                 .map_err(map_transaction_err)?;
 
                 let operation_id = repo.operation().id().clone();
-                pollster::block_on(new_ws.check_out(operation_id, None, &wc_commit))
+                let stats = pollster::block_on(new_ws.check_out(operation_id, None, &wc_commit))
                     .map_err(map_checkout_err)?;
 
                 let py_repo = wrap_repo(&new_ws, repo);
-                Ok((Self::new(new_ws), py_repo, trunk))
+                Ok((
+                    Self::new(new_ws),
+                    py_repo,
+                    trunk,
+                    imported,
+                    import_recorded,
+                    missing,
+                    Some(crate::checkout::PyCheckoutStats::from(stats)),
+                ))
             })();
             if result.is_err() {
                 remove_failed_clone(path, created);
             }
             result
+        })?;
+        Ok(PyGitClone {
+            workspace: Py::new(py, workspace)?,
+            repo: Py::new(py, repo)?,
+            trunk,
+            imported: Py::new(py, imported)?,
+            import_recorded,
+            missing_branches,
+            checkout: checkout.map(|stats| Py::new(py, stats)).transpose()?,
         })
     }
 
@@ -874,18 +917,21 @@ impl PyWorkspace {
 
     /// `jj file untrack <paths>`: drop `paths` from the working-copy
     /// commit's tree, leaving the files on disk. Returns
-    /// `(new_repo, added_back)`. When `added_back` is non-empty the paths
-    /// were not ignored and NOTHING was written -- see
+    /// `(new_repo, added_back, num_rebased)`. When `added_back` is
+    /// non-empty the paths were not ignored and NOTHING was written -- see
     /// `pyjj_bindings.checkout::untrack_paths`'s docs for why the check
-    /// cannot happen before the write.
+    /// cannot happen before the write. `args` is the command line to
+    /// record on the operation.
+    #[pyo3(signature = (settings, paths, args=None))]
     fn untrack_paths(
         &self,
         py: Python<'_>,
         settings: &PyUserSettings,
         paths: Vec<String>,
-    ) -> PyResult<(PyReadonlyRepo, Vec<String>)> {
+        args: Option<String>,
+    ) -> PyResult<(PyReadonlyRepo, Vec<String>, usize)> {
         self.with_ws(py, move |inner| {
-            crate::checkout::untrack_paths(inner, settings, paths)
+            crate::checkout::untrack_paths(inner, settings, paths, args)
         })
     }
 
@@ -1090,6 +1136,9 @@ impl PyWorkspace {
     /// whole repo and `[]` is nothing.
     /// `colocate` backs the new workspace with a Git worktree and points
     /// its HEAD at the new `@`'s first parent.
+    ///
+    /// Returns the new workspace, the repo at the new operation, and what
+    /// the checkout wrote.
     #[pyo3(signature = (settings, destination_path, *, name=None, revision_ids=None,
                         description=None, sparse_patterns=None, colocate=false))]
     fn add_workspace(
@@ -1102,8 +1151,8 @@ impl PyWorkspace {
         description: Option<String>,
         sparse_patterns: Option<Vec<String>>,
         colocate: bool,
-    ) -> PyResult<(Self, PyReadonlyRepo)> {
-        let (ws, repo) = self.with_ws(py, move |inner| {
+    ) -> PyResult<(Self, PyReadonlyRepo, crate::checkout::PyCheckoutStats)> {
+        self.with_ws(py, move |inner| {
             Self::add_workspace_inner(
                 &inner,
                 settings,
@@ -1114,8 +1163,7 @@ impl PyWorkspace {
                 sparse_patterns,
                 colocate,
             )
-        })?;
-        Ok((ws, repo))
+        })
     }
 
     /// `jj workspace forget [names...]` equivalent: stops tracking the

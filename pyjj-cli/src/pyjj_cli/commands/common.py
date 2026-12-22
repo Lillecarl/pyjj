@@ -58,6 +58,9 @@ Tokens = list[tuple[str, bytes]]
 RemoteState = dict[str, list[dict[str, object]]]
 #: A local bookmark or tag.
 LocalRef = pyjj.raw.Bookmark | pyjj.raw.Tag
+#: A repository a summary reads: a loaded one, or a transaction as it
+#: stands, whose commits and bookmarks no loaded one has yet.
+ReadableRepo = pyjj.raw.ReadonlyRepo | pyjj.raw.Transaction
 #: A remote-tracking bookmark or tag.
 RemoteRef = pyjj.raw.RemoteBookmark | pyjj.raw.RemoteTag
 
@@ -541,19 +544,21 @@ def _may_update_working_copy() -> bool:
 
 
 def check_working_copy_writable(args: argparse.Namespace, *,
-                                past_operation: bool = False) -> None:
+                                past_operation: bool = False,
+                                hints: Sequence[str] = ()) -> None:
     """jj's check of that name, for a command that is about the files.
-    With `past_operation` it may read its repository at one."""
-    if _may_update_working_copy() or (past_operation and _INTEGRATE and args.at_operation):
+    With `past_operation` it may read its repository at one. `hints` say
+    what to do instead."""
+    if _may_update_working_copy() or (past_operation and _INTEGRATE and args.at_operation is not None):
         return
-    if args.at_operation:
+    if args.at_operation is not None:
         flag = "--at-op"
     elif _IGNORE_WORKING_COPY:
         flag = "--ignore-working-copy"
     else:
         flag = "--no-integrate-operation"
     raise CommandError("This command must be able to update the working copy.",
-                       hints=[f"Don't use {flag}."])
+                       hints=[f"Don't use {flag}.", *hints])
 
 
 def refuse_no_integrate(advice: str = "") -> None:
@@ -565,12 +570,12 @@ def refuse_no_integrate(advice: str = "") -> None:
 
 
 def refuse_past_operation(args: argparse.Namespace) -> None:
-    if args.at_operation:
+    if args.at_operation is not None:
         raise CommandError("--at-op is not respected", exit_code=2)
 
 
 def refuse_ignored_working_copy(args: argparse.Namespace) -> None:
-    if args.ignore_working_copy and not args.at_operation:
+    if args.ignore_working_copy and args.at_operation is None:
         raise CommandError("--ignore-working-copy is not respected", exit_code=2)
 
 
@@ -618,12 +623,12 @@ def _open(settings: pyjj.raw.UserSettings, args: argparse.Namespace,
     """
     ws = pyjj.raw.Workspace.load(settings, _workspace_path(args))  # load_workspace
     at_op = args.at_operation
-    if at_op and at_op != "@":
+    if at_op is not None and at_op != "@":
         return ws, ws.load_at_operation(at_op)  # resolve_operation
     may_snapshot = snapshot and not _IGNORE_WORKING_COPY
     # lock_git_import_export: from the load to the end of the snapshot
     with ws.git_import_export_lock() if may_snapshot else contextlib.nullcontext():
-        if at_op:
+        if at_op is not None:
             # `@` refuses several operation heads, and merges none.
             repo = ws.load_at_operation(at_op)
         else:
@@ -700,13 +705,44 @@ def _report_git_head_reset(failure: str | None) -> None:
         print(f"Warning: {failure}", file=sys.stderr)
 
 
+def report_git_message(source: str, text: str) -> None:
+    """What git or the remote said during a transfer, as jj relays it."""
+    end = text[-1]
+    # A progress line is written over: blank out what it leaves behind.
+    erase = "" if text == end else "\x1b[K" if sys.stderr.isatty() else " " * 8
+    sys.stderr.write(f"{source}: {text[:-1]}{erase}{end}")
+    sys.stderr.flush()
+
+
+def report_fetched(status: Status, stats: pyjj.raw.GitImportStats) -> None:
+    """jj's `print_git_import_stats`: each ref a fetch or an import moved."""
+    for kind, refs in (("bookmark", stats.changed_remote_bookmarks),
+                       ("tag", stats.changed_remote_tags)):
+        rows = [(pyjj.ref_names.symbol(ref.name, ref.remote), ref) for ref in refs]
+        width = max((len(name) for name, _ref in rows), default=0)
+        for name, ref in rows:
+            status.line(f"{kind}: {name:{width}} [{ref.change}] "
+                        f"{'tracked' if ref.tracked else 'untracked'}")
+    if stats.abandoned_commits:
+        status.line(f"Abandoned {len(stats.abandoned_commits)} commits that are no "
+                    "longer reachable:")
+        status.commits(stats.abandoned_commits)
+    if stats.rewritten_commits:
+        status.line(f"Updated {stats.rewritten_commits} rewritten commits.")
+    _report_refs_not_imported(stats)
+
+
 def report_git_import(stats: pyjj.raw.GitImportStats) -> None:
     """jj's `print_git_import_stats_summary`."""
     if stats.abandoned_commits:
-        print(f"Abandoned {stats.abandoned_commits} commits that are no longer "
+        print(f"Abandoned {len(stats.abandoned_commits)} commits that are no longer "
               "reachable.", file=sys.stderr)
     if stats.rewritten_commits:
         print(f"Updated {stats.rewritten_commits} rewritten commits.", file=sys.stderr)
+    _report_refs_not_imported(stats)
+
+
+def _report_refs_not_imported(stats: pyjj.raw.GitImportStats) -> None:
     if stats.failed_ref_names:
         print("Warning: Failed to import some Git refs:", file=sys.stderr)
         for name in stats.failed_ref_names:
@@ -1031,6 +1067,14 @@ def _resolve_in_arg_order(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSe
     return list({commit.id.hex(): commit for expr in expressions
                  for commit in repo.revset(settings, expr)}.values())
 
+def _resolve_some(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings,
+                  expressions: Iterable[str]) -> list[pyjj.raw.Commit]:
+    """jj's `resolve_some_revsets`: `_resolve_in_arg_order`, and at least one."""
+    commits = _resolve_in_arg_order(repo, settings, expressions)
+    if not commits:
+        raise CommandError("Empty revision set")
+    return commits
+
 def _resolve_one(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, expression: str) -> pyjj.raw.Commit:
     matches = repo.revset(settings, expression)
     if len(matches) != 1:
@@ -1080,22 +1124,84 @@ def _print_checkout_stats(stats: pyjj.raw.CheckoutStats, commit_hex: str) -> Non
               f"{short}`.", file=sys.stderr)
 
 
+class Status:
+    """What a write tells its user: jj's `status_formatter`, on stderr.
+
+    Commit summaries read `repo`. Pass the transaction to name the
+    commits it wrote, and the repository it started from to name the
+    ones it replaced.
+    """
+
+    def __init__(self, repo: ReadableRepo, settings: pyjj.raw.UserSettings) -> None:
+        self._repo = repo
+        self._settings = settings
+
+    def line(self, text: str) -> None:
+        print(text, file=sys.stderr)
+
+    def commit(self, lead: str, commit: pyjj.raw.Commit) -> None:
+        """`lead` and the commit's summary."""
+        self._summaries([(lead, commit)])
+
+    def commits(self, commits: Sequence[pyjj.raw.Commit]) -> None:
+        """jj's `print_updated_commits`: ten of them, one to a line."""
+        self._summaries([("  ", commit) for commit in commits[:10]])
+        if len(commits) > 10:
+            self.line("  ...")
+
+    def rebased(self, count: int, how: str = "") -> None:
+        if count:
+            self.line(f"Rebased {count} descendant commits{how}.")
+
+    def operation(self, lead: str, op: pyjj.raw.Operation) -> None:
+        """`lead` and jj's `op_summary` of `op`."""
+        with Formatter(sys.stderr, use_color(self._settings)) as fmt:
+            fmt.write(lead)
+            _write_lines(fmt, [op_summary_spans(op, "")])
+
+    def _summaries(self, rows: Sequence[tuple[str, pyjj.raw.Commit]]) -> None:
+        bookmarks = _summary_bookmarks(self._repo)
+        with Formatter(sys.stderr, use_color(self._settings)) as fmt:
+            for lead, commit in rows:
+                fmt.write(lead)
+                spans = _commit_summary_spans(self._repo, self._settings, commit,
+                                              bookmarks.get(commit.id.hex(), []))
+                _write_lines(fmt, [[(text, f"commit {labels}".strip())
+                                    for text, labels in spans]])
+
+
+def op_summary_spans(op: pyjj.raw.Operation, prefix: str) -> list[Span]:
+    """jj's `templates.op_summary`, in labelled pieces.
+
+    The id, when the operation ended, and what it did. The root
+    operation says `root()` where a time would go.
+    """
+    base = f"{prefix} operation"
+    id_short = [(op.id[:12], f"{base} id short")]
+    if not op.parent_ids:
+        return separate([id_short, [("root()", f"{base} root")]], labels=base)
+    when = [("(", base),
+            (_format_timestamp(op.end_time), f"{base} time end local format"),
+            (")", base)]
+    first_line = op.description.splitlines()[0] if op.description else ""
+    return separate(
+        [id_short, when, [(first_line, f"{base} description first_line")]],
+        labels=base,
+    )
+
+
+#: How a rebase that keeps each tree is told apart from one that does not.
+PRESERVED: Final = " (while preserving their content)"
+
+
 def _report_working_copy(settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace,
                          repo: pyjj.raw.ReadonlyRepo, commit: pyjj.raw.Commit,
                          stats: pyjj.raw.CheckoutStats) -> None:
     """jj's `print_updated_working_copy_stats`: where `@` moved to."""
-    bookmarks = _summary_bookmarks(repo)
-    with Formatter(sys.stderr, use_color(settings)) as fmt:
-        fmt.write("Working copy  (@) now at: ")
-        _write_lines(fmt, [[(text, f"commit {labels}".strip()) for text, labels
-                            in _commit_summary_spans(repo, settings, commit,
-                                                     bookmarks.get(commit.id.hex(), []))]])
-        for parent_id in commit.parent_ids:
-            parent = repo.get_commit(parent_id)
-            fmt.write("Parent commit (@-)      : ")
-            _write_lines(fmt, [[(text, f"commit {labels}".strip()) for text, labels
-                                in _commit_summary_spans(repo, settings, parent,
-                                                         bookmarks.get(parent.id.hex(), []))]])
+    status = Status(repo, settings)
+    status.commit("Working copy  (@) now at: ", commit)
+    for parent_id in commit.parent_ids:
+        status.commit("Parent commit (@-)      : ", repo.get_commit(parent_id))
     _print_checkout_stats(stats, commit.id.hex())
     if commit.has_conflict:
         with Formatter(sys.stderr, use_color(settings)) as fmt:
@@ -1392,6 +1498,7 @@ def _track_remote(args: argparse.Namespace, kind: Literal["bookmark", "tag"],
             print(f"Warning: {warning}", file=sys.stderr)
         apply = getattr(tx, f"git_{verb}_remote_{kind}")
         symbols = []
+        chosen: list[tuple[str, str]] = []
         for ref, remote, tracked in found.refs:
             symbol = pyjj.ref_names.symbol(ref, remote)
             if verb == "untrack" and remote == pyjj.ref_names.GIT_REMOTE:
@@ -1403,15 +1510,31 @@ def _track_remote(args: argparse.Namespace, kind: Literal["bookmark", "tag"],
             else:
                 apply(remote, ref)
                 symbols.append(symbol)
+                chosen.append((ref, remote))
         if not symbols:
             print("Nothing changed.", file=sys.stderr)
             return 0
         started = "Started" if verb == "track" else "Stopped"
         print(f"{started} tracking {len(symbols)} remote {kind}s.", file=sys.stderr)
         # Tracking adopts where the remote put the bookmark.
-        _finish(tx, f"{verb} remote {kind} {', '.join(symbols)}",
-                settings, ws, repo, fast_forward_only=False)
+        new_repo = _finish(tx, f"{verb} remote {kind} {', '.join(symbols)}",
+                           settings, ws, repo, fast_forward_only=False)
+        if new_repo is not None and (kind, verb) == ("bookmark", "track"):
+            _report_conflicted_bookmarks(new_repo, settings, chosen)
         return 0
+
+
+def _report_conflicted_bookmarks(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings,
+                                 tracked: Sequence[tuple[str, str]]) -> None:
+    """List each bookmark that tracking its remotes put in conflict."""
+    names = {name for name, _remote in tracked}
+    with Formatter(sys.stderr, use_color(settings)) as fmt:
+        for local in repo.bookmarks():
+            if local.name in names and local.has_conflict:
+                remotes = [(ref, local.target_ids) for ref in repo.remote_bookmarks()
+                           if (ref.name, ref.remote) in tracked and ref.name == local.name]
+                _print_ref(repo, settings, local, tracked=remotes, fmt=fmt)
+
 
 def _require_signing_backend(settings: pyjj.raw.UserSettings) -> int | None:
     """Refuse when no signing backend is configured.
@@ -1537,8 +1660,9 @@ def _any_of(ids: Iterable[pyjj.raw.CommitId]) -> str:
 def _insert_between(
         tx: pyjj.raw.Transaction, repo: pyjj.raw.ReadonlyRepo, new_parent_ids: Sequence[pyjj.raw.CommitId],
         new_child_ids: Sequence[pyjj.raw.CommitId], head_id: pyjj.raw.CommitId,
-) -> None:
-    """Hook the named children onto a commit inserted above them.
+) -> int:
+    """Hook the named children onto a commit inserted above them. Returns
+    how many it rebased.
 
     jj's rule, shared by `new` and `revert`: a child parent that is one of
     the insertion point's own parents gets replaced by the inserted
@@ -1562,6 +1686,7 @@ def _insert_between(
         if head_id.hex() not in seen:
             parents.append(head_id)
         tx.rebase(child, parents)
+    return len(new_child_ids)
 
 
 def _check_rewritable(tx: pyjj.raw.Transaction, settings: pyjj.raw.UserSettings, commits: Iterable[pyjj.raw.Commit | pyjj.raw.CommitId]) -> None:
@@ -1664,7 +1789,8 @@ def _advance_if_immutable(tx: pyjj.raw.Transaction, settings: pyjj.raw.UserSetti
 def _finish(tx: pyjj.raw.Transaction, description: str, settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace, base_repo: pyjj.raw.ReadonlyRepo, *,
             delete_abandoned_bookmarks: bool = False, restore_descendants: bool = False,
             rebase: bool = True, trial: argparse.Namespace | None = None,
-            fast_forward_only: bool = True, refusable: bool | None = None) -> None:
+            fast_forward_only: bool = True, refusable: bool | None = None,
+            report: Callable[[int], None] | None = None) -> pyjj.raw.ReadonlyRepo | None:
     """Commit the transaction, then mirror the real CLI's
     transaction-finish behavior: when a rewrite moved the working-copy
     commit (e.g. an abandon or rebase rebased it), update the on-disk
@@ -1682,6 +1808,10 @@ def _finish(tx: pyjj.raw.Transaction, description: str, settings: pyjj.raw.UserS
     `Flag.TRIAL`. Under `--dry-run` or `--abort-on-conflict` it may
     raise `TrialStop` instead of committing; see `_trial`.
 
+    `report` tells the user what the command did, once it is settled and
+    not a trial. It is given the number of descendants this rebased, and
+    replaces the line that counts them.
+
     A published trunk moves only forward (`pyjj.fast_forward`) unless
     `--allow-nonff` was passed. `fast_forward_only=False` is for the
     commands where the remote moved it (fetch, import, pull, track).
@@ -1690,16 +1820,18 @@ def _finish(tx: pyjj.raw.Transaction, description: str, settings: pyjj.raw.UserS
     observe the written operation. `refusable` (default:
     `fast_forward_only`) is false where the write records what a remote
     already did; `git push` passes it, since `pre_push` gated the send.
+
+    Returns the repository as written, or `None` when nothing changed.
     """
     if refusable is None:
         refusable = fast_forward_only
     if not tx.has_changes():
         print("Nothing changed.", file=sys.stderr)
-        return
+        return None
     num_rebased = 0
     if rebase:
         if restore_descendants:
-            tx.reparent_descendants()
+            num_rebased = tx.reparent_descendants()
         else:
             num_rebased = tx.rebase_descendants(
                 delete_abandoned_bookmarks=delete_abandoned_bookmarks)
@@ -1720,16 +1852,17 @@ def _finish(tx: pyjj.raw.Transaction, description: str, settings: pyjj.raw.UserS
         _trial(tx, settings, base_repo,
                dry_run=getattr(trial, "dry_run", False),
                abort_on_conflict=getattr(trial, "abort_on_conflict", False))
-    if num_rebased:
-        print(f"Rebased {num_rebased} descendant commits.", file=sys.stderr)
+    if report is None:
+        Status(tx, settings).rebased(num_rebased, PRESERVED if restore_descendants else "")
+    else:
+        report(num_rebased)
     with ws.git_import_export_lock():
         new_repo = _finish_locked(tx, description, settings, ws, base_repo)
-    if not _INTEGRATE:
-        return
-    if pyjj.extensions.has_hooks(pyjj.HookPoint.AFTER_WRITE, settings):
+    if _INTEGRATE and pyjj.extensions.has_hooks(pyjj.HookPoint.AFTER_WRITE, settings):
         context = pyjj.WriteContext(settings, ws, hooks, description=description,
                                     base=base_repo, after=new_repo, refusable=False)
         _run_hooks(pyjj.HookPoint.AFTER_WRITE, context, written=True)
+    return new_repo
 
 
 def _finish_locked(tx: pyjj.raw.Transaction, description: str,
@@ -1931,7 +2064,7 @@ def _run_diff_tool(settings: pyjj.raw.UserSettings, tool: str, before: FileBytes
         except subprocess.CalledProcessError as e:
             raise CommandError(
                 "Failed to edit diff\n"
-                f"Caused by: Tool exited with exit status: {e.returncode} "
+                f"Caused by: Tool exited with {exit_status(e.returncode)} "
                 "(run with --debug to see the exact invocation)") from None
 
         selections: dict[str, bytes | None] = {}
@@ -1951,6 +2084,13 @@ def _selection_is_empty(selections: FileBytes, before: FileBytes) -> bool:
         if content != before.get(rel):
             return False
     return True
+
+def exit_status(returncode: int) -> str:
+    """Rust's `ExitStatus`, as jj's messages print it."""
+    if returncode < 0:
+        return f"signal: {-returncode}"
+    return f"exit status: {returncode}"
+
 
 def _merge_marker_len(materialized: bytes) -> int:
     """The marker length jj would have chosen to render this conflict
@@ -2005,12 +2145,9 @@ def _run_merge_tool(settings: pyjj.raw.UserSettings, tool: str, sides: Mapping[s
         ]
         proc = subprocess.run(argv)
         if proc.returncode != 0:
-            # Mirrors upstream's ToolAborted: a failing tool aborts the
-            # whole command before anything is written.
-            raise CommandError(
-                f"Tool exited with status {proc.returncode}, "
-                "but did not produce a valid resolution"
-            )
+            # jj's `ExternalToolError::ToolAborted`.
+            raise CommandError(f"Tool exited with {exit_status(proc.returncode)} "
+                               "(run with --debug to see the exact invocation)")
         return Path(variables["$output"]).read_bytes()
 
 
@@ -2656,19 +2793,13 @@ def _bookmarks_by_commit(repo: pyjj.raw.ReadonlyRepo, remotes: bool = False) -> 
     return by_commit
 
 
-def _summary_bookmarks(repo: pyjj.raw.ReadonlyRepo,
-                       local: Sequence[pyjj.raw.Bookmark] | None = None,
-                       ) -> dict[str, list[str]]:
+def _summary_bookmarks(repo: ReadableRepo) -> dict[str, list[str]]:
     """jj's `bookmarks` keyword per commit, keyed by hex commit id: the
     local bookmarks, and each remote one unless it is tracked and at the
     local one's target. An untracked `main@origin` shows even where
     `main` points too.
-
-    `local` overrides the repository's local bookmarks, for a summary
-    printed mid-transaction.
     """
-    if local is None:
-        local = repo.bookmarks()
+    local = repo.bookmarks()
     by_name = {b.name: b for b in local}
     local_targets = {b.name: list(b.target_ids) for b in local}
     remotes: dict[str, list[pyjj.raw.RemoteBookmark]] = {}
@@ -2714,7 +2845,7 @@ def _short_id_spans(hex_str: str, shortest_len: int, kind: str) -> list[Span]:
     return spans
 
 
-def _is_empty(repo: pyjj.raw.ReadonlyRepo, commit: pyjj.raw.Commit) -> bool:
+def _is_empty(repo: ReadableRepo, commit: pyjj.raw.Commit) -> bool:
     """Whether a commit changes nothing, the way jj's `empty()` decides.
 
     `Commit.is_empty()` answers `False` for a parentless commit, since
@@ -3048,7 +3179,7 @@ def _commit_body_spans(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSetti
     return separate(parts)
 
 
-def _commit_summary_spans(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, commit: pyjj.raw.Commit, bookmarks: Sequence[str] | None = None) -> list[Span]:
+def _commit_summary_spans(repo: ReadableRepo, settings: pyjj.raw.UserSettings, commit: pyjj.raw.Commit, bookmarks: Sequence[str] | None = None) -> list[Span]:
     """One commit as jj's `commit_summary` template renders it, in the
     labelled pieces jj colours it in.
 
@@ -3132,7 +3263,7 @@ def _commit_summary_spans(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSe
     return spans
 
 
-def _commit_summary(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, commit: pyjj.raw.Commit, bookmarks: Sequence[str] | None = None) -> str:
+def _commit_summary(repo: ReadableRepo, settings: pyjj.raw.UserSettings, commit: pyjj.raw.Commit, bookmarks: Sequence[str] | None = None) -> str:
     """`_commit_summary_spans` as plain text."""
     return "".join(
         text for text, _ in

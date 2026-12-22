@@ -9,9 +9,9 @@ import pyjj
 
 from ..common import (
     _finish,
-    _may_update_working_copy,
+    Status,
     command,
-    report_git_import,
+    report_fetched,
     write_tx,
 )
 
@@ -22,10 +22,10 @@ if TYPE_CHECKING:
 def git_import(args: argparse.Namespace) -> int:
     """`jj git import` — update repo with changes from the underlying Git repo."""
     with write_tx(args) as (settings, ws, repo, tx):
-        if _may_update_working_copy() and ws.is_colocated():
+        if not args.ignore_working_copy and ws.is_colocated():
             # Loading it imported already.
             print("No import needed in colocated workspaces.", file=sys.stderr)
             return 0
-        report_git_import(tx.git_import_refs())
+        report_fetched(Status(tx, settings), tx.git_import_refs())
         _finish(tx, "import git refs", settings, ws, repo, fast_forward_only=False)
         return 0

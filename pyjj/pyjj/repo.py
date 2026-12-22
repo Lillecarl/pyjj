@@ -35,6 +35,7 @@ from . import bookmark_moves as _bookmark_moves
 from . import colocation as _colocation
 from . import converge as _converge
 from . import create as _create
+from . import remotes as _remotes
 from . import extensions as _extensions
 from . import fix as _fix
 from . import hunk as _hunk
@@ -642,7 +643,7 @@ class Repo:
         Paths are relative to the workspace root."""
         self._check_live("untrack")
         chosen = [paths] if isinstance(paths, str) else list(paths)
-        _, added_back = self.workspace.untrack_paths(self.settings, chosen)
+        _, added_back, _rebased = self.workspace.untrack_paths(self.settings, chosen)
         if added_back:
             raise _session.PyjjError(
                 f"'{added_back[0]}' is not ignored; files that are not ignored "
@@ -682,22 +683,25 @@ class Repo:
         return {name: Remote(name, url, push_url) for name, url, push_url in sorted(urls)}
 
     def add_remote(self, name: str, url: str, *, push_url: str | None = None) -> None:
-        """`jj git remote add NAME URL`, as its own operation."""
+        """`jj git remote add NAME URL`, as its own operation. A local
+        path is read relative to the current directory."""
         self._on_remotes("add_remote", f"add git remote {name}",
-                         lambda tx: tx.git_add_remote(name, url, push_url=push_url))
+                         lambda tx: _remotes.add(tx, self.raw, name, url, push_url))
 
     def remove_remote(self, name: str) -> None:
         """`jj git remote remove NAME`, as its own operation. The
-        remote's bookmarks and tags go with it. jj refuses a remote whose
+        remote's bookmarks and tags go with it, and so do its settings in
+        the repo config. jj refuses a remote whose
         Git config holds more than it writes, such as a push URL."""
         self._on_remotes("remove_remote", f"remove git remote {name}",
-                         lambda tx: tx.git_remove_remote(name))
+                         lambda tx: _remotes.remove(tx, self.workspace, name))
 
     def rename_remote(self, old: str, new: str) -> None:
         """`jj git remote rename OLD NEW`, as its own operation. The
-        remote's bookmarks and tags follow it."""
+        remote's bookmarks and tags follow it, and so do its settings in
+        the repo config."""
         self._on_remotes("rename_remote", f"rename git remote {old} to {new}",
-                         lambda tx: tx.git_rename_remote(old, new))
+                         lambda tx: _remotes.rename(tx, self.workspace, old, new))
 
     def set_remote_url(self, name: str, url: str | None = None, *,
                        push_url: str | None = None) -> None:
@@ -706,7 +710,7 @@ class Repo:
         if url is None and push_url is None:
             raise TypeError("set_remote_url needs url, push_url or both")
         self._on_remotes("set_remote_url", f"set git remote {name} URL",
-                         lambda tx: tx.git_set_remote_urls(name, url=url, push_url=push_url))
+                         lambda tx: _remotes.set_urls(tx, name, url, push_url))
 
     def _fresh(self) -> _session.Repo:
         # A Workspace caches the Git config, remotes included, for its
@@ -715,7 +719,7 @@ class Repo:
                              self.settings)
 
     def _on_remotes(self, verb: str, description: str,
-                    change: Callable[[_bindings.Transaction], None]) -> None:
+                    change: Callable[[_bindings.Transaction], object]) -> None:
         self._check_live(verb)
         fresh = self._fresh()
         with fresh.atomic(description) as atomic:
@@ -740,11 +744,11 @@ class Repo:
         with fresh.atomic(f"fetch from git remote(s) {remote}",
                           allow_conflicts=True, allow_nonff=True, refusable=False) as atomic:
             stats = atomic.transaction.git_fetch(
-                self.settings, remote, None if bookmarks is None else list(bookmarks),
+                self.settings, [remote], None if bookmarks is None else list(bookmarks),
                 None if tags is None else list(tags), tracked=tracked)
         self.reload()
         return Fetched(remote, tuple(stats.failed_ref_names),
-                       stats.abandoned_commits, stats.rewritten_commits)
+                       len(stats.abandoned_commits), stats.rewritten_commits)
 
     def import_git_refs(self) -> Imported:
         """`jj git import`, as its own operation: take in what Git's refs
@@ -757,7 +761,7 @@ class Repo:
                                 refusable=False) as atomic:
             stats = atomic.transaction.git_import_refs()
         self.reload()
-        return Imported(tuple(stats.failed_ref_names), stats.abandoned_commits,
+        return Imported(tuple(stats.failed_ref_names), len(stats.abandoned_commits),
                         stats.rewritten_commits)
 
     def export_git_refs(self) -> Exported:

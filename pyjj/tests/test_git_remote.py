@@ -138,8 +138,10 @@ def repo_with_remote(workspace, repo, settings, bare_remote_with_commit):
 
 def test_fetch_imports_remote_bookmark(repo_with_remote, settings):
     tx = repo_with_remote.start_transaction(settings)
-    stats = tx.git_fetch(settings, "origin", ["main"])
-    assert stats.changed_remote_bookmarks == 1
+    stats = tx.git_fetch(settings, ["origin"], ["main"])
+    (changed,) = stats.changed_remote_bookmarks
+    assert (changed.name, changed.remote, changed.change, changed.tracked) == (
+        "main", "origin", "new", False)
     assert stats.failed_ref_names == []
 
     new_repo = tx.commit("fetch")
@@ -170,7 +172,7 @@ def test_fetch_releases_the_gil_while_git_runs(repo_with_remote, settings, tmp_p
     beater.start()
     try:
         start = time.monotonic()
-        tx.git_fetch(slow, "origin", ["main"])
+        tx.git_fetch(slow, ["origin"], ["main"])
         elapsed = time.monotonic() - start
     finally:
         stop.set()
@@ -182,13 +184,13 @@ def test_fetch_releases_the_gil_while_git_runs(repo_with_remote, settings, tmp_p
 
 def test_fetch_nonexistent_branch_changes_nothing(repo_with_remote, settings):
     tx = repo_with_remote.start_transaction(settings)
-    stats = tx.git_fetch(settings, "origin", ["does-not-exist"])
-    assert stats.changed_remote_bookmarks == 0
+    stats = tx.git_fetch(settings, ["origin"], ["does-not-exist"])
+    assert stats.changed_remote_bookmarks == []
 
 
 def test_track_after_fetch_creates_local_bookmark(repo_with_remote, settings):
     tx = repo_with_remote.start_transaction(settings)
-    tx.git_fetch(settings, "origin", ["main"])
+    tx.git_fetch(settings, ["origin"], ["main"])
     tx.git_track_remote_bookmark("origin", "main")
     new_repo = tx.commit("fetch + track")
 
@@ -204,7 +206,7 @@ def test_untrack_keeps_local_bookmark_but_stops_future_sync(repo_with_remote, se
     # bookmark going forward" - it doesn't delete the local bookmark, which
     # keeps whatever position it already had (matches `jj bookmark untrack`).
     tx = repo_with_remote.start_transaction(settings)
-    tx.git_fetch(settings, "origin", ["main"])
+    tx.git_fetch(settings, ["origin"], ["main"])
     tx.git_track_remote_bookmark("origin", "main")
     tracked = tx.get_bookmark("main")
 
@@ -216,7 +218,7 @@ def test_untrack_keeps_local_bookmark_but_stops_future_sync(repo_with_remote, se
 
 def test_push_bookmark_delivers_to_remote(repo_with_remote, settings, bare_remote_with_commit):
     tx = repo_with_remote.start_transaction(settings)
-    tx.git_fetch(settings, "origin", ["main"])
+    tx.git_fetch(settings, ["origin"], ["main"])
     tx.git_track_remote_bookmark("origin", "main")
     repo2 = tx.commit("fetch + track")
 

@@ -100,6 +100,6 @@ def test_a_new_workspace_copies_the_sparse_patterns(workspace, settings, tmp_pat
     workspace.set_sparse_patterns(["dir"])
     second = tmp_path.parent / (tmp_path.name + "-sparse-copy")
     second.mkdir()
-    new_ws, _repo = workspace.add_workspace(settings, str(second))
+    new_ws, _repo, _stats = workspace.add_workspace(settings, str(second))
     assert new_ws.sparse_patterns() == ["dir"]
     assert not (second / "top.txt").exists()

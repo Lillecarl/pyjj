@@ -106,12 +106,15 @@ def subdirectory(workspace_root: str, cwd: str | os.PathLike[str]) -> str:
         return ""
 
 
-def execute(workspace: Workspace, commits: Iterable[Commit],
+def execute(workspace: Workspace, commits: Sequence[Commit],
             command: Sequence[str] | Callable[[Path, Commit], bool | None], *,
             jobs: int = 1, clean: bool = False, sparse: list[str] | None = None,
             subdir: str = "", keep_changes: bool = False,
             capture: bool = True) -> Generator[Outcome]:
     """Run `command` in a checkout of each commit, one at a time.
+
+    `commits` come children first, as a revset yields them, and run
+    parents first.
 
     `command` is an argv, run with stdin closed and `JJ_WORKSPACE_ROOT`,
     `JJ_CHANGE_ID` and `JJ_COMMIT_ID` set, or a Python function. Output
@@ -120,7 +123,7 @@ def execute(workspace: Workspace, commits: Iterable[Commit],
     command cannot start.
     """
     pool = _bindings.RunPool(workspace.repo_path, jobs, clean=clean, sparsity=sparse)
-    for commit in commits:
+    for commit in reversed(commits):
         slot = pool.acquire(commit)
         try:
             where = Path(slot.working_copy_dir, subdir)

@@ -52,5 +52,5 @@ def test_workspace_repr_contains_root(workspace):
 
 
 def test_add_workspace_records_the_new_workspace_on_its_operation(workspace, settings, tmp_path):
-    _ws, repo = workspace.add_workspace(settings, str(tmp_path / "second"))
+    _ws, repo, _stats = workspace.add_workspace(settings, str(tmp_path / "second"))
     assert repo.operation.workspace_name == "second"

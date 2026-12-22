@@ -11,9 +11,10 @@ import pyjj
 from ..common import (
     CommandError,
     _check_rewritable,
+    Status,
     _finish,
     _resolve_all,
-    complete_newline,
+    join_message_paragraphs,
     print_error,
     write_tx,
 )
@@ -38,7 +39,7 @@ def metaedit(args: argparse.Namespace) -> int:
                               else _parse_timestamp(args.author_timestamp)),
             update_author_timestamp=args.update_author_timestamp,
             description=(None if args.message is None
-                         else "\n".join(complete_newline(p) for p in args.message)),
+                         else join_message_paragraphs(args.message)),
             update_change_id=args.update_change_id,
             force_rewrite=args.force_rewrite)
         with write_tx(args) as (settings, ws, repo, tx):
@@ -51,12 +52,16 @@ def metaedit(args: argparse.Namespace) -> int:
             union = " | ".join(c.id.hex() for c in targets)
             walk = repo.revset(settings, f"descendants({union})")
             outcome = pyjj.metaedit.rewrite(tx, settings, repo, targets, walk, edit)
-            if outcome.modified:
-                print(f"Modified {len(outcome.modified)} commits", file=sys.stderr)
-            if outcome.reparented:
-                print(f"Rebased {outcome.reparented} descendant commits.", file=sys.stderr)
+
+            def report(rebased: int) -> None:
+                status = Status(tx, settings)
+                if outcome.modified:
+                    status.line(f"Modified {len(outcome.modified)} commits:")
+                    status.commits(list(outcome.modified.values()))
+                status.rebased(outcome.reparented + rebased)
+
             _finish(tx, pyjj.metaedit.description([c.id.hex() for c in targets]),
-                    settings, ws, repo)
+                    settings, ws, repo, report=report)
             return 0
     except (pyjj.JjError, CommandError) as e:
         print_error(e)

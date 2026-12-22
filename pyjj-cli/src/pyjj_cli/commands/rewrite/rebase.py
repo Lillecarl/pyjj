@@ -9,10 +9,12 @@ import pyjj
 
 from ..common import (
     CommandError,
+    Status,
     _check_rewritable,
     _commit_location,
     _finish,
     _resolve_all,
+    _resolve_in_arg_order,
     command,
     write_tx,
 )
@@ -40,7 +42,7 @@ def rebase(args: argparse.Namespace) -> int:
             target_commit_ids = [c.id for c in targets]
             target_root_ids = []
         elif sources:
-            roots = _resolve_all(repo, settings, sources)
+            roots = _resolve_in_arg_order(repo, settings, sources)
             target_root_ids = [c.id for c in roots]
             target_commit_ids = []
         else:  # branches
@@ -61,10 +63,10 @@ def rebase(args: argparse.Namespace) -> int:
 
         if branches:
             target_root_ids = _branch_roots(repo, settings, branches, new_parent_ids)
-            if not target_root_ids:
-                print("Nothing changed.", file=sys.stderr)
-                return 0
             _check_rewritable(tx, settings, target_root_ids)
+        if not (target_commit_ids or target_root_ids):
+            print("No revisions to rebase.", file=sys.stderr)
+            return 0
 
         if args.ontos or args.destinations:
             _check_destinations(repo, settings, target_commit_ids,
@@ -79,9 +81,23 @@ def rebase(args: argparse.Namespace) -> int:
             keep_divergent=getattr(args, "keep_divergent", False),
             simplify_parents=getattr(args, "simplify_parents", False))
         if not getattr(args, "dry_run", False):
+            if stats.abandoned_divergent:
+                status = Status(repo, settings)
+                status.line(f"Abandoned {len(stats.abandoned_divergent)} divergent commits "
+                            "that were already present in the destination:")
+                status.commits(stats.abandoned_divergent)
             _print_move_commits_stats(stats)
-        _finish(tx, "rebase commit", settings, ws, repo, trial=args)
+        _finish(tx, _description(target_commit_ids, target_root_ids), settings, ws, repo, trial=args)
         return 0
+
+
+def _description(commit_ids: list[pyjj.raw.CommitId], root_ids: list[pyjj.raw.CommitId]) -> str:
+    if len(root_ids) == 1:
+        return f"rebase commit {root_ids[0].hex()} and descendants"
+    if root_ids:
+        return f"rebase {len(root_ids)} commits and their descendants"
+    first, *others = commit_ids
+    return f"rebase commit {first.hex()}" + (f" and {len(others)} more" if others else "")
 
 
 def _print_move_commits_stats(stats: pyjj.raw.MoveCommitsStats) -> None:

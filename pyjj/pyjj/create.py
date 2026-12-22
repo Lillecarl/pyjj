@@ -19,13 +19,22 @@ import pyjj_bindings as _bindings
 
 from .config_files import config_path, read_config, set_key, write_config
 from .ref_names import symbol as ref_symbol
+from .remotes import absolute_url
 from .session import PyjjError
 from .workspaces import ignore_jj_dir
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
-    from pyjj_bindings import ReadonlyRepo, UserSettings, Workspace
+    from pyjj_bindings import (
+        CheckoutStats,
+        GitExportStats,
+        GitImportStats,
+        ReadonlyRepo,
+        SnapshotStats,
+        UserSettings,
+        Workspace,
+    )
 
 #: A Git object format: jj's ``--object-hash``.
 ObjectHash = Literal["sha1", "sha256"]
@@ -51,11 +60,21 @@ class Created:
     trunk: str | None
     #: Why `.jj/.gitignore` could not be written, if it could not.
     gitignore_error: OSError | None
+    #: What came in from the backing repository or the remote; `None`
+    #: when there was none.
+    imported: GitImportStats | None = None
+    #: Whether that made an operation of its own.
+    import_recorded: bool = False
+    #: The files written for `@`, when it moved onto a branch.
+    checkout: CheckoutStats | None = None
+    #: `init` only: what a colocated repository got back.
+    exported: GitExportStats | None = None
+    #: `init` only: what the directory already held.
+    snapshot: SnapshotStats | None = None
     #: `init` only: the colocated repository sits inside a Git worktree.
     in_worktree: bool = False
-    #: `clone` only: the object format of a second attempt, after the
-    #: remote refused the first.
-    retried_hash: ObjectHash | None = None
+    #: `clone` only: branches named exactly that the remote does not have.
+    missing_branches: tuple[str, ...] = ()
 
 
 def write_repo_presets(
@@ -140,20 +159,25 @@ def init(
     workspace, repo = _bindings.Workspace.init_external_git(settings, str(root), str(git_dir))
     colocated = workspace.is_colocated()
     tx = repo.start_transaction(settings, args)
-    tx.git_import_refs()
+    imported = tx.git_import_refs()
     tx.rebase_descendants()
-    if colocated:
-        tx.git_export_refs()
-    repo = tx.commit("import git refs")
-    if colocated:
-        # The snapshot imports git's HEAD, putting `@` on it.
-        repo, _stats = _bindings.Workspace.load(settings, str(root)).snapshot(settings, args)
-    else:
-        repo = _check_out_git_head(settings, workspace.workspace_name, root, git_dir, repo, args)
+    exported = None
+    recorded = tx.has_changes()
+    if recorded:
+        if colocated:
+            exported = tx.git_export_refs()
+        tx.commit("import git refs")
     gitignore_error = _ignore(workspace)
+    # In a colocated repository this imports git's HEAD, putting `@` on it.
+    workspace = _bindings.Workspace.load(settings, str(root))
+    repo, snapshot = workspace.snapshot(settings, args)
+    checkout = None
+    if not colocated:
+        repo, checkout = _check_out_git_head(settings, workspace, repo, args)
     head = _remote_head(git_dir)
     trunk = None if head is None else write_repo_presets(workspace, head[0], trunk=head[1])
-    return Created(workspace, repo, trunk, gitignore_error,
+    return Created(workspace, repo, trunk, gitignore_error, imported=imported,
+                   import_recorded=recorded, checkout=checkout, exported=exported, snapshot=snapshot,
                    in_worktree=colocated and (root / ".git").is_file())
 
 
@@ -175,12 +199,23 @@ def clone(
     tags: Sequence[str] | None = None,
     depth: int | None = None,
     object_hash: ObjectHash | None = None,
+    args: str | None = None,
+    on_attempt: Callable[[Path, ObjectHash | None], object] | None = None,
+    on_message: Callable[[str, str], object] | None = None,
 ) -> Created:
     """`jj git clone`. `destination` defaults to a directory named after
     `source` in the current one, and must be missing or empty.
     `branches` and `tags` narrow what is fetched, then and later.
     Without `object_hash`, a remote in the other object format is
-    cloned again in that format."""
+    cloned again in that format. A `source` that is a local path is read
+    relative to the current directory. `args` is the command line to
+    record on the operations.
+
+    `on_attempt` is called before each fetch with the new workspace's
+    root, and with the object format when this is the second attempt.
+    `on_message` gets what ``"git"`` and the ``"remote"`` say meanwhile,
+    a line at a time."""
+    source = absolute_url(source)
     if destination is None:
         name = destination_for_source(source)
         if name is None:
@@ -189,33 +224,36 @@ def clone(
     root = Path(destination).resolve()
     root.mkdir(parents=True, exist_ok=True)
     if any(root.iterdir()):
-        raise CreateRefused(f"destination path exists and is not an empty directory: {root}")
+        raise CreateRefused("Destination path exists and is not an empty directory")
     if colocate is None:
         colocate = colocate_default(settings)
 
-    def attempt(hash_: ObjectHash | None) -> tuple[Workspace, ReadonlyRepo, str | None]:
+    def attempt(hash_: ObjectHash | None, *, retried: bool = False) -> _bindings.GitClone:
+        if on_attempt is not None:
+            on_attempt(root, hash_ if retried else None)
         return _bindings.Workspace.clone_git(
             settings, source, str(root), remote_name=remote, colocate=colocate,
             branches=list(branches or []) or None, tags=list(tags or []) or None,
-            depth=depth, object_hash=hash_)
+            depth=depth, object_hash=hash_, args=args, on_message=on_message)
 
-    retried: ObjectHash | None = None
     try:
-        workspace, repo, trunk = attempt(object_hash)
+        made = attempt(object_hash)
     except _bindings.GitObjectFormatMismatchError:
         if object_hash is not None:
             raise
         # There are only two object formats, so the remote uses the other.
         tried = settings.get_string("git.object-hash") or "sha1"
-        retried = "sha256" if tried == "sha1" else "sha1"
-        workspace, repo, trunk = attempt(retried)
-    gitignore_error = _ignore(workspace)
+        made = attempt("sha256" if tried == "sha1" else "sha1", retried=True)
+    gitignore_error = _ignore(made.workspace)
     specific = branches is not None or tags is not None
     symbol = write_repo_presets(
-        workspace, remote, trunk=trunk,
+        made.workspace, remote, trunk=made.trunk,
         fetch_bookmarks=list(branches or []) if specific else None,
         fetch_tags=list(tags or []) if specific else None)
-    return Created(workspace, repo, symbol, gitignore_error, retried_hash=retried)
+    return Created(made.workspace, made.repo, symbol, gitignore_error,
+                   imported=made.imported, import_recorded=made.import_recorded,
+                   checkout=made.checkout,
+                   missing_branches=tuple(made.missing_branches))
 
 
 def _ignore(workspace: Workspace) -> OSError | None:
@@ -245,28 +283,16 @@ def _remote_head(git_dir: Path) -> tuple[str, str] | None:
     return None
 
 
-def _check_out_git_head(settings: UserSettings, workspace_name: str, root: Path,
-                        git_dir: Path, repo: ReadonlyRepo, args: str | None) -> ReadonlyRepo:
-    """Move a fresh external init onto a child of the git HEAD commit.
-
-    Real init checks the git HEAD out, so `@` is an empty commit on top
-    of whatever the backing repo had checked out, with its files on
-    disk. An unborn or detached HEAD keeps the fresh working copy, as in
-    jj: resolving a raw sha to its imported commit has no binding.
-    """
-    head = _git(git_dir, "symbolic-ref", "-q", "HEAD")
-    ref = head.stdout.strip()
-    if head.returncode != 0 or not ref.startswith("refs/heads/"):
-        return repo
-    bookmark = repo.get_bookmark(ref.removeprefix("refs/heads/"))
-    if bookmark is None or bookmark.has_conflict or not bookmark.target_ids:
-        return repo
+def _check_out_git_head(settings: UserSettings, workspace: Workspace, repo: ReadonlyRepo,
+                        args: str | None) -> tuple[ReadonlyRepo, CheckoutStats | None]:
+    """Put `@` on a new commit on top of what the backing repository has
+    checked out, with its files on disk. An unborn HEAD keeps `@`."""
     tx = repo.start_transaction(settings, args)
-    child = tx.new_commit(settings, [bookmark.target_ids[0]]).write(repo)
-    tx.edit(workspace_name, child)
+    head = tx.git_import_head_commit()
+    if head is None:
+        return repo, None
+    child = tx.new_commit(settings, [head.id]).write(repo)
+    tx.edit(workspace.workspace_name, child)
     tx.rebase_descendants()
-    tx.commit("import git head")
-    fresh = _bindings.Workspace.load(settings, str(root))
-    fresh_repo = fresh.load_at_head()
-    fresh.check_out(fresh_repo, fresh_repo.get_commit(child.id))
-    return fresh.load_at_head()
+    repo = tx.commit("import git head")
+    return repo, workspace.check_out(repo, repo.get_commit(child.id))

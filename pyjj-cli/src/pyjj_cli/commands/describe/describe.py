@@ -8,65 +8,72 @@ from typing import TYPE_CHECKING
 import pyjj
 
 from ..common import (
+    Status,
     _check_rewritable,
     _finish,
     _resolve_all,
-    _resolve_one,
+    _run_bulk_editor,
     _run_editor,
     command,
+    complete_newline,
     join_message_paragraphs,
     write_tx,
 )
 
 if TYPE_CHECKING:
     import argparse
+    from collections.abc import Sequence
 
-@command(catch=(pyjj.WorkspaceLoadError, pyjj.RepoLoadError,))
+
+@command
 def describe(args: argparse.Namespace) -> int:
+    """`jj describe`: every revision gets the message, or its own section
+    in one editor buffer."""
     with write_tx(args) as (settings, ws, repo, tx):
-        revsets = list(args.revisions_pos or [])
-        if args.revisions_opt:
-            revsets.extend(args.revisions_opt)
-
-        if args.stdin:
-            description = sys.stdin.read()
-        elif args.messages and not getattr(args, "editor", False):
-            description = join_message_paragraphs(args.messages)
-        elif len(revsets) <= 1:
-            # Bare `describe` (or a single revision): the editor path.
-            # `--editor` forces it even with `-m`, pre-filled with the
-            # message instead of the existing description.
-            base_commit = _resolve_one(repo, settings, revsets[0] if revsets else "@")
-            if args.messages:
-                prefill = join_message_paragraphs(args.messages)
-            else:
-                prefill = base_commit.description
-            description = _run_editor(settings, prefill)
-        else:
-            print("Error: bulk description editing is not supported; pass -m "
-                  "or --stdin", file=sys.stderr)
-            return 2
-
-        if not revsets:
-            revsets = ["@"]
-
-        targets = _resolve_all(repo, settings, revsets)
+        revsets = [*(args.revisions_pos or []), *(args.revisions_opt or [])]
+        targets = _resolve_all(repo, settings, revsets or ["@"])
+        _check_rewritable(tx, settings, targets)
         if not targets:
-            print("No revisions to describe.")
+            print("No revisions to describe.", file=sys.stderr)
             return 0
 
-        _check_rewritable(tx, settings, targets)
-        new_wc_id = None
-        wc_id = repo.view().get(ws.workspace_name)
-        for commit in targets:
-            builder = (
-                tx.rewrite_commit(settings, commit)
-                .set_description(description)
-            )
-            new_commit = builder.write(repo)
-            if commit.id.hex() == wc_id:
-                new_wc_id = new_commit.id
-        if new_wc_id is not None:
-            tx.set_wc_commit(ws.workspace_name, new_wc_id)
-        _finish(tx, f"describe commit {targets[0].id.hex()}", settings, ws, repo)
+        shared = _shared_description(args)
+        descriptions = {commit.id.hex(): commit.description if shared is None else shared
+                        for commit in targets}
+        if shared is None or args.editor:
+            descriptions = _edit(settings, targets, descriptions)
+
+        union = " | ".join(descriptions)
+        outcome = pyjj.metaedit.describe(tx, settings, repo, descriptions,
+                                         repo.revset(settings, f"descendants({union})"))
+
+        def report(rebased: int) -> None:
+            status = Status(tx, settings)
+            if len(outcome.modified) > 1:
+                status.line(f"Updated {len(outcome.modified)} commits.")
+            status.rebased(outcome.reparented + rebased)
+
+        first = targets[0].id.hex()
+        _finish(tx, f"describe commit {first}" if len(targets) == 1
+                else f"describe commit {first} and {len(targets) - 1} more",
+                settings, ws, repo, report=report)
         return 0
+
+
+def _shared_description(args: argparse.Namespace) -> str | None:
+    if args.stdin:
+        return complete_newline(sys.stdin.read())
+    return join_message_paragraphs(args.messages) if args.messages else None
+
+
+def _edit(settings: pyjj.raw.UserSettings, targets: Sequence[pyjj.raw.Commit],
+          descriptions: dict[str, str]) -> dict[str, str]:
+    """`descriptions` as the user leaves them in the editor."""
+    if len(targets) == 1:
+        (key, text), = descriptions.items()
+        return {key: _run_editor(settings, text)}
+    # Parents first, each under its short id.
+    keys = {key[:12]: key for key in reversed(descriptions)}
+    edited = _run_bulk_editor(settings, [(short, None, descriptions[key])
+                                         for short, key in keys.items()])
+    return {keys[short]: text for short, text in edited.items()}

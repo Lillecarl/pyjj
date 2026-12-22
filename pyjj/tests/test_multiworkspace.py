@@ -24,7 +24,7 @@ def test_add_workspace_creates_independent_working_copy(workspace, repo, setting
     base = repo.resolve_single(settings, "@")
 
     second_dir = tmp_path / "second"
-    second_ws, second_repo = workspace.add_workspace(settings, str(second_dir))
+    second_ws, second_repo, _stats = workspace.add_workspace(settings, str(second_dir))
 
     assert second_ws.workspace_name == "second"
     assert second_ws.workspace_root == str(second_dir)
@@ -44,7 +44,7 @@ def test_add_workspace_with_explicit_name_and_revisions(workspace, repo, setting
     base = repo.resolve_single(settings, "@")
 
     dest = tmp_path / "third"
-    third_ws, third_repo = workspace.add_workspace(
+    third_ws, third_repo, _stats = workspace.add_workspace(
         settings, str(dest), name="custom-name", revision_ids=[base.id]
     )
 

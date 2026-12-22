@@ -103,7 +103,7 @@ def test_a_written_config_directory_carries_its_metadata(repo_with_topics):
         "without this jj treats the directory as absent")
 
     import pyjj
-    recorded = pyjj.raw.repo_config_repo_path(str(dirs[0]))
+    recorded = pyjj.raw.config_dir_owner(str(dirs[0]))
     assert recorded == str(root / ".jj" / "repo")
 
 

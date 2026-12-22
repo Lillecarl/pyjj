@@ -18,6 +18,7 @@ use pyo3::prelude::*;
 
 use jj_lib::backend::{ChangeId, CommitId};
 use jj_lib::evolution::accumulate_predecessors;
+use jj_lib::graph::{GraphEdgeType, TopoGroupedGraph};
 use jj_lib::op_store::{RefTarget, RemoteRefState};
 use jj_lib::refs::{diff_named_commit_ids, diff_named_ref_targets, diff_named_remote_refs};
 use jj_lib::repo::{ReadonlyRepo, Repo};
@@ -90,6 +91,10 @@ pub struct PyRefChange {
 #[derive(Clone)]
 pub struct PyOperationDiff {
     changes: Vec<PyModifiedChange>,
+    /// The graph `jj op diff` draws: a row for each of `changes`, by its
+    /// new commit or else the abandoned one, grouped by branch. Only
+    /// edges among them are listed.
+    graph: Vec<crate::graph::PyGraphNode>,
     elided_newly_visible: (usize, Option<usize>),
     elided_newly_hidden: (usize, Option<usize>),
     changed_working_copies: Vec<PyRefChange>,
@@ -335,6 +340,11 @@ pub fn operation_diff(
             }
         }
         drop(stream);
+        let grouped = TopoGroupedGraph::new(ordered.stream_graph(), |id| id);
+        let graph = crate::graph::collect_nodes(&store, &keep_alive, grouped.stream(), None, |edge| {
+            edge.edge_type != GraphEdgeType::Missing
+        })
+        .await?;
 
         let mut changed_working_copies = Vec::new();
         for (name, (from_id, to_id)) in diff_named_commit_ids(
@@ -426,6 +436,7 @@ pub fn operation_diff(
 
         Ok(PyOperationDiff {
             changes: modified,
+            graph,
             elided_newly_visible,
             elided_newly_hidden,
             changed_working_copies,

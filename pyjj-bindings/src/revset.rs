@@ -16,7 +16,7 @@ use jj_lib::revset::{
 use jj_lib::ui_path::RepoPathUiConverter;
 
 use crate::commit::{PyCommit, PyReadonlyRepo};
-use crate::errors::{map_revset_eval_err, map_revset_parse_err};
+use crate::errors::map_revset_eval_err;
 use crate::settings::PyUserSettings;
 
 /// Reads a `[<table_name>]` config table (e.g. `revset-aliases`,
@@ -202,7 +202,7 @@ fn parse_user_revset(
 
     let mut diagnostics = RevsetDiagnostics::new();
     let expression =
-        revset::parse(&mut diagnostics, revision, &parse_context).map_err(map_revset_parse_err)?;
+        revset::parse(&mut diagnostics, revision, &parse_context).map_err(crate::parse_errors::revset)?;
     // `jj log FILESETS`: the paths narrow the revset, not the rows.
     Ok(match files {
         Some(files) => expression.filtered(revset::RevsetFilterPredicate::File(files.clone())),
@@ -240,8 +240,6 @@ pub fn map_revset_resolution_err(err: &revset::RevsetResolutionError) -> PyErr {
         revset_resolution_error_hints(err),
     )
 }
-
-const MAX_SIMILAR_NAMES: usize = 5;
 
 fn revset_resolution_error_hints(err: &revset::RevsetResolutionError) -> Vec<String> {
     use revset::RevsetResolutionError as E;
@@ -289,20 +287,20 @@ fn similarity_hint(key: &str, candidates: &[String]) -> Option<String> {
     let keyed: Vec<(String, &str)> =
         candidates.iter().map(|symbol| (similarity_key(symbol), symbol.as_str())).collect();
     let keys: Vec<&str> = keyed.iter().map(|(key, _)| key.as_str()).collect();
-    let picked = jj_lib::dsl_util::take_most_similar(key, &keys, MAX_SIMILAR_NAMES);
-    let quoted = picked
+    let picked = jj_lib::dsl_util::take_most_similar(
+        key,
+        &keys,
+        crate::parse_errors::MAX_SIMILAR_NAMES,
+    );
+    let quoted: Vec<String> = picked
         .iter()
         .map(|key| {
             // Equal keys share a position; take the symbol at the first.
             let index = keys.iter().position(|k| std::ptr::eq(*k, **key)).unwrap_or(0);
             format!("`{}`", keyed[index].1)
         })
-        .collect::<Vec<_>>()
-        .join(", ");
-    match candidates.len() - picked.len() {
-        0 => Some(format!("Did you mean {quoted}?")),
-        n => Some(format!("Did you mean {quoted}, or {n} others?")),
-    }
+        .collect();
+    Some(crate::parse_errors::did_you_mean(&quoted, candidates.len()))
 }
 
 /// The string a formatted symbol is compared by. A remote symbol's name

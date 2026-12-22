@@ -6,6 +6,9 @@ import sys
 from typing import TYPE_CHECKING
 
 from ..common import (
+    Status,
+    _summary_lines,
+    _ui_path_formatter,
     _changed_files,
     _cli_fileset,
     _finish,
@@ -48,6 +51,22 @@ def absorb(args: argparse.Namespace) -> int:
             stats = tx.absorb(settings, source, destinations=dest_expr, paths=paths,
                               check_immutable=not _ignore_immutable(),
                               selections=selections)
+
+        def report(rebased: int) -> None:
+            status = Status(tx, settings)
+            if stats.destinations:
+                status.line(f"Absorbed changes into {len(stats.destinations)} revisions:")
+                status.commits(stats.destinations[::-1])
+            status.rebased(stats.num_rebased + rebased)
+
         _finish(tx, f"absorb changes into {len(stats.destinations)} commits",
-                settings, ws, repo, trial=args)
+                settings, ws, repo, trial=args, report=report)
+        # The source keeps what no ancestor could take, named paths or not.
+        if stats.source is not None:
+            now = ws.load_at_head()
+            left = stats.source.diff_from_parents(now)
+            if left:
+                print("Remaining changes:", file=sys.stderr)
+                for line in _summary_lines(left, _ui_path_formatter(ws)):
+                    print(line, file=sys.stderr)
         return 0

@@ -9,6 +9,9 @@ import pyjj
 
 from ..common import (
     CommandError,
+    Status,
+    report_fetched,
+    report_git_message,
     _finish,
     _select_refs,
     command,
@@ -17,6 +20,7 @@ from ..common import (
 
 if TYPE_CHECKING:
     import argparse
+    from collections.abc import Sequence
 
 # The remote a fetch reads when nothing names one and the repository
 # holds more than one.
@@ -65,6 +69,32 @@ def _no_remotes():
     raise CommandError("No git remotes to fetch from")
 
 
+def fetch(tx: pyjj.raw.Transaction, repo: pyjj.raw.ReadonlyRepo,
+          settings: pyjj.raw.UserSettings, remotes: Sequence[str],
+          branches: Sequence[str] | None, tags: Sequence[str] | None,
+          *, tracked: bool = False) -> None:
+    """Fetch from `remotes` into `tx`, and say what came in."""
+    status = Status(tx, settings)
+    status.line(f"Fetching from Git remotes: {pyjj.ref_names.symbols(remotes)}")
+    stats = tx.git_fetch(settings, remotes, branches, tags, tracked=tracked,
+                         on_message=report_git_message)
+    for remote, refspec, reason in stats.ignored_refspecs:
+        print(f"Warning: Ignored refspec `{refspec}` from `{remote}`: {reason}",
+              file=sys.stderr)
+    report_fetched(status, stats)
+    if branches is None or tracked:
+        return
+    wanted = pyjj.raw.NamePatterns(list(branches))
+    present = {ref.name for ref in [*repo.remote_bookmarks(), *tx.remote_bookmarks()]
+               if ref.remote in remotes}
+    # `exact_names` holds a negated name too, which nobody asked for.
+    missing = [name for name in wanted.exact_names
+               if wanted.matches(name) and name not in present]
+    if missing:
+        print("Warning: No matching branches found on any specified/configured "
+              f"remote: {pyjj.ref_names.symbols(missing)}", file=sys.stderr)
+
+
 @command(catch=(pyjj.WorkspaceLoadError, pyjj.RepoLoadError,))
 def git_fetch(args: argparse.Namespace) -> int:
     """`jj git fetch` — fetch from a Git remote."""
@@ -73,9 +103,8 @@ def git_fetch(args: argparse.Namespace) -> int:
     tracked = getattr(args, "tracked", False)
     with write_tx(args) as (settings, ws, repo, tx):
         remotes = _remotes(repo, settings, args)
-        for remote in remotes:
-            tx.git_fetch(settings, remote, branches, tags, tracked=tracked)
+        fetch(tx, repo, settings, remotes, branches, tags, tracked=tracked)
         # The remote moved what this imports, not the caller.
-        _finish(tx, f"fetch from git remote(s) {','.join(remotes)}",
+        _finish(tx, f"fetch from git remote(s) {pyjj.ref_names.symbols(remotes)}",
                 settings, ws, repo, fast_forward_only=False)
         return 0

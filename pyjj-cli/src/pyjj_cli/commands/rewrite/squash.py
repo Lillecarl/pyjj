@@ -7,6 +7,7 @@ import sys
 from typing import TYPE_CHECKING
 
 from ..common import (
+    Status,
     CommandError,
     _changed_files,
     _check_rewritable,
@@ -52,6 +53,7 @@ def squash(args: argparse.Namespace) -> int:
 
             _check_rewritable(tx, settings, [source] if dest is None
                               else [source, dest])
+            target = dest
             if dest is None:
                 dest, source = _place_new_commit(
                     tx, repo, settings, source, args)
@@ -92,14 +94,20 @@ def squash(args: argparse.Namespace) -> int:
                     builder = builder.set_predecessors(
                         [p for p in builder.predecessors()
                          if p.hex() != dest.id.hex()])
-                builder.write(repo)
+                dest = builder.write(repo)
             # jj words this by where the changes landed. A destination that
             # already existed -- `--into`, or the source's parent -- reads
             # `squash commits into <id>`; a destination the command creates
             # reads `squash commit <id>`.
-            _finish(tx, squashed if inserting
-                    else f"squash commits into {dest.id.hex()}",
-                    settings, ws, repo, trial=args)
+            into = f"squash commits into {target.id.hex()}" if target else squashed
+
+            def report(rebased: int) -> None:
+                status = Status(tx, settings)
+                if inserting:
+                    status.commit("Created new commit ", dest)
+                status.rebased(rebased)
+
+            _finish(tx, into, settings, ws, repo, trial=args, report=report)
     except subprocess.CalledProcessError as e:
         print(f"Error: diff editor exited with status {e.returncode}",
               file=sys.stderr)

@@ -49,7 +49,7 @@ def forget_and_delete(settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace,
 def report_deleted(deleted: dict[Path, OSError | None]) -> None:
     for root, error in deleted.items():
         if error is None:
-            print(f"Removed workspace directory \"{root}\".")
+            print(f"Removed workspace directory \"{root}\".", file=sys.stderr)
         else:
             print(f"Warning: Failed to remove workspace directory "
                   f"\"{root}\".", file=sys.stderr)
@@ -65,7 +65,7 @@ def remove_targets(settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace,
 
 @command(catch=(pyjj.WorkspaceLoadError, pyjj.RepoLoadError,))
 def workspace_remove(args: argparse.Namespace) -> int:
-    check_working_copy_writable(args)
+    check_working_copy_writable(args, hints=[workspaces.FORGET_HINT])
     with read_repo(args) as (settings, ws, repo):
         view = repo.view()
         known = [name for name in getattr(args, "names", []) if name in view]

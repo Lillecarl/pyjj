@@ -14,8 +14,10 @@ from ..common import (
     check_working_copy_writable,
     CommandError,
     _hook_args,
-    _resolve_all,
+    _report_working_copy,
+    _resolve_some,
     _run_hooks,
+    _wc_commit,
     command,
     join_message_paragraphs,
     read_repo,
@@ -31,7 +33,7 @@ def workspace_add(args: argparse.Namespace) -> int:
     with read_repo(args) as (settings, ws, repo):
         dest = Path(args.destination).resolve()
         revs = getattr(args, "revisions", None)
-        revision_ids = [c.id for c in _resolve_all(repo, settings, revs)] if revs else None
+        revision_ids = [c.id for c in _resolve_some(repo, settings, revs)] if revs else None
         paragraphs = getattr(args, "messages", None)
         colocate = (True if getattr(args, "colocate", False)
                     else False if getattr(args, "no_colocate", False) else None)
@@ -43,12 +45,13 @@ def workspace_add(args: argparse.Namespace) -> int:
                 sparse=getattr(args, "sparse_patterns", "copy"), colocate=colocate,
                 copy_files=not getattr(args, "no_wscopy", False))
         except workspaces.NoDefaultParents as e:
-            raise CommandError(f"{e}\n"
-                               "Hint: Use `--revision` to specify parent revisions.") from e
+            raise CommandError(str(e), hints=[
+                "Use `--revision` to specify parent revisions."]) from e
         new_ws = added.workspace
         if added.colocated:
-            print("Created Git worktree for the new workspace.")
-        print(f"Created workspace in \"{os.path.relpath(dest, os.getcwd())}\"")
+            print("Created Git worktree for the new workspace.", file=sys.stderr)
+        print(f"Created workspace in \"{os.path.relpath(dest, os.getcwd())}\"",
+              file=sys.stderr)
         if os.sep not in args.destination:
             print(f"Warning: Workspace created inside current directory. "
                   f"If this was unintentional, delete the "
@@ -60,6 +63,8 @@ def workspace_add(args: argparse.Namespace) -> int:
                   "instead of the current working copy's parents.", file=sys.stderr)
             print("Hint: Use `-r @-` to create it on top of the current "
                   "working copy's parents instead.", file=sys.stderr)
+        checked_out = _wc_commit(added.repo, new_ws)
+        _report_working_copy(settings, new_ws, added.repo, checked_out, added.checkout)
         code = 0
         if added.gitignore_error is not None:
             print("Error: Failed to write .jj/.gitignore file", file=sys.stderr)

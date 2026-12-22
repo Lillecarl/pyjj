@@ -836,6 +836,12 @@ pub struct PyMoveCommitsStats {
     /// Number of commits abandoned for having become empty, which only
     /// `skip_emptied` produces.
     num_abandoned_empty: u32,
+    /// `(old, new)` for every commit that moved, sorted by the old id;
+    /// `new` is `None` for one that was abandoned.
+    rebased: Vec<(PyCommitId, Option<PyCommitId>)>,
+    /// Divergent commits dropped because the destination already holds
+    /// them, unless `keep_divergent`.
+    abandoned_divergent: Vec<PyCommit>,
 }
 
 /// `jj rebase` equivalent covering every one of its destination modes in one
@@ -909,20 +915,39 @@ pub fn move_commits(
     };
     let mut computed = pollster::block_on(rewrite::compute_move_commits(mut_repo, &loc))
         .map_err(map_backend_err)?;
+    let mut abandoned_divergent = Vec::new();
     if !keep_divergent {
-        let abandoned = pollster::block_on(rewrite::find_duplicate_divergent_commits(
+        abandoned_divergent = pollster::block_on(rewrite::find_duplicate_divergent_commits(
             mut_repo,
             &loc.new_parent_ids,
             &loc.target,
         ))
         .map_err(map_backend_err)?;
-        computed.record_to_abandon(abandoned.iter().map(|commit| commit.id().clone()));
+        computed.record_to_abandon(abandoned_divergent.iter().map(|commit| commit.id().clone()));
     }
     let stats = pollster::block_on(computed.apply(mut_repo, &options)).map_err(map_backend_err)?;
+    let mut rebased: Vec<_> = stats.rebased_commits.into_iter().collect();
+    rebased.sort_by(|(a, _), (b, _)| a.cmp(b));
     Ok(PyMoveCommitsStats {
         num_rebased_targets: stats.num_rebased_targets,
         num_rebased_descendants: stats.num_rebased_descendants,
         num_skipped_rebases: stats.num_skipped_rebases,
         num_abandoned_empty: stats.num_abandoned_empty,
+        rebased: rebased
+            .into_iter()
+            .map(|(old, new)| {
+                let new = match new {
+                    rewrite::RebasedCommit::Rewritten(commit) => {
+                        Some(PyCommitId(commit.id().clone()))
+                    }
+                    rewrite::RebasedCommit::Abandoned { .. } => None,
+                };
+                (PyCommitId(old), new)
+            })
+            .collect(),
+        abandoned_divergent: abandoned_divergent
+            .into_iter()
+            .map(|inner| PyCommit { inner, _repo: None })
+            .collect(),
     })
 }

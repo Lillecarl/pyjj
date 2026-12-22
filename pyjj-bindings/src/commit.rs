@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use jj_lib::repo::Repo as _;
 use pyo3::prelude::*;
 
 use jj_lib::commit::Commit;
@@ -142,9 +141,9 @@ impl PyCommit {
     /// A rewrite leaves its earlier versions hidden rather than deleting
     /// them, which is what `jj evolog` walks. jj marks such a commit
     /// `(hidden)` wherever it prints one.
-    fn is_hidden(&self, py: Python<'_>, repo: &PyReadonlyRepo) -> PyResult<bool> {
-        py.detach(|| {
-            let targets = pollster::block_on(repo.inner.resolve_change_id(self.inner.change_id()))
+    fn is_hidden(&self, py: Python<'_>, repo: crate::repo::ReadableRepo<'_>) -> PyResult<bool> {
+        repo.read(py, |repo| {
+            let targets = pollster::block_on(repo.resolve_change_id(self.inner.change_id()))
                 .map_err(crate::errors::map_py_err)?;
             Ok(targets.is_none_or(|t| !t.has_visible(self.inner.id())))
         })
@@ -156,11 +155,9 @@ impl PyCommit {
     /// A rewrite that lands twice, or a `duplicate` that keeps the
     /// change id, leaves the change addressing several commits at once.
     /// jj marks every one of them `(divergent)`.
-    fn is_divergent(&self, py: Python<'_>, repo: &PyReadonlyRepo) -> PyResult<bool> {
-        py.detach(|| {
-            use jj_lib::repo::Repo as _;
-
-            let targets = pollster::block_on(repo.inner.resolve_change_id(self.inner.change_id()))
+    fn is_divergent(&self, py: Python<'_>, repo: crate::repo::ReadableRepo<'_>) -> PyResult<bool> {
+        repo.read(py, |repo| {
+            let targets = pollster::block_on(repo.resolve_change_id(self.inner.change_id()))
                 .map_err(crate::errors::map_py_err)?;
             Ok(targets.is_some_and(|targets| targets.is_divergent()))
         })
@@ -173,27 +170,25 @@ impl PyCommit {
     /// that spelling is a revset: it is how a reader addresses an
     /// earlier version of a change. Position 0 is the visible one, and
     /// jj prints no offset for it.
-    fn change_offset(&self, py: Python<'_>, repo: &PyReadonlyRepo) -> PyResult<Option<usize>> {
-        py.detach(|| {
-            use jj_lib::repo::Repo as _;
-
-            let targets = pollster::block_on(repo.inner.resolve_change_id(self.inner.change_id()))
+    fn change_offset(&self, py: Python<'_>, repo: crate::repo::ReadableRepo<'_>) -> PyResult<Option<usize>> {
+        repo.read(py, |repo| {
+            let targets = pollster::block_on(repo.resolve_change_id(self.inner.change_id()))
                 .map_err(crate::errors::map_py_err)?;
             Ok(targets.and_then(|targets| targets.find_offset(self.inner.id())))
         })
     }
 
     /// Whether this commit has no changes compared to its parent(s).
-    fn is_empty(&self, py: Python<'_>, repo: &PyReadonlyRepo) -> PyResult<bool> {
-        py.detach(|| {
-            pollster::block_on(self.inner.is_empty(repo.inner.index())).map_err(map_py_err)
+    fn is_empty(&self, py: Python<'_>, repo: crate::repo::ReadableRepo<'_>) -> PyResult<bool> {
+        repo.read(py, |repo| {
+            pollster::block_on(self.inner.is_empty(repo.index())).map_err(map_py_err)
         })
     }
 
     /// Whether this commit is discardable (empty + no description).
-    fn is_discardable(&self, py: Python<'_>, repo: &PyReadonlyRepo) -> PyResult<bool> {
-        py.detach(|| {
-            pollster::block_on(self.inner.is_discardable(repo.inner.index())).map_err(map_py_err)
+    fn is_discardable(&self, py: Python<'_>, repo: crate::repo::ReadableRepo<'_>) -> PyResult<bool> {
+        repo.read(py, |repo| {
+            pollster::block_on(self.inner.is_discardable(repo.index())).map_err(map_py_err)
         })
     }
 

@@ -96,6 +96,10 @@ impl JjError {
     pub fn new_err(msg: impl Into<String>) -> PyErr {
         PyErr::new::<JjError, _>((msg.into(),))
     }
+
+    pub fn new_err_hinted(msg: impl Into<String>, hints: Vec<String>) -> PyErr {
+        PyErr::new::<JjError, _>((msg.into(), Some(hints)))
+    }
 }
 
 // Repo / store errors
@@ -160,7 +164,7 @@ pub fn map_op_name_err(err: jj_lib::op_walk::OpsetEvaluationError) -> PyErr {
         }
         _ => vec![],
     };
-    PyErr::new::<JjError, _>((error_chain_body(&err), Some(hints)))
+    JjError::new_err_hinted(error_chain_body(&err), hints)
 }
 
 /// The message and its source chain, as jj prints an error: inline when
@@ -168,27 +172,25 @@ pub fn map_op_name_err(err: jj_lib::op_walk::OpsetEvaluationError) -> PyErr {
 /// reason in `#[source]`, so the top message alone often says only what
 /// failed, not why.
 pub fn error_chain_body(top: &dyn std::error::Error) -> String {
-    let mut body = top.to_string();
-    let mut chain: Vec<String> = Vec::new();
-    let mut source = top.source();
-    while let Some(error) = source {
-        chain.push(error.to_string());
-        source = error.source();
+    format!("{top}{}", error_causes(top.source()))
+}
+
+/// jj's `print_error_sources`: `first` and what it stems from, each line
+/// after the message it explains.
+pub fn error_causes(first: Option<&dyn std::error::Error>) -> String {
+    let chain: Vec<String> = std::iter::successors(first, |err| err.source())
+        .map(ToString::to_string)
+        .collect();
+    match &chain[..] {
+        [] => String::new(),
+        [only] => format!("\nCaused by: {only}"),
+        several => several
+            .iter()
+            .enumerate()
+            .fold("\nCaused by:".to_owned(), |body, (index, link)| {
+                format!("{body}\n{}: {link}", index + 1)
+            }),
     }
-    match chain.len() {
-        0 => {}
-        1 => {
-            body.push_str("\nCaused by: ");
-            body.push_str(&chain[0]);
-        }
-        _ => {
-            body.push_str("\nCaused by:");
-            for (index, link) in chain.iter().enumerate() {
-                body.push_str(&format!("\n{}: {link}", index + 1));
-            }
-        }
-    }
-    body
 }
 
 /// Generates a `map_*_err(err) -> PyErr` helper for a specific error subclass.
@@ -207,7 +209,6 @@ map_err_as!(map_transaction_err, TransactionError);
 map_err_as!(map_workspace_init_err, WorkspaceInitError);
 map_err_as!(map_workspace_load_err, WorkspaceLoadError);
 map_err_as!(map_repo_load_err, RepoLoadError);
-map_err_as!(map_revset_parse_err, RevsetParseError);
 map_err_as!(map_revset_eval_err, RevsetEvalError);
 map_err_as!(map_checkout_err, CheckoutError);
 map_err_as!(map_working_copy_err, WorkingCopyError);
