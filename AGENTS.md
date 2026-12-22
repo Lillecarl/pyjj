@@ -228,6 +228,11 @@ rules are one table, `pyjj_cli/cli/conflicts.py`, handed to argparse: a
 command body never checks two flags against each other, unless the
 answer depends on a value.
 
+A third ledger counts config keys: `pyjj/tests/test_config_keys_ledger.py`
+walks jj's `config-schema.json`, and each key is named in pyjj's source,
+listed as read by the bindings or jj_lib, or listed as unread with a
+reason. Behaviour of the keys is compared in `parity/test_config_keys.py`.
+
 The two ledgers compare against a recorded baseline exactly, so they only shrink on
 purpose. `cli_surface_excluded.py` holds what pyjj-cli will not accept,
 with a reason on each entry; "not implemented yet" is never a reason,
@@ -327,12 +332,13 @@ way, through `log -T builtin_log_compact`; its three default entries
 are `facts` and can never carry a colour bar.
 
 **Colouring a command.** `pyjj_cli/formatter.py` is jj's formatter,
-ported: the palette from `colors.toml` in file order, the subsequence
+ported: the palette (`Palette`, the `colors` config table in order, from
+`UserSettings.color_rules()`; the user's rules are in it), the subsequence
 matching from `formatter.rs`, and an emitter that writes only what
 changed. A command builds `(text, labels)` spans and hands them to it
 rather than writing escape sequences.
 
-- **`render_block(lines, base, coloured)`** renders one row into a
+- **`render_block(lines, base, palette, wrap)`** renders one row into a
   string. Graph commands need that: renderdag takes a finished row and
   never measures it, so escapes inside a row stay aligned -- which is
   also why the node glyph is its own tiny render, under `node`, while
@@ -2099,8 +2105,7 @@ trio alike. The lists there name which methods get one.
   context and color-words `    ...    symbol` rows),
   `pyjj-cli/src/pyjj_cli/data/config-schema.json`,
   `pyjj-cli/src/pyjj_cli/data/help/*.md` (`docs/*.md`, with `KEYWORDS`
-  in `commands/help.py`), and the palette in
-  `pyjj-cli/src/pyjj_cli/formatter.py` (`cli/src/config/colors.toml`).
+  in `commands/help.py`).
   Diff `cli/src/config/templates.toml` too: builtin templates are
   hand-ported, so a changed one (0.47: `(current)` in `workspace list`,
   `(absent)` sides of a conflicted ref; 0.48: `show`'s `Tags     :` line
