@@ -472,11 +472,14 @@ class Atomic:
         return written
 
     def new(self, parents: Revisions = "@", *,
-            message: str | None = None, edit: bool = True) -> Commit:
+            message: str | None = None, edit: bool = True,
+            advance: bool = True) -> Commit:
         """`jj new`: a commit on top of `parents`.
 
         `edit` moves the working copy onto it, which is what `jj new`
-        does and what a following `commit()` expects.
+        does and what a following `commit()` expects. Over one parent,
+        the bookmarks `experimental-advance-branches` selects move up to
+        that parent; `advance=False` keeps them, as `jj new -A` does.
         """
         on = self._commits(parents)
         builder = self._tx.new_commit(self._repo.settings,
@@ -488,6 +491,8 @@ class Atomic:
             # `edit`, not `set_wc_commit`: it abandons the old working-copy
             # commit when that is empty and undescribed, as `jj new` does.
             self._tx.edit(self._repo.workspace.workspace_name, written)
+        if advance and len(on) == 1:
+            self._tx.advance_bookmarks(self._repo.settings, on[0].parent_ids, on[0].id)
         self._finish(written)
         return written
 

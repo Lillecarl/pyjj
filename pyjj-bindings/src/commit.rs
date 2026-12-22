@@ -12,8 +12,9 @@ use crate::ids::{PyChangeId, PyCommitId, PySignature};
 /// (`Commit.verification`) -- `None` if the commit isn't signed at all
 /// (same as `is_signed` being `False`). `status` is one of `"good"`
 /// (valid signature, key recognized), `"unknown"` (valid signature, but
-/// the key couldn't be verified/recognized), or `"bad"` (signature doesn't
-/// match the signed data). `key`/`display` are backend-provided extra
+/// the key couldn't be verified/recognized), `"bad"` (signature doesn't
+/// match the signed data), or `"invalid"` (not a signature the backend
+/// can read). `key`/`display` are backend-provided extra
 /// metadata (for the `ssh`/`gpg` backends: the key fingerprint / formatted
 /// user id) -- either may be `None` if the backend didn't supply it.
 #[pyclass(name = "Verification", frozen, get_all)]
@@ -103,11 +104,15 @@ impl PyCommit {
     /// unrecognized one.
     #[getter]
     fn verification(&self) -> PyResult<Option<PyVerification>> {
-        Ok(self
-            .inner
-            .verification()
-            .map_err(map_py_err)?
-            .map(Into::into))
+        match self.inner.verification() {
+            Ok(verification) => Ok(verification.map(Into::into)),
+            Err(jj_lib::signing::SignError::InvalidSignatureFormat) => Ok(Some(PyVerification {
+                status: "invalid".to_owned(),
+                key: None,
+                display: None,
+            })),
+            Err(err) => Err(map_py_err(err)),
+        }
     }
 
     /// Every conflicted path in this commit's tree, as `(path, sides,

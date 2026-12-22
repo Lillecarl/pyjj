@@ -29,15 +29,17 @@ from ..common import (
     _write_lines,
     op_summary_spans,
     read_repo,
-    use_color,
+    palette_for,
     write_tx,
 )
-from ..graph_log import GraphLog
+from ..graph_log import GraphLog, LogWidth
 
 if TYPE_CHECKING:
     import argparse
     from collections.abc import Sequence
     from typing import TextIO
+
+    from ...formatter import Palette
 
 
 def _restore_command(args: argparse.Namespace, which: str) -> int:
@@ -156,7 +158,8 @@ def _change_key(change: pyjj.raw.ModifiedChange):
 
 
 def _change_patch_bytes(args: argparse.Namespace, ws: pyjj.raw.Workspace, settings: pyjj.raw.UserSettings, repo: pyjj.raw.ReadonlyRepo,
-                        change: pyjj.raw.ModifiedChange, formats: Sequence[DiffFormat]) -> bytes:
+                        change: pyjj.raw.ModifiedChange, formats: Sequence[DiffFormat],
+                        width: int) -> bytes:
     """What `--patch` prints under one changed commit.
 
     A change that still exists is compared with the version it was
@@ -172,19 +175,20 @@ def _change_patch_bytes(args: argparse.Namespace, ws: pyjj.raw.Workspace, settin
         commit = change.removed[0]
         return _diff_bytes(args, ws, settings,
                            _diff_base(repo, settings, commit), commit, None,
-                           formats)
+                           formats, width)
     commit = change.added[0]
     predecessors = change.removed[:1]
     before = predecessors[0].description if predecessors else ""
     base = repo.rebased_to_parents(predecessors, commit)
     return (_description_diff_bytes(settings, args, before, commit.description, formats)
-            + _diff_bytes(args, ws, settings, base, commit, None, formats))
+            + _diff_bytes(args, ws, settings, base, commit, None, formats, width))
 
 
 def _changed_commits(fmt: Formatter, out: TextIO, repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings,
                      result: pyjj.raw.OperationDiff, no_graph: bool, wc_id: str | None,
-                     prefix: str, coloured: bool, args: argparse.Namespace | None = None, ws: pyjj.raw.Workspace | None = None,
-                     formats: Sequence[DiffFormat] = ()) -> None:
+                     prefix: str, palette: Palette | None, width: LogWidth,
+                     args: argparse.Namespace, ws: pyjj.raw.Workspace,
+                     formats: Sequence[DiffFormat]) -> None:
     """The `Changed commits:` block, with or without its graph."""
     def summary_lines(change: pyjj.raw.ModifiedChange):
         def sign(added: bool) -> list[tuple[str, str]]:
@@ -200,33 +204,36 @@ def _changed_commits(fmt: Formatter, out: TextIO, repo: pyjj.raw.ReadonlyRepo, s
                for commit in change.removed]
         )
 
-    def patch(change: pyjj.raw.ModifiedChange) -> str:
-        if not formats or args is None or ws is None:
+    def patch(change: pyjj.raw.ModifiedChange, width: LogWidth) -> str:
+        if not formats:
             return ""
-        return _change_patch_bytes(args, ws, settings, repo, change,
-                                   formats).decode("utf-8", "surrogateescape")
+        return _change_patch_bytes(args, ws, settings, repo, change, formats,
+                                   width.columns).decode("utf-8", "surrogateescape")
 
     if no_graph:
         for change in result.changes:
             _write_lines(fmt, summary_lines(change))
-            out.write(patch(change))
+            fmt.flush()
+            out.write(patch(change, width))
         return
 
+    fmt.flush()
     # The graph is over the changed commits alone, so its order is its
     # own -- topologically grouped -- rather than the flat order above.
     # renderdag takes a finished string, so each row renders into its
     # own buffer rather than through the stream above.
     by_id = {_change_key(change).hex(): change for change in result.changes}
-    graph = GraphLog(settings, "op_diff commit node", coloured=coloured,
+    graph = GraphLog(settings, "op_diff commit node", palette=palette,
                      ascii_nodes=False)
     for node in result.graph:
         node_id = node.commit.id.hex()
         edges = [(edge.target.hex(), edge.edge_type) for edge in node.edges]
         change = by_id[node_id]
-        text = render_block(summary_lines(change), (), coloured)
+        beside = width.less(graph.width(node_id, edges))
+        text = render_block(summary_lines(change), (), palette, beside.wrap)
         # The patch goes into the same buffer as the row, so the graph
         # column runs down beside it, as it does for `log` and `evolog`.
-        body = patch(change)
+        body = patch(change, beside)
         out.write(graph.row(
             node_id, edges, "○", "", f"{text}\n{body}" if body else text))
 
@@ -246,7 +253,8 @@ def _elided_count(estimate: tuple[int, int | None]) -> str | None:
 def print_operation_diff(args: argparse.Namespace, settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace, repo: pyjj.raw.ReadonlyRepo,
                          from_ops: Sequence[pyjj.raw.Operation], to_op: pyjj.raw.Operation,
                          *, heading: bool = True,
-                         prefix: str = "op_diff", out: TextIO | None = None) -> int:
+                         prefix: str = "op_diff", out: TextIO | None = None,
+                         width: LogWidth | None = None) -> int:
     """What changed between `from_ops` and `to_op`.
 
     `op diff` leads with the two operation summaries; `op show` has
@@ -255,9 +263,11 @@ def print_operation_diff(args: argparse.Namespace, settings: pyjj.raw.UserSettin
 
     `out` is where it goes. `op log --op-diff` writes each operation's
     diff into the buffer of its own row, so the graph column runs down
-    beside it, and passes a buffer here rather than the terminal.
+    beside it, and passes a buffer here rather than the terminal, and
+    the `width` its row has.
     """
     out = sys.stdout if out is None else out
+    width = width or LogWidth.read(settings)
     # A merge operation has several parents. They fold into one
     # operation before a repo view can be loaded from them.
     merged_from_op = repo.merge_operations(from_ops)
@@ -273,18 +283,19 @@ def print_operation_diff(args: argparse.Namespace, settings: pyjj.raw.UserSettin
     # whether a commit is hidden: one this operation had just created
     # was visible then, however it stands now.
     wc_id = to_repo.view().get(ws.workspace_name)
-    coloured = use_color(settings)
+    palette = palette_for(settings)
     # `op diff` prints no patch unless a flag asks for one, the same
     # rule every log-like command follows.
     formats = _diff_formats_for_log(settings, args)
-    with Formatter(out, coloured) as fmt:
-        if heading:
+    if heading:
+        # jj wraps the changes below these two lines, and not them.
+        with Formatter(out, palette) as fmt:
             for op in from_ops:
                 fmt.write("From operation: ")
                 _write_lines(fmt, [op_summary_spans(op, prefix)])
             fmt.write("  To operation: ")
             _write_lines(fmt, [op_summary_spans(to_op, prefix)])
-
+    with Formatter(out, palette, width.wrap) as fmt:
         if result.changes or any(
             _elided_count(e) for e in
             (result.elided_newly_visible, result.elided_newly_hidden)
@@ -293,7 +304,7 @@ def print_operation_diff(args: argparse.Namespace, settings: pyjj.raw.UserSettin
             fmt.write("Changed commits:\n")
             _changed_commits(fmt, out, to_repo, settings, result,
                              getattr(args, "no_graph", False), wc_id, prefix,
-                             coloured, args, ws, formats)
+                             palette, width, args, ws, formats)
             parts = [
                 f"{count} newly {label}"
                 for count, label in (

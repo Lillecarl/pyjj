@@ -33,6 +33,7 @@ mod secure_config;
 mod settings;
 mod source_symbol;
 mod merge_tools;
+mod text;
 mod tree;
 mod workspace;
 
@@ -199,6 +200,8 @@ mod _native {
     use crate::hunks::source_symbol_from_line;
     #[pymodule_export]
     use crate::hunks::unified_hunks;
+    #[pymodule_export]
+    use crate::text::wrapped_lines;
     #[pymodule_export]
     use crate::ids::PyChangeId;
     #[pymodule_export]

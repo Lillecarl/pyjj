@@ -4571,22 +4571,6 @@ def test_sign_without_a_backend_must_fail(pair: RepoPair) -> None:
     pair.assert_parity()
 
 
-@pytest.fixture
-def signing_keys(pair: RepoPair) -> list[Path]:
-    """Two ssh keys, the first of them `signing.key`. An ed25519
-    signature is deterministic, so signed commit ids still compare."""
-    if shutil.which("ssh-keygen") is None:
-        pytest.skip("ssh-keygen not available")
-    keys = []
-    for name in ("first", "second"):
-        key = pair.home / name
-        subprocess.run(["ssh-keygen", "-t", "ed25519", "-N", "", "-C", name, "-f", str(key)],
-                       check=True, capture_output=True)
-        keys.append(key)
-    pair.add_config(f'[signing]\nbackend = "ssh"\nbehavior = "drop"\nkey = "{keys[0]}"')
-    return keys
-
-
 @pytest.mark.covers("sign", "-r")
 @pytest.mark.covers("unsign", "-r")
 def test_sign_and_unsign_a_stack(pair: RepoPair, signing_keys: list[Path]) -> None:

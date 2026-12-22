@@ -20,7 +20,8 @@ from typing import TYPE_CHECKING, Any, Final, Literal, Protocol, cast
 import pyjj
 from typing_extensions import override
 
-from ..formatter import Formatter, Line, _labels, render_block, separate
+from ..cli.command_line import COLOR_CHOICES
+from ..formatter import Formatter, Line, Palette, _labels, render_block, separate
 
 if TYPE_CHECKING:
     import argparse
@@ -768,30 +769,22 @@ def prompt_yes_no(prompt: str, default: bool | None) -> bool:
             print("unrecognized response", file=sys.stderr)
 
 
-def use_color(settings: pyjj.raw.UserSettings | None = None) -> bool:
-    """Whether to write escape sequences, by jj's rule.
+def palette_for(settings: pyjj.raw.UserSettings) -> Palette | None:
+    """What this run colours its output with, or `None` for plain text.
 
-    `--color` wins, then `ui.color`, then `auto`, which means stdout is
-    a terminal. jj reads no environment variable here; `NO_COLOR` is
-    pyjj-cli's own courtesy, and it can only turn colour off.
+    `--color` wins, then `ui.color`, which a set `NO_COLOR` turns off
+    below the user's own config. `auto` means stdout is a terminal.
 
     `debug` asks for jj's `<<labels::text>>` markers rather than escape
-    sequences. pyjj-cli does not carry the labels yet, so it prints the
-    same plain text `never` does rather than pretending.
+    sequences. pyjj-cli prints plain text for it.
     """
-    choice = _COLOR_CHOICE
-    if choice is None and settings is not None:
-        try:
-            choice = settings.get_string("ui.color")
-        except Exception:
-            choice = None
-    if choice == "always":
-        return True
-    if choice in ("never", "debug"):
-        return False
-    if os.environ.get("NO_COLOR") is not None:
-        return False
-    return sys.stdout.isatty()
+    choice = _COLOR_CHOICE or settings.get_string("ui.color") or "auto"
+    if choice not in COLOR_CHOICES:
+        raise CommandError(f"Invalid type or value for ui.color: {choice!r} is not one of "
+                           + ", ".join(COLOR_CHOICES))
+    if choice == "always" or (choice == "auto" and sys.stdout.isatty()):
+        return Palette.from_settings(settings)
+    return None
 
 
 def _operation_args() -> str:
@@ -1056,13 +1049,13 @@ class Status:
 
     def operation(self, lead: str, op: pyjj.raw.Operation) -> None:
         """`lead` and jj's `op_summary` of `op`."""
-        with Formatter(sys.stderr, use_color(self._settings)) as fmt:
+        with Formatter(sys.stderr, palette_for(self._settings)) as fmt:
             fmt.write(lead)
             _write_lines(fmt, [op_summary_spans(op, "")])
 
     def _summaries(self, rows: Sequence[tuple[str, pyjj.raw.Commit]]) -> None:
         bookmarks = _summary_bookmarks(self._repo)
-        with Formatter(sys.stderr, use_color(self._settings)) as fmt:
+        with Formatter(sys.stderr, palette_for(self._settings)) as fmt:
             for lead, commit in rows:
                 fmt.write(lead)
                 spans = _commit_summary_spans(self._repo, self._settings, commit,
@@ -1105,7 +1098,7 @@ def _report_working_copy(settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace
         status.commit("Parent commit (@-)      : ", repo.get_commit(parent_id))
     _print_checkout_stats(stats, commit.id.hex())
     if commit.has_conflict:
-        with Formatter(sys.stderr, use_color(settings)) as fmt:
+        with Formatter(sys.stderr, palette_for(settings)) as fmt:
             fmt.write("Warning: ", "warning", "heading")
             fmt.write("There are unresolved conflicts at these paths:", "warning")
             fmt.sync()
@@ -1429,7 +1422,7 @@ def _report_conflicted_bookmarks(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw
                                  tracked: Sequence[tuple[str, str]]) -> None:
     """List each bookmark that tracking its remotes put in conflict."""
     names = {name for name, _remote in tracked}
-    with Formatter(sys.stderr, use_color(settings)) as fmt:
+    with Formatter(sys.stderr, palette_for(settings)) as fmt:
         for local in repo.bookmarks():
             if local.name in names and local.has_conflict:
                 remotes = [(ref, local.target_ids) for ref in repo.remote_bookmarks()
@@ -1972,9 +1965,9 @@ def _tracking_counts(repo: pyjj.raw.ReadonlyRepo, remote_ids: Sequence[pyjj.raw.
     return out
 
 
-def _formatter(settings: pyjj.raw.UserSettings | None = None) -> Formatter:
+def _formatter(settings: pyjj.raw.UserSettings) -> Formatter:
     """This command's stdout, with jj's label stack over it."""
-    return Formatter(sys.stdout, use_color(settings))
+    return Formatter(sys.stdout, palette_for(settings))
 
 
 def _print_ref(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, ref: ListedRef, template: Template | None = None,
@@ -2000,7 +1993,7 @@ def _print_ref(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, ref
     """
     own = fmt is None
     if own:
-        fmt = Formatter(sys.stdout, False)
+        fmt = Formatter(sys.stdout, None)
     fmt.push(f"{kind}_list")
     remotes: RemoteState = remote_state(repo, kind) if template is not None else {}
 
@@ -2087,18 +2080,12 @@ def _write_lines(
         fmt: Formatter, lines: Iterable[Iterable[tuple[str, str | Iterable[str]]]],
         base: str = "",
 ) -> None:
-    """Each line's spans, then the newline jj writes under no labels.
-
-    jj ends a line in two steps: back to the row's own labels, then the
-    newline under none at all. `render_block` does the same for a
-    buffered row; this is the streaming form.
-    """
+    """`render_block` for a stream: each line's spans, then its newline."""
     under = base.split()
     for line in lines:
         for text, labels in line:
             fmt.write(text, *under, *_labels(labels))
-        fmt.sync(*under)
-        fmt.write("\n")
+        fmt.newline(*under)
 
 
 def _conflict_spans(commit: pyjj.raw.Commit, to_ui_path: UiPath,
@@ -2394,13 +2381,6 @@ def _summary_lines(entries: Iterable[_PathEntry], to_ui_path: UiPath | None = No
             for line in _summary_spans(entries, to_ui_path)]
 
 
-def _print_summary(entries: Iterable[_PathEntry], to_ui_path: UiPath | None = None, settings: pyjj.raw.UserSettings | None = None) -> None:
-    """The summary listing, coloured the way jj colours it."""
-    lines = _summary_spans(entries, to_ui_path)
-    if lines:
-        print(render_block(lines, "diff summary", use_color(settings)))
-
-
 def _types_spans(entries: Iterable[_PathEntry], to_ui_path: UiPath | None = None) -> list[SpanLine]:
     """`jj diff --types`: what each path is before and after.
 
@@ -2412,13 +2392,6 @@ def _types_spans(entries: Iterable[_PathEntry], to_ui_path: UiPath | None = None
     to_ui_path = to_ui_path or (lambda path: path)
     return [[(f"{e.before_type}{e.after_type} {to_ui_path(e.path)}",
               "modified")] for e in entries]
-
-
-def _print_types(entries: Iterable[_PathEntry], to_ui_path: UiPath | None = None, settings: pyjj.raw.UserSettings | None = None) -> None:
-    """The types listing, coloured the way jj colours it."""
-    lines = _types_spans(entries, to_ui_path)
-    if lines:
-        print(render_block(lines, "diff types", use_color(settings)))
 
 
 def _relative_path(from_dir: Path, to: Path) -> str:
@@ -2866,6 +2839,7 @@ def _commit_header_spans(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSet
         labels.append([(f"({marker})", marker)])
     if commit.has_conflict:
         labels.append([("(conflict)", "conflict")])
+    labels.append(_short_verification_spans(settings, commit))
 
     return separate([
         change,
@@ -2880,6 +2854,29 @@ def _commit_header_spans(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSet
             "commit_id")],
         *labels,
     ])
+
+
+def _verification(settings: pyjj.raw.UserSettings, commit: pyjj.raw.Commit
+                  ) -> pyjj.raw.Verification | None:
+    """The commit's signature check, where `ui.show-cryptographic-signatures`
+    asks for it: each one runs the signing backend's program."""
+    if not settings.get_bool("ui.show-cryptographic-signatures"):
+        return None
+    return commit.verification
+
+
+def _short_verification_spans(settings: pyjj.raw.UserSettings,
+                              commit: pyjj.raw.Commit) -> SpanLine:
+    """jj's `format_short_cryptographic_signature`: `[\u2713\ufe0e]`, `[?]` or `[x]`."""
+    try:
+        found = _verification(settings, commit)
+    except pyjj.JjError as e:
+        return [(f"<Error: {e}>", "error")]
+    if found is None:
+        return []
+    mark = {"good": "\u2713\ufe0e", "unknown": "?"}.get(found.status, "x")
+    return [("[", "signature status"), (mark, f"signature status {found.status}"),
+            ("]", "signature status")]
 
 
 def _commit_root_spans(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, commit: pyjj.raw.Commit, *, kw: str = "") -> LooseSpans:
@@ -3106,7 +3103,7 @@ def _unified_hunk_lines(before: bytes, after: bytes, options: DiffOptions,
     return lines
 
 
-def _render_diff(lines: Sequence[Row], coloured: bool, base: str = "diff git") -> bytes:
+def _render_diff(lines: Sequence[Row], palette: Palette | None, base: str = "diff git") -> bytes:
     """A diff's lines as bytes, coloured or not.
 
     File content is bytes and may not be text at all, so the spans carry
@@ -3118,7 +3115,7 @@ def _render_diff(lines: Sequence[Row], coloured: bool, base: str = "diff git") -
     """
     if not lines:
         return b""
-    rendered = render_block(lines, base, coloured)
+    rendered = render_block(lines, base, palette)
     return rendered.encode("utf-8", "surrogateescape") + b"\n"
 
 
@@ -3581,12 +3578,6 @@ def _diff_stats_lines(stats: Sequence[_StatEntry],
     return lines
 
 
-def _print_diff_stats(stats: Sequence[_StatEntry], settings: pyjj.raw.UserSettings | None = None) -> None:
-    """The histogram, coloured the way jj colours it."""
-    print(render_block(_diff_stats_lines(stats), "diff stat",
-                       use_color(settings)))
-
-
 def _diff_base(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings,
                commit: pyjj.raw.Commit) -> pyjj.raw.MergedTree:
     """What a one-revision diff compares against: the commit's parents
@@ -3623,7 +3614,7 @@ def _description_diff_bytes(settings: pyjj.raw.UserSettings, args: argparse.Name
         return b""
     left, right = before.encode(), after.encode()
     options = DiffOptions.read(settings, args)
-    coloured = use_color(settings)
+    palette = palette_for(settings)
     lines: list[Row]
     if long == "git":
         lines = [
@@ -3634,10 +3625,11 @@ def _description_diff_bytes(settings: pyjj.raw.UserSettings, args: argparse.Name
         ]
         # jj looks for no source symbol in a `--git` description diff.
         lines += _unified_hunk_lines(left, right, options)
-        return _render_diff(lines, coloured, "diff")
+        return _render_diff(lines, palette, "diff")
     lines = [[("Modified JJ-COMMIT-DESCRIPTION:", "header")]]
-    lines += _color_words_rows(left, right, options, coloured, path=_DESCRIPTION_PATH)
-    return _render_diff(lines, coloured, "diff")
+    lines += _color_words_rows(left, right, options, palette is not None,
+                               path=_DESCRIPTION_PATH)
+    return _render_diff(lines, palette, "diff")
 
 
 # jj's short formats, in the order it picks between them. Each is a
@@ -3756,16 +3748,18 @@ class DiffOptions:
 
 
 def _diff_bytes(args: argparse.Namespace, ws: pyjj.raw.Workspace, settings: pyjj.raw.UserSettings, base: DiffSide, target: DiffSide,
-                paths: pyjj.raw.Fileset | Sequence[str] | None, formats: Sequence[DiffFormat] | None = None) -> bytes:
+                paths: pyjj.raw.Fileset | Sequence[str] | None, formats: Sequence[DiffFormat] | None = None,
+                width: int | None = None) -> bytes:
     """`DiffRenderer::show_diff`: the one place that prints a diff.
 
     A log-like command passes its own `formats`, since `jj log` prints
     no diff at all unless a flag asks for one. It also needs the bytes
-    rather than the printing: the graph lays them beside its column.
+    rather than the printing: the graph lays them beside its column, and
+    leaves an external tool `width` columns.
     """
     options = DiffOptions.read(settings, args)
     to_ui_path = _ui_path_formatter(ws)
-    coloured = use_color(settings)
+    palette = palette_for(settings)
 
     def block(lines: Sequence[Row], label: str) -> bytes:
         """One rendered listing, with the newline that ends its last row.
@@ -3775,7 +3769,7 @@ def _diff_bytes(args: argparse.Namespace, ws: pyjj.raw.Workspace, settings: pyjj
         """
         if not lines:
             return b""
-        return (render_block(lines, label, coloured)
+        return (render_block(lines, label, palette)
                 .encode("utf-8", "surrogateescape") + b"\n")
 
     def one(wanted: DiffFormat) -> bytes:
@@ -3796,15 +3790,17 @@ def _diff_bytes(args: argparse.Namespace, ws: pyjj.raw.Workspace, settings: pyjj
                     "utf-8", "surrogateescape")
             case "git":
                 files = base.git_diff(target, settings, paths)
-                return _render_diff(_git_diff_lines(files, options), coloured)
+                return _render_diff(_git_diff_lines(files, options), palette)
             case "color_words":
                 files = base.git_diff(target, settings, paths)
-                return _render_diff(_color_words_lines(files, to_ui_path, options, coloured),
-                                    coloured, "diff color_words")
+                return _render_diff(
+                    _color_words_lines(files, to_ui_path, options, palette is not None),
+                    palette, "diff color_words")
             case pyjj.raw.DiffTool():
                 sys.stdout.flush()
                 printed, warning = wanted.run(
-                    base, target, shutil.get_terminal_size().columns, paths)
+                    base, target,
+                    shutil.get_terminal_size().columns if width is None else width, paths)
                 if warning is not None:
                     print(f"Warning: {warning}", file=sys.stderr)
                 return printed

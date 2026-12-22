@@ -1103,7 +1103,7 @@ class Repo:
             if check_out and not isolated:
                 with self._inner.atomic(
                         f"Updated to revision {item.commit.id.hex()} for bisection") as atomic:
-                    atomic.new(item.commit)
+                    atomic.new(item.commit, advance=False)
             commit = self.wrap(item.commit)
             if callable(test):
                 verdict = test(commit)
@@ -1515,7 +1515,8 @@ class Transaction:
             on = [c.raw for c in self._resolve_all(parents if parents is not None else "@")]
             return self._done(self._atomic.new(on, message=message, edit=edit))[0]
         base = self._insertion_parents(where)
-        created = self._done(self._atomic.new(base, message=message, edit=False))
+        created = self._done(self._atomic.new(base, message=message, edit=False,
+                                                advance=False))
         (inserted,) = self.rebase(revisions=created, **{where[0]: where[1]})
         return self.edit(inserted) if edit else inserted
 

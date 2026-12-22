@@ -16,7 +16,7 @@ from ..common import (
     _resolve_template,
     _short_id_spans,
     read_repo,
-    use_color,
+    palette_for,
 )
 
 if TYPE_CHECKING:
@@ -36,6 +36,7 @@ def file_annotate(args: argparse.Namespace) -> int:
         template = _resolve_template(settings, ws, args, "file_annotate")
         lines = commit.annotate(repo, _cli_paths(ws, [args.path])[0])
         commits: dict[str, pyjj.raw.Commit] = {}
+        palette = palette_for(settings)
         last_key = None
         hunk_count = 0
         for number, ann in enumerate(lines, start=1):
@@ -83,7 +84,7 @@ def file_annotate(args: argparse.Namespace) -> int:
                 (": ", ""),
                 (line.decode("utf-8", "surrogateescape"), "content"),
             ]
-            rendered = render_block([spans], (), use_color(settings))
+            rendered = render_block([spans], (), palette)
             sys.stdout.flush()
             sys.stdout.buffer.write(
                 rendered.encode("utf-8", "surrogateescape") + b"\n")

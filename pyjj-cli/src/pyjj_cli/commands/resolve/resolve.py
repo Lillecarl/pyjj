@@ -21,7 +21,7 @@ from ..common import (
     _warn_unmatched_paths,
     _write_lines,
     edit_file,
-    use_color,
+    palette_for,
     write_tx,
 )
 
@@ -76,7 +76,7 @@ def resolve(args: argparse.Namespace) -> int:
         if not in_wc and resolved.has_conflict:
             print("Warning: After this operation, some files at this revision still "
                   "have conflicts:", file=sys.stderr)
-            with Formatter(sys.stderr, use_color(settings)) as fmt:
+            with Formatter(sys.stderr, palette_for(settings)) as fmt:
                 _write_lines(fmt, _conflict_spans(resolved, _ui_path_formatter(ws)))
         if failure is not None:
             raise CommandError(failure)

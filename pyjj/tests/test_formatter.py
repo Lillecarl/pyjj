@@ -17,7 +17,8 @@ import re
 from parity.corpus import GOLDEN_SUFFIX
 from parity.corpus.capture import GOLDENS
 from parity.corpus.catalogue import CATALOGUE
-from pyjj_cli.formatter import _COLOURS, style_for
+import pyjj
+from pyjj_cli.formatter import _COLOURS, Palette
 
 # One escape sequence, or one labelled span.
 _TOKEN = re.compile(r"\x1b\[([0-9;]*)m|<<([^:]*)::(.*?)>>", re.S)
@@ -120,9 +121,10 @@ def test_the_corpus_recorded_some_styles():
 
 def test_the_engine_asks_for_the_styles_jj_used():
     """Every label stack in the corpus resolves to jj's own style."""
+    palette = Palette.from_settings(pyjj.raw.UserSettings())
     wrong = []
     for name, number, labels, observed in _spans():
-        wanted = _canonical(style_for(tuple(labels.split())))
+        wanted = _canonical(palette.style_for(tuple(labels.split())))
         if wanted != observed:
             wrong.append(f"{name}:{number} {labels!r}: "
                          f"jj {observed}, engine {wanted}")

@@ -1,6 +1,7 @@
 use pyo3::prelude::*;
+use serde::de::{Deserialize as _, Error as _, IntoDeserializer as _};
 
-use jj_lib::config::{ConfigLayer, ConfigSource};
+use jj_lib::config::{ConfigLayer, ConfigSource, ConfigValue};
 use jj_lib::settings::UserSettings;
 
 use crate::ids::PySignature;
@@ -106,6 +107,91 @@ pub struct PyUserSettings(
     pub(crate) Option<std::path::PathBuf>,
 );
 
+/// `Style` in jj's `formatter.rs`, with each colour as its config spells it.
+#[derive(Default, serde::Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+struct ColorStyle {
+    #[serde(deserialize_with = "deserialize_color")]
+    fg: Option<String>,
+    #[serde(deserialize_with = "deserialize_color")]
+    bg: Option<String>,
+    bold: Option<bool>,
+    dim: Option<bool>,
+    italic: Option<bool>,
+    underline: Option<bool>,
+    crossed_out: Option<bool>,
+    reverse: Option<bool>,
+}
+
+impl ColorStyle {
+    fn from_value(value: ConfigValue) -> Result<Self, toml_edit::de::Error> {
+        if value.is_str() {
+            Ok(Self {
+                fg: deserialize_color(value.into_deserializer())?,
+                ..Self::default()
+            })
+        } else if value.is_inline_table() {
+            Self::deserialize(value.into_deserializer())
+        } else {
+            Err(toml_edit::de::Error::custom(format!(
+                "invalid type: {}, expected a color name or a table of styles",
+                value.type_name()
+            )))
+        }
+    }
+
+    fn to_dict<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, pyo3::types::PyDict>> {
+        let dict = pyo3::types::PyDict::new(py);
+        for (name, color) in [("fg", &self.fg), ("bg", &self.bg)] {
+            if let Some(color) = color {
+                dict.set_item(name, color)?;
+            }
+        }
+        for (name, on) in [
+            ("bold", self.bold),
+            ("dim", self.dim),
+            ("italic", self.italic),
+            ("underline", self.underline),
+            ("crossed_out", self.crossed_out),
+            ("reverse", self.reverse),
+        ] {
+            if let Some(on) = on {
+                dict.set_item(name, on)?;
+            }
+        }
+        Ok(dict)
+    }
+}
+
+fn deserialize_color<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<String>, D::Error> {
+    let color = String::deserialize(deserializer)?;
+    if is_color(&color) {
+        Ok(Some(color))
+    } else {
+        Err(D::Error::custom(format!("Invalid color: {color}")))
+    }
+}
+
+/// Whether jj's `color_for_string` takes `color`.
+fn is_color(color: &str) -> bool {
+    let base = color.strip_prefix("bright ").unwrap_or(color);
+    let named = matches!(
+        base,
+        "black" | "red" | "green" | "yellow" | "blue" | "magenta" | "cyan" | "white"
+    );
+    let indexed = color
+        .strip_prefix("ansi-color-")
+        .filter(|index| *index == "0" || !index.starts_with('0'))
+        .is_some_and(|index| index.parse::<u8>().is_ok());
+    let hex = color.len() == 7
+        && color
+            .strip_prefix('#')
+            .is_some_and(|digits| digits.chars().all(|c| c.is_ascii_hexdigit()));
+    color == "default" || named || indexed || hex
+}
+
 fn config_key(key: &str) -> PyResult<jj_lib::config::ConfigNamePathBuf> {
     key.parse().map_err(|err| {
         crate::errors::ConfigError::new_err(format!("invalid config key `{key}`: {err}"))
@@ -114,7 +200,7 @@ fn config_key(key: &str) -> PyResult<jj_lib::config::ConfigNamePathBuf> {
 
 impl PyUserSettings {
     /// The value at dotted `key`, or `None` where no layer sets it.
-    fn get_opt<T: serde::de::DeserializeOwned>(&self, key: &str) -> PyResult<Option<T>> {
+    pub(crate) fn get_opt<T: serde::de::DeserializeOwned>(&self, key: &str) -> PyResult<Option<T>> {
         let path = config_key(key)?;
         match self.0.config().get::<T>(path) {
             Ok(value) => Ok(Some(value)),
@@ -355,6 +441,29 @@ impl PyUserSettings {
     fn table_keys(&self, key: &str) -> PyResult<Vec<String>> {
         let path = config_key(key)?;
         Ok(self.0.config().table_keys(path).map(str::to_owned).collect())
+    }
+
+    /// The `colors` table as jj's formatter reads it: `(labels, style)` in
+    /// table order, which breaks ties between rules. A style holds the
+    /// attributes the rule sets: `fg` and `bg` (`"red"`, `"bright red"`,
+    /// `"default"`, `"ansi-color-81"`, `"#ff1525"`), and `bold`, `dim`,
+    /// `italic`, `underline`, `crossed_out` and `reverse`. Raises
+    /// `ConfigError` for a value jj refuses.
+    fn color_rules<'py>(
+        &self,
+        py: Python<'py>,
+    ) -> PyResult<Vec<(Vec<String>, Bound<'py, pyo3::types::PyDict>)>> {
+        let config = self.0.config();
+        config
+            .table_keys("colors")
+            .map(|key| {
+                let style = config
+                    .get_value_with(["colors", key], ColorStyle::from_value)
+                    .map_err(crate::errors::map_config_err)?;
+                let labels = key.split_whitespace().map(str::to_owned).collect();
+                Ok((labels, style.to_dict(py)?))
+            })
+            .collect()
     }
 
     /// Every layer of the stacked config, lowest precedence first: the

@@ -43,6 +43,7 @@ new working-copy commit.
         kept = (tx.rewrite_commit(settings, wc).set_tree(kept_tree)
                 .set_description(_description(args, settings, wc)).write(repo))
         child = tx.new_commit(settings, [kept.id]).set_tree(tree).write(repo)
+        tx.advance_bookmarks(settings, wc.parent_ids, kept.id)
         # Every workspace on the commit follows, not only this one.
         for name, at in repo.view().items():
             if at == wc.id.hex():

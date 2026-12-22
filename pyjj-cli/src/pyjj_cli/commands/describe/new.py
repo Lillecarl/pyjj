@@ -49,6 +49,9 @@ def new(args: argparse.Namespace) -> int:
             # names a revision somewhere else.
             tx.edit(ws.workspace_name, child)
 
+        if len(parents) == 1 and not (args.insert_afters or args.insert_befores):
+            tx.advance_bookmarks(settings, repo.get_commit(parents[0]).parent_ids, parents[0])
+
         def report(rebased: int) -> None:
             status = Status(tx, settings)
             if args.no_edit:

@@ -14,7 +14,7 @@ from ..common import (
     _resolve_template,
     _summary_bookmarks,
     read_repo,
-    use_color,
+    palette_for,
 )
 
 if TYPE_CHECKING:
@@ -60,5 +60,5 @@ def workspace_list(args: argparse.Namespace) -> int:
             spans += [(text, f"{under} {labels}".strip()) for text, labels
                       in _commit_summary_spans(repo, settings, commit, refs)]
             print(render_block([spans], "workspace_list",
-                               use_color(settings)))
+                               palette_for(settings)))
         return 0

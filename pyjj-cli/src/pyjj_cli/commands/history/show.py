@@ -4,6 +4,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import pyjj
+from pyjj.ref_names import symbol
+
 from ...formatter import render_block, separate
 from ..common import (
     _bookmarks_by_commit,
@@ -17,15 +20,13 @@ from ..common import (
     _signature_spans,
     _tags_by_commit,
     read_repo,
-    use_color,
+    palette_for,
 )
 
 if TYPE_CHECKING:
     import argparse
     from collections.abc import Iterable, Sequence
 
-    import pyjj
-from pyjj.ref_names import symbol
 
 def show(args: argparse.Namespace) -> int:
     """`jj show` — a commit's metadata and its diff."""
@@ -87,12 +88,28 @@ def show(args: argparse.Namespace) -> int:
                                 remotes.get(commit.id.hex(), []),
                                 tags.get(commit.id.hex(), []),
                                 remote_tags.get(commit.id.hex(), [])),
-                "show commit", use_color(settings)))
+                "show commit", palette_for(settings)))
             if getattr(args, "no_patch", False):
                 continue
             base = _diff_base(repo, settings, commit)
             _print_diff(args, ws, settings, base, commit, None)
         return 0
+
+
+def _detailed_verification_spans(commit: pyjj.raw.Commit) -> Sequence[tuple[str, str | Iterable[str]]]:
+    """jj's `format_detailed_cryptographic_signature`."""
+    try:
+        found = commit.verification
+    except pyjj.JjError as e:
+        return [(f"<Error: {e}>", "error")]
+    if found is None:
+        return [("(no signature)", "")]
+    return separate([
+        [(found.status, f"signature status {found.status}")],
+        [("signature by", "")],
+        [(found.display, "signature display") if found.display else ("(unknown)", "")],
+        [(found.key or "", "signature key")],
+    ])
 
 
 def _detailed_lines(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, commit: pyjj.raw.Commit, names: Sequence[str], remote_names: Sequence[tuple[str, str]], tags: Sequence[str],
@@ -126,6 +143,8 @@ def _detailed_lines(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings
                  + _signature_spans(commit.author, "author"))
     lines.append([("Committer: ", "")]
                  + _signature_spans(commit.committer, "committer"))
+    if settings.get_bool("ui.show-cryptographic-signatures"):
+        lines.append([("Signature: ", ""), *_detailed_verification_spans(commit)])
     lines.append([])
 
     description = commit.description.rstrip()

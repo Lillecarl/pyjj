@@ -14,7 +14,7 @@ from ..common import (
     _render_diff,
     _unified_hunk_lines,
     settings_for,
-    use_color,
+    palette_for,
 )
 
 if TYPE_CHECKING:
@@ -60,7 +60,7 @@ def util_diff(args: argparse.Namespace) -> int:
     if long is None:
         return 0
     options = DiffOptions.read(settings, args)
-    coloured = use_color(settings)
+    palette = palette_for(settings)
     if long == "git":
         lines = [
             [("diff --git " + (f"a/{before_path} b/{after_path}" if options.git_path_prefix
@@ -70,15 +70,15 @@ def util_diff(args: argparse.Namespace) -> int:
         ]
         # `show_git_diff_texts`: jj looks for no source symbol here.
         lines += _unified_hunk_lines(before, after, options)
-        out = _render_diff(lines, coloured)
+        out = _render_diff(lines, palette)
     else:
         if before_path != after_path:
             header = f"Modified {after_path} ({before_path} => {after_path}):"
         else:
             header = f"Modified {after_path}:"
         lines = [[(header, "header")]]
-        lines += _color_words_rows(before, after, options, coloured, path=after_path)
-        out = _render_diff(lines, coloured, "diff color_words")
+        lines += _color_words_rows(before, after, options, palette is not None, path=after_path)
+        out = _render_diff(lines, palette, "diff color_words")
     sys.stdout.flush()
     sys.stdout.buffer.write(out)
     sys.stdout.buffer.flush()

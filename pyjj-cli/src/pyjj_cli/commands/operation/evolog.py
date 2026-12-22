@@ -32,9 +32,9 @@ from ..common import (
     _summary_tags,
     dot_attribute,
     read_repo,
-    use_color,
+    palette_for,
 )
-from ..graph_log import Rows, write
+from ..graph_log import LogWidth, Rows, write
 
 if TYPE_CHECKING:
     import argparse
@@ -127,7 +127,7 @@ def evolog(args: argparse.Namespace) -> int:
                       else _resolve_template(settings, ws, args, "evolog"))
 
     dot_attrs: dict[str, dict[str, str]] = {}
-    rows = Rows(settings, "evolog commit node", coloured=use_color(settings),
+    rows = Rows(settings, "evolog commit node", palette=palette_for(settings),
                 dot=dot, no_graph=no_graph)
     # jj's `current_working_copy` asks about this workspace alone,
     # which is what makes a row bold and its glyph an `@`.
@@ -156,13 +156,13 @@ def evolog(args: argparse.Namespace) -> int:
                 for field in dot_fields
             }
 
-        def patch() -> str:
-            return _patch_bytes(args, ws, settings, repo, entry, formats
+        def patch(width: LogWidth) -> str:
+            return _patch_bytes(args, ws, settings, repo, entry, formats, width.columns
                                 ).decode("utf-8", "surrogateescape")
 
         def emit(lines: Sequence[Line | list[tuple[str, str]]]) -> None:
             rows.row(hex_id, edges, _commit_glyph(kind), kind,
-                     render_block(lines, "evolog", rows.coloured),
+                     lambda width: render_block(lines, "evolog", rows.palette, width.wrap),
                      patch if with_diff else None)
 
         if jinja_template is not None:
@@ -197,7 +197,8 @@ def evolog(args: argparse.Namespace) -> int:
 
 
 def _patch_bytes(args: argparse.Namespace, ws: pyjj.raw.Workspace, settings: pyjj.raw.UserSettings, repo: pyjj.raw.ReadonlyRepo,
-                 entry: pyjj.raw.EvolutionEntry, formats: Sequence[DiffFormat]) -> bytes:
+                 entry: pyjj.raw.EvolutionEntry, formats: Sequence[DiffFormat],
+                 width: int | None = None) -> bytes:
     """What `jj evolog --patch` prints under one version.
 
     jj compares the version with the ones it was rewritten from, and
@@ -226,7 +227,7 @@ def _patch_bytes(args: argparse.Namespace, ws: pyjj.raw.Workspace, settings: pyj
         ).decode("utf-8", "surrogateescape")
     base = repo.rebased_to_parents(predecessors, entry.commit)
     return (_description_diff_bytes(settings, args, before, entry.commit.description, formats)
-            + _diff_bytes(args, ws, settings, base, entry.commit, None, formats))
+            + _diff_bytes(args, ws, settings, base, entry.commit, None, formats, width))
 
 
 def _context(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings, commit: pyjj.raw.Commit,

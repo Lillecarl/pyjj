@@ -954,6 +954,48 @@ impl PyTransaction {
         })
     }
 
+    /// jj's `experimental-advance-branches`: every bookmark on one of
+    /// `from_ids` that `enabled-branches` selects and `disabled-branches`
+    /// does not moves to `to_id`. Conflicted bookmarks trade the old
+    /// commit for the new one and stay conflicted. Returns the moved names.
+    fn advance_bookmarks(
+        &self,
+        settings: &PyUserSettings,
+        from_ids: Vec<PyCommitId>,
+        to_id: &PyCommitId,
+    ) -> PyResult<Vec<String>> {
+        let patterns = |key: &str| -> PyResult<Vec<String>> {
+            let patterns = settings.get_opt(&format!("experimental-advance-branches.{key}"))?;
+            Ok(patterns.unwrap_or_default())
+        };
+        let enabled = patterns("enabled-branches")?;
+        let disabled = crate::name_pattern::parse_union(&patterns("disabled-branches")?)?;
+        let matcher = crate::name_pattern::parse_union(&enabled)?
+            .intersection(disabled.negated())
+            .to_matcher();
+        with_mut_repo(self, |mut_repo| {
+            let mut moved = Vec::new();
+            for from in &from_ids {
+                let names: Vec<_> = mut_repo
+                    .view()
+                    .local_bookmarks_for_commit(&from.0)
+                    .map(|(name, _)| name.to_owned())
+                    .filter(|name| matcher.is_match(name.as_str()))
+                    .collect();
+                for name in names {
+                    pollster::block_on(mut_repo.merge_local_bookmark(
+                        &name,
+                        &RefTarget::normal(from.0.clone()),
+                        &RefTarget::normal(to_id.0.clone()),
+                    ))
+                    .map_err(map_index_err)?;
+                    moved.push(name.into_string());
+                }
+            }
+            Ok(moved)
+        })
+    }
+
     /// `jj bookmark rename`'s ref move: `new` takes `old`'s target as it
     /// is, a conflict included, and `old` is removed. Remote tracking is
     /// the caller's to carry over.

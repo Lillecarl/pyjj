@@ -38,6 +38,9 @@ class Global:
         return f"{long} <{self.metavar}>"
 
 
+#: What `--color` and `ui.color` take.
+COLOR_CHOICES: Final = ("always", "never", "debug", "auto")
+
 #: The options that add a config layer, by the kind of layer. Their order
 #: on the command line decides which one wins.
 CONFIG_KINDS: Final = {"config": "config", "config_file": "config-file"}
@@ -56,7 +59,7 @@ GLOBALS: Final = (
     Global(("--at-operation", "--at-op"), "at_operation",
            "Operation to load the repo at", "OPERATION"),
     Global(("--color",), "color", "When to colorize output", "WHEN",
-           ("always", "never", "debug", "auto")),
+           COLOR_CHOICES),
     Global(("--config",), "config",
            "Additional configuration options (can be repeated)", "NAME=VALUE"),
     Global(("--config-file",), "config_file",

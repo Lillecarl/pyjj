@@ -44,15 +44,16 @@ from ..common import (
     _resolve_template,
     _short_id,
     _short_id_spans,
+    _short_verification_spans,
     _summary_bookmarks,
     _summary_tags,
     dot_attribute,
     read_repo,
     remote_state,
     unpushed,
-    use_color,
+    palette_for,
 )
-from ..graph_log import Rows, log_edges, write
+from ..graph_log import LogWidth, Rows, log_edges, write
 
 if TYPE_CHECKING:
     import argparse
@@ -295,7 +296,7 @@ def log(args: argparse.Namespace) -> int:
                                                  _BUILTINS))
         short_year = not _spans_millennia(nodes)
 
-        rows = Rows(settings, "log commit node", coloured=use_color(settings),
+        rows = Rows(settings, "log commit node", palette=palette_for(settings),
                     dot=dot, no_graph=no_graph)
         synthetic = bool(settings.get_bool("ui.log-synthetic-elided-nodes"))
         dot_attrs: dict[str, dict[str, str]] = {}
@@ -318,21 +319,22 @@ def log(args: argparse.Namespace) -> int:
                              hex_id in all_wc_ids, hex_id in wc_ids),
                     dot_fields, paths, names, dot_remotes)
 
-            def patch() -> str:
+            def patch(width: LogWidth) -> str:
                 return _diff_bytes(
                     args, ws, settings, _diff_base(repo, settings, commit),
-                    commit, paths, formats,
+                    commit, paths, formats, width.columns,
                 ).decode("utf-8", "surrogateescape")
 
             def emit(lines: Sequence[Line], indent: bool = True) -> None:
-                text = render_block(lines, "log commit", rows.coloured)
-                if no_graph and not dot:
-                    head, *rest = text.split("\n", 1)
-                    text = "\n".join([head, *(
-                        f"  {line}" if indent else line
-                        for line in "".join(rest).splitlines())])
+                margin = "  " if indent and no_graph and not dot else ""
+
+                def render(width: LogWidth) -> str:
+                    text = render_block(lines, "log commit", rows.palette,
+                                        width.less(len(margin)).wrap)
+                    return text.replace("\n", f"\n{margin}")
+
                 drawn, elided = log_edges(edges, synthetic=synthetic)
-                rows.row(hex_id, drawn, _commit_glyph(kind), kind, text,
+                rows.row(hex_id, drawn, _commit_glyph(kind), kind, render,
                          patch if with_diff else None, elided)
 
             if jinja_template is not None:
@@ -414,6 +416,7 @@ def _default_lines(repo: pyjj.raw.ReadonlyRepo, settings: pyjj.raw.UserSettings,
     markers = [[(f"({marker})", marker)]] if marker else []
     if commit.has_conflict:
         markers.append([("conflict", "conflict")])
+    markers.append(_short_verification_spans(settings, commit))
     return [
         Line(separate([change, ids, *refs, [(author, "author")],
                        [(stamp, "author timestamp local format")],

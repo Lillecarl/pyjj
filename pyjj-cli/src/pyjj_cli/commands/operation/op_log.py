@@ -21,9 +21,9 @@ from ..common import (
     _resolve_template,
     dot_attribute,
     read_repo,
-    use_color,
+    palette_for,
 )
-from ..graph_log import Rows, write
+from ..graph_log import LogWidth, Rows, write
 from .op_diff import print_operation_diff
 
 if TYPE_CHECKING:
@@ -31,6 +31,8 @@ if TYPE_CHECKING:
     from collections.abc import Iterable
 
     from jinja2 import Template
+
+    from ...formatter import Palette
 
 # jj's own builtin template names. These carry labels, and a label
 # decides a colour, so pyjj-cli builds their spans itself rather than
@@ -141,7 +143,7 @@ def _jinja_lines(op: pyjj.raw.Operation, current: bool, template: Template):
 
 
 def render_operation(op: pyjj.raw.Operation, current: bool, shape: str | None, template: Template | None, prefix: str,
-                     coloured: bool) -> str:
+                     palette: Palette | None, wrap: int | None = None) -> str:
     """One operation's block, ready to print or to hand to the graph.
 
     `prefix` is the command's own label -- `op_log` or `op_show` -- and
@@ -155,10 +157,16 @@ def render_operation(op: pyjj.raw.Operation, current: bool, shape: str | None, t
         lines = _jinja_lines(op, current, template)
     else:
         lines = _op_lines(op, shape)
-    return render_block(lines, base, coloured)
+    return render_block(lines, base, palette, wrap)
 
 
-def _op_diff_text(args: argparse.Namespace, settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace, repo: pyjj.raw.ReadonlyRepo, op: pyjj.raw.Operation) -> str:
+def _render_row(op: pyjj.raw.Operation, current: bool, shape: str | None,
+                template: Template | None, palette: Palette | None, width: LogWidth) -> str:
+    return render_operation(op, current, shape, template, "op_log", palette, width.wrap)
+
+
+def _op_diff_text(args: argparse.Namespace, settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace, repo: pyjj.raw.ReadonlyRepo, op: pyjj.raw.Operation,
+                  width: LogWidth) -> str:
     """One operation's own diff, as the text that sits under its row.
 
     `jj op log --op-diff` shows what each operation changed, compared
@@ -169,7 +177,7 @@ def _op_diff_text(args: argparse.Namespace, settings: pyjj.raw.UserSettings, ws:
 
     buffer = io.StringIO()
     print_operation_diff(args, settings, ws, repo, op.parents(), op,
-                         heading=False, prefix="op_log", out=buffer)
+                         heading=False, prefix="op_log", out=buffer, width=width)
     return buffer.getvalue()
 
 
@@ -236,7 +244,7 @@ def op_log(args: argparse.Namespace) -> int:
         formats = _diff_formats_for_log(settings, args)
         with_diff = getattr(args, "op_diff", False) or bool(formats)
 
-        rows = Rows(settings, "op_log operation node", coloured=use_color(settings),
+        rows = Rows(settings, "op_log operation node", palette=palette_for(settings),
                     dot=dot, no_graph=getattr(args, "no_graph", False))
         for op_id, edges in items:
             # An edge to an operation outside the set is not drawn: under
@@ -246,8 +254,8 @@ def op_log(args: argparse.Namespace) -> int:
             patch = functools.partial(_op_diff_text, args, settings, ws, repo, by_id[op_id])
             rows.row(op_id, edges, "@" if current else "○",
                      "current_operation" if current else "",
-                     render_operation(by_id[op_id], current, shape, template, "op_log",
-                                      rows.coloured),
+                     functools.partial(_render_row, by_id[op_id], current, shape, template,
+                                       rows.palette),
                      patch if with_diff else None)
         if dot:
             attrs = {op_id: _dot_attributes(by_id[op_id], op_id == current_id, dot_fields)

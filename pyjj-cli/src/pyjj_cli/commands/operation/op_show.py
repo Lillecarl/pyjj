@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from ..common import read_repo, use_color
+from ..common import palette_for, read_repo
 from .op_diff import print_operation_diff
 from .op_log import _shape, render_operation
 
@@ -24,7 +24,7 @@ def op_show(args: argparse.Namespace) -> int:
         op = repo.resolve_operation("@" if args.operation is None else args.operation)
         shape, template = _shape(settings, ws, args, "op_show")
         print(render_operation(op, op.id == repo.operation.id, shape,
-                               template, "op_show", use_color(settings)))
+                               template, "op_show", palette_for(settings)))
         if getattr(args, "no_op_diff", False):
             return 0
         # An operation's diff is against its parents, which is what

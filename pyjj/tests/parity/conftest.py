@@ -1,5 +1,7 @@
 """Fixtures for the parity suite."""
 
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -44,3 +46,19 @@ def pair(tmp_path: Path, chain_template) -> RepoPair:
     p = RepoPair(tmp_path)
     p.chain_template = chain_template
     return p
+
+
+@pytest.fixture
+def signing_keys(pair: RepoPair) -> list[Path]:
+    """Two ssh keys, the first of them `signing.key`. An ed25519
+    signature is deterministic, so signed commit ids still compare."""
+    if shutil.which("ssh-keygen") is None:
+        pytest.skip("ssh-keygen not available")
+    keys = []
+    for name in ("first", "second"):
+        key = pair.home / name
+        subprocess.run(["ssh-keygen", "-t", "ed25519", "-N", "", "-C", name, "-f", str(key)],
+                       check=True, capture_output=True)
+        keys.append(key)
+    pair.add_config(f'[signing]\nbackend = "ssh"\nbehavior = "drop"\nkey = "{keys[0]}"')
+    return keys
