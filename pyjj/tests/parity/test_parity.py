@@ -1786,7 +1786,39 @@ def test_op_abandon_old_operations(pair: RepoPair) -> None:
         jj=["op", "abandon", f"..{pair.op_id('cli', 2)}"],
         py=["op", "abandon", f"..{pair.op_id('py', 2)}"],
     )
+    assert "Abandoned" in pair.stderr[0]
+    assert pair.stderr[1] == pair.stderr[0]
     pair.assert_parity()
+
+
+#: Every command that takes an operation, `{}` standing for it.
+OPERATION_ARGUMENTS = (
+    ["op", "show", "{}"], ["op", "diff", "--operation", "{}"],
+    ["op", "diff", "--from", "{}"], ["op", "diff", "--from", "@-", "--to", "{}"],
+    ["op", "restore", "{}"], ["op", "revert", "{}"], ["op", "abandon", "{}"],
+    ["op", "abandon", "..{}"], ["op", "integrate", "{}"],
+    ["log", "--at-op", "{}"],
+)
+
+
+@pytest.mark.parametrize("argv", OPERATION_ARGUMENTS, ids=" ".join)
+def test_every_operation_argument_reads_the_same_names(pair: RepoPair, argv) -> None:
+    chain(pair)
+    for depth, name in (
+        (0, "@"), (1, "@-"), (3, "@---"), (2, "@---+"), (1, None), (1, "short"),
+        (0, "nonsense"), (0, "ffffffff"), (0, "@+"), (0, ""),
+    ):
+        sides = []
+        for side in ("cli", "py"):
+            full = pair.op_id(side, depth)
+            text = {None: full, "short": full[:10]}.get(name, name)
+            sides.append([word.replace("{}", text) for word in argv])
+        pair.op(jj=sides[0], py=sides[1], may_fail=True)
+        errors = [[line for line in side.splitlines() if line.startswith("Error")]
+                  for side in pair.stderr]
+        ids = re.compile(r"[0-9a-f]{12,}")
+        assert ids.sub("ID", str(errors[1])) == ids.sub("ID", str(errors[0])), name
+        pair.assert_parity()
 
 
 # -- bookmarks ----------------------------------------------------------

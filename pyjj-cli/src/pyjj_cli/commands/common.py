@@ -553,7 +553,8 @@ def workspace_dir(path: str) -> str:
     return str(start)
 
 
-def _open(settings: pyjj.raw.UserSettings, args: argparse.Namespace):
+def _open(settings: pyjj.raw.UserSettings, args: argparse.Namespace,
+          snapshot: bool = True):
     """The repo this command should act on.
 
     Normally that is the head, snapshotted first like every real jj
@@ -568,10 +569,8 @@ def _open(settings: pyjj.raw.UserSettings, args: argparse.Namespace):
     rebased = ws.reconcile_operations(_operation_args())
     if rebased is not None:
         print("Concurrent modification detected, resolving automatically.", file=sys.stderr)
-        if rebased:
-            print(f"Rebased {rebased} descendant commits onto commits rewritten by "
-                  "other operation.", file=sys.stderr)
-    if _IGNORE_WORKING_COPY:
+        report_rebased_by_merge(rebased)
+    if _IGNORE_WORKING_COPY or not snapshot:
         return ws, ws.load_at_head()
     repo, stats = ws.snapshot(settings, _operation_args())
     global _SNAPSHOT
@@ -581,6 +580,12 @@ def _open(settings: pyjj.raw.UserSettings, args: argparse.Namespace):
     if (Path(ws.workspace_root) / ".git").exists():
         repo = _import_export_git_refs(settings, ws, repo)
     return ws, repo
+
+
+def report_rebased_by_merge(rebased: int) -> None:
+    if rebased:
+        print(f"Rebased {rebased} descendant commits onto commits rewritten by "
+              "other operation.", file=sys.stderr)
 
 
 def _import_export_git_refs(settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace,
@@ -752,7 +757,7 @@ def write_tx(args: argparse.Namespace):
 
 
 @contextlib.contextmanager
-def read_repo(args: argparse.Namespace):
+def read_repo(args: argparse.Namespace, snapshot: bool = True):
     """Load the workspace for a command that writes nothing.
 
     Same `_load` (including its working-copy snapshot) without the
@@ -760,7 +765,7 @@ def read_repo(args: argparse.Namespace):
     `config list`, `util diff`, `util snapshot`): those must not
     snapshot on load.
     """
-    settings, ws, repo = _load(args)
+    settings, ws, repo = _load(args, snapshot)
     yield settings, ws, repo
 
 
@@ -820,9 +825,10 @@ def settings_for(args: argparse.Namespace):
     )
 
 
-def _load(args: argparse.Namespace):
+def _load(args: argparse.Namespace, snapshot: bool = True):
     """Load settings + workspace at the -R path, snapshotting the working
-    copy first like every real jj workspace command does.
+    copy first like nearly every jj workspace command does. `snapshot` is
+    false where jj calls `workspace_helper_no_snapshot`.
 
     Settings are built twice on purpose. Repo and workspace config live
     under the user's config directory behind an id the repository holds,
@@ -837,11 +843,11 @@ def _load(args: argparse.Namespace):
     except (pyjj.WorkspaceLoadError, pyjj.RepoLoadError):
         # No workspace to take config from; let `_open` raise the error
         # the caller is written to report.
-        return settings, *_open(settings, args)
+        return settings, *_open(settings, args, snapshot)
     settings = apply_config_args(
         pyjj.raw.UserSettings.for_repo(probe.repo_path, probe.workspace_root), probe
     )
-    ws, repo = _open(settings, args)
+    ws, repo = _open(settings, args, snapshot)
     return _trunk_fallback(settings, repo), ws, repo
 
 
@@ -2261,14 +2267,6 @@ def _refuse_jj_template(text: str) -> None:
         f"-T takes a Jinja template, and `{text}` is jj's template language; "
         "it would print as literal text.\n"
         f"Hint: Put fields in braces, as in `{example}`.")
-
-
-def _resolve_operation(repo: pyjj.raw.ReadonlyRepo, name: str | None) -> pyjj.raw.Operation:
-    """`pyjj.oplog.resolve`, with its refusals as this command's error."""
-    try:
-        return pyjj.oplog.resolve(repo, name)
-    except pyjj.PyjjError as e:
-        raise CommandError(str(e)) from None
 
 
 def _restore_what(

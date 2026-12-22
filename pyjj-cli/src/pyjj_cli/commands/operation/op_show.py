@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 
 import pyjj
 
-from ..common import _resolve_operation, command, read_repo, use_color
+from ..common import command, read_repo, use_color
 from .op_diff import print_operation_diff
 from .op_log import _shape, render_operation
 
@@ -24,7 +24,7 @@ if TYPE_CHECKING:
 def op_show(args: argparse.Namespace) -> int:
     """`jj op show` — an operation's header, then what it changed."""
     with read_repo(args) as (settings, ws, repo):
-        op = _resolve_operation(repo, getattr(args, "operation", None))
+        op = repo.resolve_operation(args.operation or "@")
         shape, template = _shape(settings, ws, args, "op_show")
         print(render_operation(op, op.id == repo.operation.id, shape,
                                template, "op_show", use_color(settings)))

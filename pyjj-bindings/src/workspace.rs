@@ -763,25 +763,7 @@ impl PyWorkspace {
         self.with_ws(py, move |inner| {
             let loader = inner.repo_loader();
             let operation = pollster::block_on(jj_lib::op_walk::resolve_op_for_load(loader, &op))
-                .map_err(|err| {
-                    let hints = match &err {
-                        jj_lib::op_walk::OpsetEvaluationError::OpsetResolution(
-                            jj_lib::op_walk::OpsetResolutionError::MultipleOperations {
-                                candidates,
-                                ..
-                            },
-                        ) => vec![format!(
-                            "Try specifying one of the operations by ID: {}",
-                            candidates
-                                .iter()
-                                .map(|id| id.hex()[..12].to_owned())
-                                .collect::<Vec<_>>()
-                                .join(", ")
-                        )],
-                        _ => vec![],
-                    };
-                    PyErr::new::<JjError, _>((err.to_string(), Some(hints)))
-                })?;
+                .map_err(crate::errors::map_op_name_err)?;
             let repo = pollster::block_on(loader.load_at(&operation)).map_err(map_repo_load_err)?;
             Ok(wrap_repo(&inner, repo))
         })
@@ -939,12 +921,42 @@ impl PyWorkspace {
     /// log directly rather than creating a new operation, so there's no
     /// `Transaction`/`commit()` step -- reload (`load_at_head()`) to see
     /// the effect.
+    ///
+    /// The working copy's record of its own operation follows, unless
+    /// `ignore_working_copy`.
+    #[pyo3(signature = (operation, ignore_working_copy=false))]
     fn op_abandon(
         &self,
         py: Python<'_>,
         operation: &str,
+        ignore_working_copy: bool,
     ) -> PyResult<crate::oplog::PyOpAbandonStats> {
-        self.with_ws(py, move |inner| crate::oplog::op_abandon(inner, operation))
+        self.with_ws(py, move |inner| {
+            crate::oplog::op_abandon(inner, operation, ignore_working_copy)
+        })
+    }
+
+    /// `jj op integrate`: make `operation` a head of the operation log,
+    /// and merge it with the other heads, recording `args` as the command
+    /// line. The result is as `reconcile_operations()`'s, so `None` when
+    /// the log already led to `operation` or only grew by it.
+    #[pyo3(signature = (operation, args=None))]
+    fn op_integrate(
+        &self,
+        py: Python<'_>,
+        operation: &crate::operation::PyOperation,
+        args: Option<String>,
+    ) -> PyResult<Option<usize>> {
+        self.with_ws(py, move |inner| {
+            pollster::block_on(
+                inner
+                    .repo_loader()
+                    .op_heads_store()
+                    .update_op_heads(operation.0.parent_ids(), operation.0.id()),
+            )
+            .map_err(crate::errors::map_py_err)?;
+            crate::checkout::reconcile_operations(inner, args)
+        })
     }
 
     /// `jj workspace update-stale` equivalent: if this workspace's on-disk

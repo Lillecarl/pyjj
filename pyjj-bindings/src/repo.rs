@@ -569,18 +569,26 @@ impl PyReadonlyRepo {
         py.detach(|| crate::oplog::operation_log(self.inner.as_ref()))
     }
 
-    /// Loads an arbitrary past operation by its full hex id (see
-    /// `Operation.id` / `operation_log()`).
-    fn load_operation(
+    /// The operation `name` names, as jj's command line reads it: `@` for
+    /// the operation this repo is loaded at, an id or a unique prefix of
+    /// one, and `-` or `+` behind either to walk to a parent or a child.
+    fn resolve_operation(
         &self,
         py: Python<'_>,
-        op_id: &str,
+        name: &str,
     ) -> PyResult<crate::operation::PyOperation> {
-        py.detach(|| crate::oplog::load_operation(self.inner.as_ref(), op_id))
+        py.detach(|| {
+            pollster::block_on(jj_lib::op_walk::resolve_op_with_repo(
+                self.inner.as_ref(),
+                name,
+            ))
+            .map(crate::operation::PyOperation)
+            .map_err(crate::errors::map_op_name_err)
+        })
     }
 
     /// `jj --at-op=<id>` equivalent: loads a full read-only repo view as it
-    /// was at `op` (from `operation_log()`/`load_operation()`), not just
+    /// was at `op` (from `operation_log()`/`resolve_operation()`), not just
     /// this repo's current head. Purely read-only historical inspection --
     /// doesn't touch the working copy or move any workspace's current
     /// operation; use `Transaction.restore_operation()` (and commit it) if

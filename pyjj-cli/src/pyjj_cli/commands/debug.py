@@ -20,7 +20,6 @@ import pyjj
 from . import common
 from .common import (
     _resolve_one,
-    _resolve_operation,
     _workspace_path,
     command,
     read_repo,
@@ -179,7 +178,7 @@ def debug_object_view(args: argparse.Namespace) -> int:
         return _usage("the following required arguments were not "
                       "provided:\n  <ID|--op <OP>>")
     _settings, ws = _no_snapshot(args)
-    op = (_resolve_operation(ws.load_at_head(), args.op)
+    op = (ws.load_at_head().resolve_operation(args.op)
           if args.op is not None else None)
     sys.stdout.write(pyjj_bindings.debug_object_view(ws, id=args.id, op=op))
     return 0

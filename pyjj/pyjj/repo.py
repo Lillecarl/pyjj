@@ -40,7 +40,6 @@ from . import fix as _fix
 from . import hunk as _hunk
 from . import metaedit as _metaedit
 from . import movement as _movement
-from . import oplog as _oplog
 from . import parallelize as _parallelize
 from . import push as _push
 from . import run as _run
@@ -312,7 +311,7 @@ class Repo:
         `working_copy`, bookmarks, revsets.
         """
         raw_op = (operation.raw if isinstance(operation, Operation)
-                  else _oplog.resolve(self.raw, operation))
+                  else self.raw.resolve_operation(operation))
         return Repo(self._inner, at=self.raw.load_at_operation(raw_op))
 
     def _check_live(self, verb: str) -> None:
@@ -960,7 +959,7 @@ class Repo:
     def _operation(self, operation: Operation | str) -> _bindings.Operation:
         if isinstance(operation, Operation):
             return operation.raw
-        return _oplog.resolve(self.raw, operation)
+        return self.raw.resolve_operation(operation)
 
     @property
     def backend(self) -> str:

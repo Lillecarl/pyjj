@@ -27,7 +27,6 @@ from ..common import (
     _diff_files_bytes,
     _diff_formats_for_log,
     _format_timestamp,
-    _resolve_operation,
     _restore_view_command,
     _summary_bookmarks,
     _write_lines,
@@ -365,10 +364,10 @@ def op_diff(args: argparse.Namespace) -> int:
             from_arg = getattr(args, "from_", None)
             to_arg = getattr(args, "to", None)
             if from_arg is not None or to_arg is not None:
-                from_ops = [_resolve_operation(repo, from_arg or "@")]
-                to_op = _resolve_operation(repo, to_arg or "@")
+                from_ops = [repo.resolve_operation(from_arg or "@")]
+                to_op = repo.resolve_operation(to_arg or "@")
             else:
-                to_op = _resolve_operation(repo, getattr(args, "operation", None))
+                to_op = repo.resolve_operation(args.operation or "@")
                 from_ops = to_op.parents()
     except (pyjj.JjError, pyjj.WorkspaceLoadError, pyjj.RepoLoadError,
             CommandError) as e:

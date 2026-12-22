@@ -5,10 +5,20 @@ from __future__ import annotations
 import sys
 from typing import TYPE_CHECKING
 
+from ..common import _operation_args, command, read_repo, report_rebased_by_merge
+
 if TYPE_CHECKING:
     import argparse
 
 
+@command
 def op_integrate(args: argparse.Namespace) -> int:
-    print("Error: op integrate is not yet supported", file=sys.stderr)
-    return 2
+    """`jj op integrate`: make an operation part of the operation log."""
+    with read_repo(args, snapshot=False) as (_settings, ws, repo):
+        target = repo.resolve_operation(args.operation)
+        rebased = ws.op_integrate(target, _operation_args())
+    if rebased is not None:
+        report_rebased_by_merge(rebased)
+        print("The specified operation has been integrated with other existing "
+              "operations.", file=sys.stderr)
+    return 0

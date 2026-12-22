@@ -59,7 +59,8 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     add_flags(p_op_show, _DIFF_FLAGS)
     p_op_show.set_defaults(_handler="pyjj_cli.commands.operation.op_show:op_show")
     p_op_abandon = op_sub.add_parser("abandon", help="Abandon operation history")
-    p_op_abandon.add_argument("operations", nargs="+", help="Operations to abandon")
+    p_op_abandon.add_argument("operation", metavar="OPERATION",
+                              help="The operation or operation range to abandon")
     p_op_abandon.set_defaults(_handler="pyjj_cli.commands.operation.op_abandon:op_abandon")
     p_op_diff = op_sub.add_parser("diff", help="Compare changes to the repository between two operations")
     p_op_diff.add_argument("--operation", "--op", dest="operation", default=None,

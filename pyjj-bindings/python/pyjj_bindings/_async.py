@@ -43,7 +43,7 @@ INSTANCE_METHODS: Final[dict[str, tuple[str, ...]]] = {
         "shortest_commit_id_prefix_len",
         "shortest_change_id_prefix_len",
         "operation_log",
-        "load_operation",
+        "resolve_operation",
         "load_at_operation",
         "gc",
         "merge_operations",

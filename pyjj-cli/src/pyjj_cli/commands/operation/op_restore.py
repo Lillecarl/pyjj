@@ -5,7 +5,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from ..common import (
-    _resolve_operation,
     _restore_view_command,
     _restore_what,
     command,
@@ -19,7 +18,7 @@ if TYPE_CHECKING:
 def op_restore(args: argparse.Namespace) -> int:
     """`jj op restore <OPERATION>`: make the view match a past operation."""
     with write_tx(args) as (settings, ws, repo, tx):
-        target = _resolve_operation(repo, args.operation)
+        target = repo.resolve_operation(args.operation)
         tx.restore_operation(target, _restore_what(args))
         _restore_view_command(
             tx, f"restore to operation {target.id}", settings, ws, repo

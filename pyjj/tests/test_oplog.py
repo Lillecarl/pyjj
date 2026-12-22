@@ -1,4 +1,4 @@
-"""Tests for the operation log: operation_log(), load_operation(), undo(),
+"""Tests for the operation log: operation_log(), resolve_operation(), undo(),
 redo(), and restore_operation() -- jj undo / jj redo / jj op restore
 equivalents."""
 
@@ -34,17 +34,17 @@ def test_operation_log_is_newest_first_and_complete(bookmark_history):
     assert log[-1].id == op_after_init.id or descriptions[-1] == ""
 
 
-def test_load_operation_by_id(bookmark_history):
+def test_resolve_operation_by_id(bookmark_history):
     repo2, op_after_init, _wc = bookmark_history
-    loaded = repo2.load_operation(op_after_init.id)
+    loaded = repo2.resolve_operation(op_after_init.id)
     assert loaded.id == op_after_init.id
     assert loaded == op_after_init
 
 
-def test_load_operation_bad_id_raises(bookmark_history):
+def test_resolve_operation_bad_id_raises(bookmark_history):
     repo2, _op_after_init, _wc = bookmark_history
     with pytest.raises(pyjj.JjError):
-        repo2.load_operation("not-a-valid-op-id")
+        repo2.resolve_operation("not-a-valid-op-id")
 
 
 def test_undo_restores_deleted_bookmark(bookmark_history, settings):
@@ -155,7 +155,7 @@ def test_load_at_operation_shows_historical_view(bookmark_history, settings):
 
 def test_load_at_operation_accepts_a_reloaded_operation(bookmark_history):
     repo2, op_after_init, _wc = bookmark_history
-    reloaded = repo2.load_operation(op_after_init.id)
+    reloaded = repo2.resolve_operation(op_after_init.id)
     repo_at_reloaded = repo2.load_at_operation(reloaded)
     assert repo_at_reloaded.operation.id == op_after_init.id
 

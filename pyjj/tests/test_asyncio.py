@@ -74,7 +74,7 @@ async def test_readonly_repo_async_methods_match_sync(repo, settings, wc_commit)
     assert ops == repo.operation_log()
 
     op = repo.operation
-    loaded = await repo.load_operation_async(op.id)
+    loaded = await repo.resolve_operation_async(op.id)
     assert loaded.id == op.id
 
     at_op = await repo.load_at_operation_async(op)

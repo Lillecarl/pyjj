@@ -7,7 +7,7 @@ use jj_lib::op_walk;
 use jj_lib::operation::Operation;
 use jj_lib::repo::{MutableRepo, ReadonlyRepo, Repo as _};
 
-use crate::errors::{JjError, map_py_err};
+use crate::errors::{JjError, map_op_name_err, map_py_err};
 use crate::operation::PyOperation;
 
 pub const UNDO_OP_DESC_PREFIX: &str = "undo: restore to operation ";
@@ -57,15 +57,6 @@ pub fn operation_log(repo: &ReadonlyRepo) -> PyResult<Vec<PyOperation>> {
     Ok(ops.into_iter().map(PyOperation).collect())
 }
 
-/// Loads an arbitrary past operation by its full hex id (as seen in
-/// `Operation.id` / `operation_log()`).
-pub fn load_operation(repo: &ReadonlyRepo, op_id_hex: &str) -> PyResult<PyOperation> {
-    let id = OperationId::try_from_hex(op_id_hex)
-        .ok_or_else(|| JjError::new_err(format!("`{op_id_hex}` is not a valid operation id")))?;
-    let op = pollster::block_on(repo.loader().load_operation(&id)).map_err(map_py_err)?;
-    Ok(PyOperation(op))
-}
-
 /// Result of `Workspace.op_abandon()`.
 #[pyclass(name = "OpAbandonStats", frozen, get_all)]
 pub struct PyOpAbandonStats {
@@ -78,6 +69,8 @@ pub struct PyOpAbandonStats {
     /// unreachable/rewritten), matching `jj op abandon`'s own "Nothing
     /// changed." case.
     pub changed: bool,
+    /// The operation heads before the abandon, hex.
+    pub head_operations: Vec<String>,
     /// The working-copy operation, hex, when the abandon could not remap
     /// it because it differs from every repo head. jj warns about it.
     pub unmapped_working_copy_operation: Option<String>,
@@ -101,6 +94,7 @@ pub struct PyOpAbandonStats {
 pub fn op_abandon(
     workspace: &mut jj_lib::workspace::Workspace,
     operation: &str,
+    ignore_working_copy: bool,
 ) -> PyResult<PyOpAbandonStats> {
     let repo_loader = workspace.repo_loader();
     let op_store = repo_loader.op_store().clone();
@@ -120,21 +114,21 @@ pub fn op_abandon(
             let root_op = if root_str.is_empty() {
                 pollster::block_on(workspace.repo_loader().root_operation())
             } else {
-                resolve_op(root_str).map_err(map_py_err)?
+                resolve_op(root_str).map_err(map_op_name_err)?
             };
             let head_ops = if head_str.is_empty() {
                 current_head_ops.clone()
             } else {
-                vec![resolve_op(head_str).map_err(map_py_err)?]
+                vec![resolve_op(head_str).map_err(map_op_name_err)?]
             };
             (root_op, head_ops)
         } else {
-            let op = resolve_op(operation).map_err(map_py_err)?;
+            let op = resolve_op(operation).map_err(map_op_name_err)?;
             let parent_ops = pollster::block_on(op.parents()).map_err(map_py_err)?;
             let parent_op = match parent_ops.len() {
-                0 => return Err(JjError::new_err("cannot abandon the root operation")),
+                0 => return Err(JjError::new_err("Cannot abandon the root operation")),
                 1 => parent_ops.into_iter().next().unwrap(),
-                _ => return Err(JjError::new_err("cannot abandon a merge operation")),
+                _ => return Err(JjError::new_err("Cannot abandon a merge operation")),
             };
             (parent_op, vec![op])
         };
@@ -143,9 +137,20 @@ pub fn op_abandon(
         .iter()
         .find(|op| current_head_ops.contains(op))
     {
-        return Err(JjError::new_err(format!(
-            "cannot abandon the current operation {}",
-            op.id().hex()
+        let hints = if current_head_ops.len() == 1 {
+            vec![
+                "Run `jj undo` to revert the current operation, then use `jj op abandon`"
+                    .to_owned(),
+            ]
+        } else {
+            vec![]
+        };
+        return Err(PyErr::new::<JjError, _>((
+            format!(
+                "Cannot abandon the current operation {}",
+                &op.id().hex()[..12]
+            ),
+            Some(hints),
         )));
     }
 
@@ -173,6 +178,8 @@ pub fn op_abandon(
                 .map_err(map_py_err)?;
             }
         }
+    }
+    if changed && !ignore_working_copy {
         let mut locked_ws =
             pollster::block_on(workspace.start_working_copy_mutation()).map_err(map_py_err)?;
         let old_op_id = locked_ws.locked_wc().old_operation_id().clone();
@@ -187,6 +194,7 @@ pub fn op_abandon(
         abandoned_count: stats.unreachable_count,
         rewritten_count: stats.rewritten_count,
         changed,
+        head_operations: current_head_ops.iter().map(|op| op.id().hex()).collect(),
         unmapped_working_copy_operation,
     })
 }

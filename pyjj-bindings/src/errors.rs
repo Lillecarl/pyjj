@@ -139,6 +139,30 @@ pub fn map_py_err(err: impl std::error::Error) -> PyErr {
     JjError::new_err(error_chain_body(&err))
 }
 
+/// Why an operation name does not resolve, with jj's hint when it names
+/// several (`opset_resolution_error_hint` in jj's `command_error.rs`).
+pub fn map_op_name_err(err: jj_lib::op_walk::OpsetEvaluationError) -> PyErr {
+    use jj_lib::object_id::ObjectId as _;
+    use jj_lib::op_walk::{OpsetEvaluationError, OpsetResolutionError};
+    let hints = match &err {
+        OpsetEvaluationError::OpsetResolution(OpsetResolutionError::MultipleOperations {
+            candidates,
+            ..
+        }) => {
+            let ids: Vec<String> = candidates
+                .iter()
+                .map(|id| id.hex()[..12].to_owned())
+                .collect();
+            vec![format!(
+                "Try specifying one of the operations by ID: {}",
+                ids.join(", ")
+            )]
+        }
+        _ => vec![],
+    };
+    PyErr::new::<JjError, _>((error_chain_body(&err), Some(hints)))
+}
+
 /// The message and its source chain, as jj prints an error: inline when
 /// the chain has one link, numbered when it has several. jj_lib keeps the
 /// reason in `#[source]`, so the top message alone often says only what
