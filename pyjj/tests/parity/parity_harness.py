@@ -509,7 +509,7 @@ class RepoPair:
             diff = "\n".join(difflib.unified_diff(
                 cli.splitlines(), py.splitlines(),
                 fromfile="jj", tofile="pyjj", lineterm=""))
-            raise AssertionError(f"stderr differs on {argv}:\n{diff}")
+            raise AssertionError(f"stderr differs on {argv}:\n{diff or (cli, py)}")
 
     def told(self, text: str) -> str:
         """`text` without what differs between the sides by construction:
@@ -647,7 +647,7 @@ class RepoPair:
                 "files": files,
             }
         return {"commits": commits, "remote_refs": self._remote_refs(repo),
-                "git": self._git_state(repo)}
+                "git": self._git_state(repo), "remotes": self._remotes(repo)}
 
     def _git_state(self, repo: Path) -> dict | None:
         """What Git itself sees in a colocated workspace. Nothing jj
@@ -680,6 +680,13 @@ class RepoPair:
              ' ++ normal_target.commit_id().short(40) ++ "\n"'],
             repo,
         )
+        tracking += self._out(
+            [self.jj_bin, "-R", str(repo), "--no-pager", "--ignore-working-copy",
+             "tag", "list", "--all-remotes", "-T",
+             '"tag " ++ name ++ "@" ++ remote ++ "\x1f"'
+             ' ++ normal_target.commit_id().short(40) ++ "\n"'],
+            repo,
+        )
         remote_refs = {}
         for line in tracking.splitlines():
             if not line:
@@ -687,6 +694,45 @@ class RepoPair:
             symbol, target = line.split("\x1f")
             remote_refs[symbol] = target
         return remote_refs
+
+    def _remotes(self, repo: Path) -> dict[str, list[str]]:
+        """What each remote that is a directory holds: a push that sends
+        nothing, or the wrong thing, looks right in the repository."""
+        remotes = {}
+        for line in self._out([self.jj_bin, "-R", str(repo), "--ignore-working-copy",
+                               "git", "remote", "list"], repo).splitlines():
+            name, _, url = line.partition(" ")
+            if not (Path(url) / "objects").is_dir():
+                continue
+            remotes[name] = subprocess.run(
+                ["git", "--git-dir", url, "for-each-ref", "--format=%(refname) %(objectname)"],
+                env=self._env(bump=False), capture_output=True, text=True, check=True,
+            ).stdout.splitlines()
+        return remotes
+
+    def _operations(self, repo: Path) -> list[str]:
+        """What `jj op log` says was done, newest first."""
+        out = self._out(
+            [self.jj_bin, "-R", str(repo), "--no-pager", "--ignore-working-copy", "op", "log",
+             "--no-graph", "-T", 'description ++ "\x1e"'],
+            repo,
+        )
+        return [self.told(description) for description in out.split("\x1e")]
+
+    def _compare_operations(self) -> None:
+        cli, py = self._operations(self.cli_repo), self._operations(self.py_repo)
+        if "reconcile divergent operations" in cli:
+            # Concurrent operations are listed by their ids, which differ.
+            cli, py = sorted(cli), sorted(py)
+        if cli == py:
+            return
+        if log := os.environ.get("PYJJ_PARITY_STDERR_LOG"):
+            with open(log, "a") as out:
+                out.write(json.dumps([os.environ.get("PYTEST_CURRENT_TEST"), ["operations"],
+                                      (0, 0), "\n".join(cli), "\n".join(py)]) + "\n")
+            return
+        diff = "\n".join(difflib.unified_diff(cli, py, "jj", "pyjj", lineterm=""))
+        raise AssertionError(f"operation logs diverged:\n{diff}")
 
     def _out(self, argv: list[str], repo: Path | None = None) -> str:
         # With cwd at the repo root, `jj file list` prints workspace-relative
@@ -749,7 +795,7 @@ class RepoPair:
                 "tags": sorted(tags.split()),
             }
         return {"commits": commits, "remote_refs": self._remote_refs(repo),
-                "git": self._git_state(repo)}
+                "git": self._git_state(repo), "remotes": self._remotes(repo)}
 
     def assert_parity(self) -> None:
         fast = {
@@ -757,6 +803,7 @@ class RepoPair:
             for side, repo in (("cli", self.cli_repo), ("py", self.py_repo))
         }
         if fast["cli"] == fast["py"]:
+            self._compare_operations()
             return
         # Something differs. Pay for the detailed extraction now, so the
         # failure names the file rather than only the commit.

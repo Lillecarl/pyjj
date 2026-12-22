@@ -205,15 +205,15 @@ def test_fix_with_a_function_reaches_the_descendants(repo) -> None:
     assert repo["subject('add lexer')"].tree["src/lexer.py"].startswith(b"def lex")
 
 
-def _fix_tools(repo: pyjj.Repo, tools: str) -> pyjj.Repo:
+def _with_config(repo: pyjj.Repo, toml: str) -> pyjj.Repo:
     config = repo.root.parent / "home" / ".config" / "jj" / "config.toml"
     config.parent.mkdir(parents=True, exist_ok=True)
-    config.write_text(tools)
+    config.write_text(toml)
     return pyjj.open(repo.root)
 
 
 def test_fix_runs_the_configured_tools_and_skips_a_failing_one(repo) -> None:
-    repo = _fix_tools(repo, f"""
+    repo = _with_config(repo, f"""
 [fix.tools.a-broken]
 command = ["{sys.executable}", "-c", "import sys; sys.exit('broken')"]
 patterns = ["src"]
@@ -1114,7 +1114,7 @@ def test_push_moves_a_bookmark_as_its_own_operation(pushable, tmp_path) -> None:
         tx.bookmarks["main"] = "@-"
     new = pushable["@-"]
     pushed = pushable.push("main")
-    assert pushed.updates == (pyjj.BookmarkUpdate("main", old.id, new.id),)
+    assert pushed.updates == (pyjj.PushUpdate("main", old.id, new.id),)
     assert (pushed.remote, pushed.pushed, pushed.rejected) == (
         "origin", ("refs/heads/main",), ())
     assert _remote_ref(tmp_path, "main") == new.id
@@ -1157,6 +1157,50 @@ def test_push_changes_creates_a_push_bookmark(pushable, tmp_path) -> None:
     assert [u.name for u in pushed.updates] == [name]
     assert pushable.bookmarks[name].target == commit
     assert _remote_ref(tmp_path, name) == commit.id
+
+
+def test_push_sends_tags(pushable, tmp_path) -> None:
+    with pushable.transaction("tag") as tx:
+        tx.tags["v1"] = "@-"
+    target = pushable.tags["v1"].target
+    pushed = pushable.push(tags="v*")
+    assert pushed.updates == (pyjj.PushUpdate("v1", None, target.id, "tag"),)
+    assert pushed.pushed == ("refs/tags/v1",)
+    assert pushable.operation.description == "push tag v1 to git remote origin"
+
+
+def test_push_takes_one_remote_at_a_time(pushable, tmp_path) -> None:
+    other = tmp_path / "other.git"
+    subprocess.run(["git", "init", "-q", "--bare", str(other)], check=True)
+    pushable.add_remote("other", str(other))
+    with pytest.raises(pyjj.PyjjError, match="several remotes"):
+        pushable.push("main", remote="*")
+    pushed = pushable.push(named={"mine": "main"}, remote="other")
+    assert (pushed.remote, pushed.pushed) == ("other", ("refs/heads/mine",))
+
+
+@pytest.mark.parametrize("template, name", [
+    ('"push-" ++ change_id.short()', "push-{:.12}"),
+    ("'me/' ++ change_id.short(4) ++ \"-x\"", "me/{:.4}-x"),
+    ("change_id", "{}"),
+])
+def test_change_bookmark_names_follow_the_template(repo, template, name) -> None:
+    commit = repo["@"]
+    assert pyjj.push.change_bookmark_name(template, commit.raw) == name.format(commit.change_id)
+
+
+@pytest.mark.parametrize("template", ["", '""', '"a" ++', "description.first_line()", '"a" "b"'])
+def test_a_template_that_names_nothing_is_refused(repo, template) -> None:
+    with pytest.raises(pyjj.PushRefused):
+        pyjj.push.change_bookmark_name(template, repo["@"].raw)
+
+
+def test_a_new_bookmark_is_tracked_as_the_config_says(pushable) -> None:
+    pushable = _with_config(pushable, '[remotes.origin]\nauto-track-created-bookmarks = "f*"')
+    with pushable.transaction("new") as tx:
+        tx.bookmarks["feature"] = "@-"
+        tx.bookmarks["other"] = "@-"
+    assert pushable.push(tracked=True).pushed == ("refs/heads/feature",)
 
 
 def test_at_reads_a_past_operation_and_refuses_to_write(repo) -> None:

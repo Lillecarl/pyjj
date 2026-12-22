@@ -72,7 +72,6 @@ from .extensions import HookRefusal as HookRefusal
 from .extensions import Identity as Identity
 from .extensions import IdentityContext as IdentityContext
 from .extensions import PushContext as PushContext
-from .extensions import PushUpdate as PushUpdate
 from .extensions import Workflow as Workflow
 from .extensions import WorkspaceAddedContext as WorkspaceAddedContext
 from .extensions import WriteContext as WriteContext
@@ -89,7 +88,6 @@ from .objects import BisectOutcome as BisectOutcome
 from .objects import Bisected as Bisected
 from .objects import AnnotatedLine as AnnotatedLine
 from .objects import Bookmark as Bookmark
-from .objects import BookmarkUpdate as BookmarkUpdate
 from .objects import ChangeId as ChangeId
 from .objects import ChangeKind as ChangeKind
 from .objects import Commit as Commit
@@ -120,6 +118,7 @@ from .objects import OperationDiff as OperationDiff
 from .objects import RefMove as RefMove
 from .objects import RefState as RefState
 from .objects import Pushed as Pushed
+from .objects import PushUpdate as PushUpdate
 from .objects import Signature as Signature
 from .objects import SignatureStatus as SignatureStatus
 from .objects import Tree as Tree
@@ -152,7 +151,7 @@ from .workspaces import RemoveRefused as RemoveRefused
 __all__ = [
     "AbandonedOperations", "Absorbed", "AnnotatedLine", "AsyncCommit", "AsyncRepo",
     "AsyncRevset", "AsyncTransaction", "AsyncTree", "BackendError", "BisectOutcome", "Bisected",
-    "Bookmark", "BookmarkUpdate", "Bookmarks", "ChangeEdit", "ChangeId", "ChangeKind",
+    "Bookmark", "Bookmarks", "ChangeEdit", "ChangeId", "ChangeKind",
     "CheckoutError", "Commit", "CommitId", "ConfigError", "Conflict", "ConflictError",
     "ConvergeRefused", "CreateRefused", "CrossWorkspaceError", "Edge", "EdgeKind", "Exported",
     "Fetched", "FileChange", "FileKind", "FileStat", "Fixed", "GitExportError", "GitFetchError",

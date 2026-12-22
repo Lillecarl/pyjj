@@ -43,6 +43,7 @@ from . import metaedit as _metaedit
 from . import movement as _movement
 from . import parallelize as _parallelize
 from . import push as _push
+from . import ref_names as _ref_names
 from . import run as _run
 from . import session as _session
 from . import signing as _signing
@@ -56,7 +57,6 @@ from .objects import (
     Bisected,
     _Ref,
     Bookmark,
-    BookmarkUpdate,
     ChangeEdit,
     ChangeId,
     Commit,
@@ -72,6 +72,7 @@ from .objects import (
     OperationDiff,
     Imported,
     Pushed,
+    PushUpdate,
     Ran,
     RefMove,
     RefState,
@@ -775,28 +776,31 @@ class Repo:
         return Exported(tuple(name for name, _why in stats.failed_bookmarks),
                         tuple(name for name, _why in stats.failed_tags))
 
-    def push(self, bookmarks: str | Iterable[str] = (), *, remote: str | None = None,
-             revisions: RevsetLike | None = None, changes: RevsetLike | None = None,
-             named: Mapping[str, RevsetLike] | None = None, tracked: bool = False,
-             all: bool = False, deleted: bool = False,
+    def push(self, bookmarks: str | Iterable[str] = (), *, tags: str | Iterable[str] = (),
+             remote: str | None = None, revisions: RevsetLike | None = None,
+             changes: RevsetLike | None = None, named: Mapping[str, RevsetLike] | None = None,
+             tracked: bool = False, all: bool = False, deleted: bool = False,
              allow_empty_description: bool = False, allow_conflicts: bool = False,
              allow_private: bool = False, options: Sequence[str] = (),
              dry_run: bool = False) -> Pushed:
         """`jj git push`, as its own operation: ``repo.push("main")``.
 
-        `bookmarks` are names or jj string patterns (``glob:``,
-        ``exact:``, ``substring:``). `revisions` pushes the bookmarks
-        on those commits, `changes` creates a ``push-<change id>``
+        `bookmarks` and `tags` are names or jj string patterns
+        (``glob:``, ``exact:``, ``substring:``). `revisions` pushes the
+        tracked bookmarks and tags on those commits, `changes` creates a ``push-<change id>``
         bookmark for each commit, and `named` creates the bookmarks it
         maps. `tracked`, `all` and `deleted` are jj's bulk forms. With
-        none of these, jj's default applies: the bookmarks on
-        ``remote_bookmarks(remote=REMOTE)..@``.
+        none of these, jj's default applies: those on
+        ``revsets.git-push``.
 
         `remote` defaults as in jj: ``git.push``, else the only remote,
-        else ``origin``. jj refuses to publish a commit with no
+        else ``origin``. One call pushes to one remote, so a
+        ``git.push`` that names several needs `remote`. Commits that
+        ``revsets.git-sign-on-push`` names are signed first, as an
+        operation of their own. jj refuses to publish a commit with no
         description, no author, conflicts or matching
-        ``git.private-commits``; the `allow_*` flags lift each. A
-        bookmark named outright that jj will not push raises
+        ``git.private-commits``; the `allow_*` flags lift each. A ref
+        named outright that jj will not push raises
         `PushRefused`, and nothing is sent.
 
         The `pre_push` and `post_push` hooks run, and the git
@@ -805,40 +809,57 @@ class Repo:
         send, or every ref rejected, writes no operation.
         """
         self._check_live("push")
+        def names(given: str | Iterable[str]) -> tuple[str, ...]:
+            return (given,) if isinstance(given, str) else tuple(given)
+
         request = _push.Request(
-            bookmarks=(bookmarks,) if isinstance(bookmarks, str) else tuple(bookmarks),
+            bookmarks=names(bookmarks), tags=names(tags),
             revisions=() if revisions is None else (_text(revisions),),
             changes=() if changes is None else (_text(changes),),
-            named=tuple(f"{name}={_text(rev)}" for name, rev in (named or {}).items()),
+            named=tuple(f"{_ref_names.symbol(name)}={_text(rev)}"
+                        for name, rev in (named or {}).items()),
             all=all, tracked=tracked, deleted=deleted,
             allow_empty=allow_empty_description, allow_conflicts=allow_conflicts,
             allow_private=allow_private)
         fresh = self._fresh().snapshot()
         settings, base = self.settings, fresh._repo
-        name = _push.default_remote(base, settings, remote)
-        skipped: list[str] = []
-        planned = _push.plan(base, settings, name, request, skipped.append)
-        updates = tuple(BookmarkUpdate(n, _hex_id(old), _hex_id(new))
-                        for n, old, new in planned.updates)
+        notices: list[_push.Notice] = []
+        remotes = _push.remotes_to_push(base, settings, None if remote is None else [remote],
+                                        notices.append)
+        if len(remotes) > 1:
+            raise _session.PyjjError(f"{', '.join(remotes)} are several remotes; "
+                                     "push to one at a time with remote=")
+        planned = _push.plan(base, settings, remotes, request, notices.append)
+        if not dry_run:
+            signing = _push.to_sign(base, settings, planned)
+            if signing.commits:
+                with fresh.atomic("sign commits before push", allow_conflicts=True) as atomic:
+                    rewritten = _signing.rewrite(atomic.transaction, signing.commits, "force")
+                    atomic._finish(*(commit for _old, commit in rewritten.targets))
+                planned = _push.after_signing(planned, rewritten)
+                base = fresh._repo
+                self.reload()
+        updates = tuple(PushUpdate.from_raw(u) for push in planned.pushes for u in push.updates)
+        skipped = tuple(n.text for n in notices if n.level is _push.Level.WARNING)
 
         def result(pushed: Sequence[str] = (), rejected: Sequence[str] = ()) -> Pushed:
-            return Pushed(name, updates, tuple(pushed), tuple(rejected), tuple(skipped),
-                          dry_run)
+            return Pushed(remotes[0], updates, tuple(pushed), tuple(rejected), skipped, dry_run)
 
-        if not updates:
+        if not planned.pushes:
             return result()
+        (outgoing,) = planned.pushes
         if settings.get_bool("pyjj.git-push-hooks"):
-            _push.run_git_pre_push(fresh.workspace, base, name, planned.updates)
+            _push.run_git_pre_push(fresh.workspace, base, outgoing)
         self._push_hooks(_extensions.HookPoint.PRE_PUSH, fresh, base, result())
         if dry_run:
             return result()
         try:
-            with fresh.atomic(_push.description(request, planned.updates, name),
+            with fresh.atomic(_push.description(request, planned.pushes),
                               allow_conflicts=True, refusable=False) as atomic:
                 tx = atomic.transaction
                 for bookmark, target in planned.created.items():
                     tx.set_bookmark(bookmark, target)
-                stats = tx.git_push_updates(settings, name, planned.updates, list(options))
+                stats = _push.send(tx, settings, outgoing, options)
                 sent = result(stats.pushed,
                               [ref for ref, _ in [*stats.rejected, *stats.remote_rejected]])
                 if not stats.pushed:
@@ -857,7 +878,7 @@ class Repo:
             return
         _extensions.run_hooks(point, _extensions.PushContext(
             self.settings, fresh.workspace, None, repo=raw, remote=pushed.remote,
-            updates=[_extensions.PushUpdate(u.name, u.old, u.new) for u in pushed.updates],
+            updates=pushed.updates,
             dry_run=pushed.dry_run, pushed=pushed.pushed, rejected=pushed.rejected))
 
     def undo(self) -> None:
@@ -1364,7 +1385,7 @@ class Transaction:
                 continue
             if include_remotes:
                 self.raw.remove_remote_bookmark(ref.remote, name)
-            elif ref.tracked and ref.remote != _push.GIT_REMOTE:
+            elif ref.tracked and ref.remote != _ref_names.GIT_REMOTE:
                 # jj cannot untrack the git remote, which mirrors every
                 # exported bookmark; leaving it is what jj does.
                 self.raw.git_untrack_remote_bookmark(ref.remote, name)
@@ -2149,7 +2170,12 @@ class MutableBookmarks(Bookmarks, MutableMapping[str, Bookmark]):
         self._tx = tx
 
     def __setitem__(self, name: str, revision: RevsetLike) -> None:  # type: ignore[override]
-        self._tx.raw.set_bookmark(name, self._tx._resolve(revision).raw.id)
+        raw, target = self._tx.raw, self._tx._resolve(revision).raw.id
+        if raw.get_bookmark(name) is not None or _bookmark_moves.is_tracked(raw, name):
+            raw.set_bookmark(name, target)
+            return
+        for notice in _bookmark_moves.create(raw, self._tx.settings, name, target):
+            warnings.warn(notice.warning, stacklevel=2)
 
     def __delitem__(self, name: str) -> None:
         if name not in self:

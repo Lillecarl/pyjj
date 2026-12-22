@@ -1,8 +1,8 @@
 """git subcommand: git_push.
 
-What to push and jj's refusals live in `pyjj.push`, shared with
-`pyjj.Repo.push`; this module is the command's argument handling,
-reporting and prompts.
+What to push, what to sign first and jj's refusals live in `pyjj.push`,
+shared with `pyjj.Repo.push`; this module is the command's argument
+handling, reporting and prompts.
 """
 
 from __future__ import annotations
@@ -14,124 +14,172 @@ import pyjj
 from pyjj import push as _push
 
 from ..common import (
-    refuse_no_integrate,
-    report_git_message,
     CommandError,
+    Status,
+    _commit_summary,
     _finish,
     _hook_args,
+    _ignore_immutable,
     _run_hooks,
+    _start_transaction,
     command,
     prompt_yes_no,
+    refuse_no_integrate,
+    report_git_message,
+    single_revision_error,
     write_tx,
 )
 
 if TYPE_CHECKING:
     import argparse
+    from collections.abc import Callable, Mapping
 
 #: Config: run the repository's git `pre-push` hook (pyjj-only).
 _GIT_PUSH_HOOKS = "pyjj.git-push-hooks"
 
+_LEADS = {_push.Level.WARNING: "Warning: ", _push.Level.HINT: "Hint: ", _push.Level.STATUS: ""}
+
 
 def _request(args: argparse.Namespace) -> _push.Request:
     return _push.Request(
-        bookmarks=tuple(getattr(args, "bookmarks", None) or ()),
-        revisions=tuple(getattr(args, "revisions", None) or ()),
-        changes=tuple(getattr(args, "changes", None) or ()),
-        named=tuple(getattr(args, "named", None) or ()),
-        all=getattr(args, "all_flag", False),
-        tracked=getattr(args, "tracked", False),
-        deleted=getattr(args, "deleted", False),
-        allow_empty=getattr(args, "allow_empty", False),
-        allow_conflicts=getattr(args, "allow_conflicts", False),
-        allow_private=getattr(args, "allow_private", False),
+        bookmarks=tuple(args.bookmarks or ()),
+        tags=tuple(args.tags or ()),
+        revisions=tuple(args.revisions or ()),
+        changes=tuple(args.changes or ()),
+        named=tuple(args.named or ()),
+        all=args.all_flag,
+        tracked=args.tracked,
+        deleted=args.deleted,
+        allow_empty=args.allow_empty,
+        allow_conflicts=args.allow_conflicts,
+        allow_private=args.allow_private,
     )
 
 
-def _warn(message: str) -> None:
-    print(f"Warning: {message}", file=sys.stderr)
+def _teller(status: Status) -> Callable[[_push.Notice], None]:
+    def tell(notice: _push.Notice) -> None:
+        status.line(_LEADS[notice.level] + notice.text)
+        if notice.commit is not None:
+            status.commit("  ", notice.commit)
+    return tell
 
 
-@command(catch=(pyjj.WorkspaceLoadError, pyjj.RepoLoadError,))
+def _refused(e: _push.PushRefused, repo: pyjj.raw.ReadonlyRepo,
+             settings: pyjj.raw.UserSettings) -> CommandError:
+    hints = list(e.hints)
+    if e.commit is not None:
+        hints.insert(0, f"Rejected commit: {_commit_summary(repo, settings, e.commit)}")
+    return CommandError(e.message, hints=hints, exit_code=2 if e.is_usage else 1)
+
+
+@command
 def git_push(args: argparse.Namespace) -> int:
-    """`jj git push` -- push bookmarks to a Git remote."""
+    """`jj git push` -- push bookmarks and tags to Git remotes."""
     refuse_no_integrate("; use --dry-run")
     with write_tx(args) as (settings, ws, repo, tx):
-        remote = _push.default_remote(repo, settings, getattr(args, "remote", None))
         request = _request(args)
+        tell = _teller(Status(repo, settings))
         try:
-            planned = _push.plan(repo, settings, remote, request, _warn)
+            remotes = _push.remotes_to_push(repo, settings, args.remotes, tell)
+            planned = _push.plan(repo, settings, remotes, request, tell)
         except _push.PushRefused as e:
-            raise CommandError(str(e)) from None
-        updates = planned.updates
-        dry_run = getattr(args, "dry_run", False)
-        if not updates:
-            # jj 0.48 reaches the dry-run line with nothing to report; a
-            # real run ends in the empty transaction's "Nothing changed."
-            print("Dry-run requested, not pushing." if dry_run else "Nothing changed.",
-                  file=sys.stderr)
+            raise _refused(e, repo, settings) from None
+        except pyjj.RevisionError as e:
+            raise single_revision_error(e, repo, settings) from None
+        if not args.dry_run:
+            signed = _sign(tx, settings, ws, repo, planned)
+            if signed is not None:
+                planned, repo = signed
+                # The signatures are their own operation, so a push that
+                # fails does not throw them away.
+                tx = _start_transaction(repo, settings)
+
+        status = Status(repo, settings)
+        for push in planned.pushes:
+            status.line(f"Changes to push to {pyjj.ref_names.symbol(push.remote)}:")
+            for update in push.updates:
+                status.line(f"  {update.kind}: {pyjj.ref_names.symbol(update.name)} "
+                            f"[{_push.describe_update(repo, settings, update)}]")
+        # Before `--dry-run` returns, so a dry run reports a refusal.
+        _pre_push(settings, ws, repo, planned, dry_run=args.dry_run)
+        if args.dry_run:
+            status.line("Dry-run requested, not pushing.")
             return 0
-        # jj writes the whole report to stderr, as status. On stdout it
-        # came out after any error, and `| tail` showed a refused push
-        # ending in a line about moving main.
-        print(f"Changes to push to {remote}:", file=sys.stderr)
-        for name, before, after in updates:
-            change = _push.describe_update(repo, settings, before, after)
-            print(f"  bookmark: {name} [{change}]", file=sys.stderr)
-        hook_updates = [pyjj.PushUpdate(name, before.hex() if before else None,
-                                        after.hex() if after else None)
-                        for name, before, after in updates]
-        # Both before `--dry-run` returns, so a dry run reports a refusal.
-        if settings.get_bool(_GIT_PUSH_HOOKS):
-            try:
-                _push.run_git_pre_push(ws, repo, remote, updates)
-            except _push.PushRefused as e:
-                raise CommandError(str(e)) from None
-        if pyjj.extensions.has_hooks(pyjj.HookPoint.PRE_PUSH, settings):
-            _run_hooks(pyjj.HookPoint.PRE_PUSH, pyjj.PushContext(
-                settings, ws, _hook_args(), repo=repo, remote=remote,
-                updates=hook_updates, dry_run=dry_run))
-        if dry_run:
-            # jj stops before it writes anything, so a bookmark that
-            # `--change` or `--named` would have created stays uncreated.
-            print("Dry-run requested, not pushing.", file=sys.stderr)
+        if _needs_confirm(settings, planned.count) and not prompt_yes_no("Continue?", False):
+            status.line("Aborting; nothing was changed.")
             return 0
-        if _needs_confirm(settings, len(updates)) and not prompt_yes_no("Continue?", False):
-            print("Aborting; nothing was changed.", file=sys.stderr)
-            return 0
+
         for name, target in planned.created.items():
             tx.set_bookmark(name, target)
-        stats = tx.git_push_updates(
-            settings, remote, updates,
-            list(getattr(args, "push_options", None) or []),
-            on_message=report_git_message)
-        _print_push_stats(stats)
-        # Git answers for every ref it was given. A ref in none of the
-        # three lists means its answer was not understood, and treating
-        # that as success records nothing and exits 0.
-        answered = {name for name in stats.pushed}
-        answered |= {name for name, _ in [*stats.rejected, *stats.remote_rejected]}
-        unanswered = [name for name, _, _ in updates
-                      if f"refs/heads/{name}" not in answered]
-        if unanswered:
-            print("Error: Git reported nothing for "
-                  + ", ".join(f"refs/heads/{name}" for name in unanswered)
-                  + f"; pushed {stats.pushed}, rejected {stats.rejected}, "
-                  f"remote rejected {stats.remote_rejected}", file=sys.stderr)
-            return 1
-        all_ok = not stats.rejected and not stats.remote_rejected
-        if all_ok or stats.pushed:
-            _finish(tx, _push.description(request, updates, remote),
-                    settings, ws, repo, refusable=False)
-        if pyjj.extensions.has_hooks(pyjj.HookPoint.POST_PUSH, settings):
-            _run_hooks(pyjj.HookPoint.POST_PUSH, pyjj.PushContext(
-                settings, ws, _hook_args(), repo=repo, remote=remote,
-                updates=hook_updates, pushed=list(stats.pushed),
-                rejected=[name for name, _ in [*stats.rejected, *stats.remote_rejected]]),
-                written=True)
+        sent = {}
+        for push in planned.pushes:
+            sent[push.remote] = _push.send(tx, settings, push, args.push_options or (),
+                                           report_git_message)
+            _print_push_stats(sent[push.remote])
+        all_ok = not any(stats.rejected or stats.remote_rejected for stats in sent.values())
+        if all_ok or any(stats.pushed for stats in sent.values()):
+            _finish(tx, _push.description(request, planned.pushes), settings, ws, repo,
+                    refusable=False)
+        _post_push(settings, ws, repo, planned, sent)
         if not all_ok:
-            print("Error: Failed to push some bookmarks", file=sys.stderr)
-            return 1
+            raise CommandError("Failed to push some bookmarks")
         return 0
+
+
+def _sign(tx: pyjj.raw.Transaction, settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace,
+          repo: pyjj.raw.ReadonlyRepo, planned: _push.Plan,
+          ) -> tuple[_push.Plan, pyjj.raw.ReadonlyRepo] | None:
+    """jj's `sign_commits_before_push`, as its own operation: the plan
+    with the signed commits, and the repository that has them. `None`
+    when nothing needs a signature."""
+    wanted = _push.to_sign(repo, settings, planned,
+                           "root()" if _ignore_immutable() else "immutable()")
+    if wanted.immutable:
+        count = len(wanted.immutable)
+        print(f"Warning: Skipped signing {'10+' if count > 10 else count} immutable commits:",
+              file=sys.stderr)
+        Status(repo, settings).commits(wanted.immutable)
+    if not wanted.commits:
+        return None
+    rewritten = pyjj.signing.rewrite(tx, wanted.commits, "force")
+    status = Status(tx, settings)
+    status.line(f"Updated signatures of {len(rewritten.targets)} commits.")
+    status.rebased(len(rewritten.reparented))
+    signed = _finish(tx, "sign commits before push", settings, ws, repo)
+    return None if signed is None else (_push.after_signing(planned, rewritten), signed)
+
+
+def _hook_updates(push: _push.RemotePush) -> list[pyjj.PushUpdate]:
+    return [pyjj.PushUpdate.from_raw(update) for update in push.updates]
+
+
+def _pre_push(settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace,
+              repo: pyjj.raw.ReadonlyRepo, planned: _push.Plan, *, dry_run: bool) -> None:
+    if settings.get_bool(_GIT_PUSH_HOOKS):
+        for push in planned.pushes:
+            try:
+                _push.run_git_pre_push(ws, repo, push)
+            except _push.PushRefused as e:
+                raise _refused(e, repo, settings) from None
+    if pyjj.extensions.has_hooks(pyjj.HookPoint.PRE_PUSH, settings):
+        for push in planned.pushes:
+            _run_hooks(pyjj.HookPoint.PRE_PUSH, pyjj.PushContext(
+                settings, ws, _hook_args(), repo=repo, remote=push.remote,
+                updates=_hook_updates(push), dry_run=dry_run))
+
+
+def _post_push(settings: pyjj.raw.UserSettings, ws: pyjj.raw.Workspace,
+               repo: pyjj.raw.ReadonlyRepo, planned: _push.Plan,
+               sent: Mapping[str, pyjj.raw.GitPushStats]) -> None:
+    if not pyjj.extensions.has_hooks(pyjj.HookPoint.POST_PUSH, settings):
+        return
+    for push in planned.pushes:
+        stats = sent[push.remote]
+        _run_hooks(pyjj.HookPoint.POST_PUSH, pyjj.PushContext(
+            settings, ws, _hook_args(), repo=repo, remote=push.remote,
+            updates=_hook_updates(push), pushed=list(stats.pushed),
+            rejected=[name for name, _ in [*stats.rejected, *stats.remote_rejected]]),
+            written=True)
 
 
 def _needs_confirm(settings: pyjj.raw.UserSettings, count: int) -> bool:

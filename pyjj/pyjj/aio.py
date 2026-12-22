@@ -528,7 +528,8 @@ class AsyncRepo:
             return await _own_thread(functools.partial(
                 self._sync.fetch, remote, bookmarks=bookmarks, tags=tags, tracked=tracked))
 
-    async def push(self, bookmarks: str | Sequence[str] = (), *, remote: str | None = None,
+    async def push(self, bookmarks: str | Sequence[str] = (), *,
+                   tags: str | Sequence[str] = (), remote: str | None = None,
                    revisions: str | None = None, changes: str | None = None,
                    named: Mapping[str, str] | None = None, tracked: bool = False,
                    all: bool = False, deleted: bool = False,
@@ -537,7 +538,7 @@ class AsyncRepo:
                    dry_run: bool = False) -> Pushed:
         with self._exclusive("push"):
             return await _own_thread(functools.partial(
-                self._sync.push, bookmarks, remote=remote, revisions=revisions,
+                self._sync.push, bookmarks, tags=tags, remote=remote, revisions=revisions,
                 changes=changes, named=named, tracked=tracked, all=all, deleted=deleted,
                 allow_empty_description=allow_empty_description,
                 allow_conflicts=allow_conflicts, allow_private=allow_private,

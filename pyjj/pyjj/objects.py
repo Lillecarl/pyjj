@@ -18,7 +18,7 @@ from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import TYPE_CHECKING, Final, Generic, Protocol
+from typing import TYPE_CHECKING, Final, Generic, Literal, Protocol
 
 import pyjj_bindings as _bindings
 from typing_extensions import TypeVar, override
@@ -33,6 +33,7 @@ if TYPE_CHECKING:
     from pyjj_bindings import ReadonlyRepo, UserSettings
 
     from .fix import ToolRun
+    from .push import RefUpdate
     from .revset import Revset, RevsetLike
 
 #: jj writes change ids in reverse hex: `z` is 0 and `k` is 15, so a
@@ -398,13 +399,21 @@ class Remote:
 
 
 @dataclass(frozen=True, slots=True)
-class BookmarkUpdate:
-    """One bookmark a push moves on the remote: from `old` to `new`,
-    `None` for absent on that side."""
+class PushUpdate:
+    """One ref a push moves on the remote: from `old` to `new`, `None`
+    for absent on that side. `kind` is ``"bookmark"`` or ``"tag"``."""
 
     name: str
     old: CommitId | None
     new: CommitId | None
+    kind: Literal["bookmark", "tag"] = "bookmark"
+
+    @classmethod
+    def from_raw(cls, raw: RefUpdate) -> PushUpdate:
+        return cls(raw.name,
+                   None if raw.before is None else CommitId(raw.before.hex()),
+                   None if raw.after is None else CommitId(raw.after.hex()),
+                   raw.kind.value)
 
 
 @dataclass(frozen=True, slots=True)
@@ -415,14 +424,14 @@ class Pushed:
     ref names Git accepted and refused: a rejected ref moved on the
     remote since the last fetch, or the remote refused it, and the rest
     of the push still happened. `skipped` holds jj's reason for each
-    bookmark it left out of a bulk push (`tracked`, `all`, `deleted`, or
-    the default) -- a bookmark named outright raises `PushRefused`
+    ref it left out of a bulk push (`tracked`, `all`, `deleted`, or the
+    default) -- a ref named outright raises `PushRefused`
     instead. A dry run, and a push with nothing to send, write nothing
     and send nothing.
     """
 
     remote: str
-    updates: tuple[BookmarkUpdate, ...]
+    updates: tuple[PushUpdate, ...]
     pushed: tuple[str, ...]
     rejected: tuple[str, ...]
     skipped: tuple[str, ...]

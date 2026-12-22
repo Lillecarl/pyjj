@@ -172,7 +172,7 @@ Changing
 .. autoclass:: Pushed
    :members:
 
-.. autoclass:: BookmarkUpdate
+.. autoclass:: PushUpdate
    :members:
 
 .. autoexception:: PushRefused

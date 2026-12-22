@@ -6025,6 +6025,44 @@ def test_git_push_by_the_long_bookmark_spelling(pair: RepoPair) -> None:
         pair.assert_parity()
 
 
+@pytest.mark.covers("bookmark create")
+@pytest.mark.covers("bookmark set")
+def test_a_new_bookmark_is_tracked_where_the_config_says(pair: RepoPair) -> None:
+    pair.add_config('[remotes.origin]\nauto-track-created-bookmarks = "f*"\n'
+                    '[remotes.nosuch]\nauto-track-bookmarks = "*"')
+    with push_pair(pair):
+        pair.op(jj=["bookmark", "create", "feature", "other"])
+        pair.assert_parity()
+        pair.op(jj=["bookmark", "set", "feature", "fresh", "-r", "@-"])
+        pair.assert_parity()
+        pair.op(jj=["git", "push", "-b", "f*"], any_exit=True)
+        pair.op(jj=["bookmark", "delete", "feature"])
+        pair.op(jj=["bookmark", "create", "feature"], may_fail=True)
+        pair.op(jj=["bookmark", "create", "other"], may_fail=True)
+        pair.assert_parity()
+
+
+@pytest.mark.covers("tag set")
+@pytest.mark.covers("bookmark rename")
+def test_names_that_need_quotes(pair: RepoPair) -> None:
+    """A name on the command line is a revset symbol, and jj writes it
+    back as one."""
+    chain(pair)
+    for command in (["bookmark", "create"], ["bookmark", "set"], ["tag", "set"]):
+        pair.op(jj=[*command, "a b"], any_exit=True)
+        pair.op(jj=[*command, '"x#1"', "plain"], any_exit=True)
+    pair.op(jj=["bookmark", "rename", '"x#1"', '"y#1"'])
+    pair.op(jj=["bookmark", "move", '"y#1"', "--to", rev("one")])
+    pair.op(jj=["tag", "set", '"x#1"'], may_fail=True)
+    pair.assert_parity()
+    pair.assert_output(["bookmark", "list"])
+    pair.assert_output(["tag", "list"])
+    pair.assert_output(["show", "--no-patch", rev("one"), rev("two")])
+    pair.op(jj=["bookmark", "delete", 'exact:"y#1"'])
+    pair.op(jj=["bookmark", "forget", "plain"])
+    pair.assert_parity()
+
+
 @pytest.mark.covers("bookmark track", "--remote")
 @pytest.mark.covers("git push", "-b")
 def test_git_push_a_tracked_bookmark_the_remote_lacks(pair: RepoPair) -> None:
@@ -6205,6 +6243,7 @@ def test_git_push_refuses_a_private_commit(pair: RepoPair) -> None:
         pair.op(files={"secret.txt": b"secret\n"}, jj=["status"])
         pair.op(jj=["bookmark", "create", "secret"])
         assert pair.op(jj=["git", "push", "-b", "secret"], may_fail=True) != 0
+        assert "Rejected commit: " in pair.stderr[1]
         pair.assert_parity()
         pair.op(jj=["git", "push", "-b", "secret", "--allow-private"])
         pair.assert_parity()
@@ -6256,6 +6295,140 @@ def test_git_push_sends_push_options(pair: RepoPair, argv) -> None:
     with push_pair(pair):
         pair.op(jj=["bookmark", "create", "feature"])
         pair.op(jj=["git", "push", "-b", "feature", *argv])
+        pair.assert_parity()
+
+
+@pytest.mark.covers("git push", "--all", "--tracked", "--deleted", "--tag")
+def test_git_push_tags_in_bulk(pair: RepoPair) -> None:
+    with push_pair(pair):
+        pair.op(jj=["tag", "set", "v1", "v2"])
+        pair.op(jj=["bookmark", "create", "feature", "-r", "@-"])
+        pair.op(jj=["git", "push", "--all"])
+        pair.assert_parity()
+        pair.op(jj=["new", "@-", "-m", "more"])
+        pair.op(jj=["tag", "set", "--allow-move", "v1"])
+        pair.op(jj=["tag", "set", "v3", "-r", "@-"])
+        pair.op(jj=["tag", "delete", "v2"])
+        pair.op(jj=["git", "push", "--tracked"])
+        pair.assert_parity()
+        pair.op(jj=["git", "push", "--deleted"])
+        pair.assert_parity()
+        pair.op(jj=["tag", "delete", "v1"])
+        pair.op(jj=["git", "push", "--tag", "v1", "--tag", "v3", "--tag", "nosuch"])
+        pair.assert_parity()
+
+
+@pytest.mark.covers("git push", "--remote")
+def test_git_push_to_several_remotes(pair: RepoPair, tmp_path: Path) -> None:
+    with push_pair(pair):
+        others = {side: _make_bare_remote(tmp_path / f"other-{side}") for side in ("cli", "py")}
+        pair.op(jj=["git", "remote", "add", "other", str(others["cli"])],
+                py=["git", "remote", "add", "other", str(others["py"])])
+        pair.op(jj=["bookmark", "create", "one"])
+        pair.op(jj=["git", "push", "-b", "one"])
+        pair.op(jj=["bookmark", "create", "two"])
+        pair.op(jj=["git", "push", "--remote", "*", "-b", "two", "-b", "one"], may_fail=True)
+        pair.op(jj=["git", "push", "--remote", "*", "-b", "two"])
+        pair.assert_parity()
+        pair.op(jj=["bookmark", "track", "one", "--remote", "other"])
+        pair.op(jj=["git", "push", "--remote", "nosuch", "--remote", "other", "-b", "one"])
+        pair.assert_parity()
+        pair.op(jj=["git", "push", "--remote", "nosuch"], may_fail=True)
+        pair.op(jj=["--config", "git.push=['origin', 'other']", "git", "push", "--named",
+                    "three=@"])
+        pair.assert_parity()
+        pair.op(jj=["--config", "git.push='other'", "git", "push", "--named", "four=@"])
+        pair.assert_parity()
+        pair.op(jj=["--config", "git.fetch='other'", "git", "fetch"])
+        pair.assert_parity()
+
+
+@pytest.mark.covers("git push")
+def test_git_push_picks_the_only_remote(pair: RepoPair) -> None:
+    with push_pair(pair):
+        pair.op(jj=["git", "remote", "rename", "origin", "upstream"])
+        pair.op(jj=["git", "push", "--named", "mine=@"])
+        pair.assert_parity()
+        pair.op(jj=["git", "remote", "remove", "upstream"])
+        pair.op(jj=["git", "push"], may_fail=True)
+        pair.assert_parity()
+
+
+@pytest.mark.covers("git push", "-r")
+def test_git_push_reads_the_default_revset(pair: RepoPair) -> None:
+    with push_pair(pair):
+        pair.op(jj=["git", "push"])
+        pair.op(jj=["bookmark", "create", "feature"])
+        pair.op(jj=["tag", "set", "v1"])
+        pair.op(jj=["git", "push"])
+        pair.assert_parity()
+        pair.op(jj=["bookmark", "track", "feature", "--remote", "origin"])
+        pair.op(jj=["--config", "revsets.git-push='none()'", "git", "push"])
+        pair.op(jj=["git", "push", "-r", "@", "-r", "main@origin", "-r", "@--"])
+        pair.assert_parity()
+        pair.op(jj=["bookmark", "set", "feature", "-r", "@-"])
+        pair.op(jj=["--config", "revsets.git-push='remote_bookmarks(remote=exact:remote)'",
+                    "git", "push"])
+        pair.assert_parity()
+
+
+@pytest.mark.covers("git push", "-c", "--named")
+def test_git_push_change_names_and_refusals(pair: RepoPair) -> None:
+    pair.add_config("[templates]\ngit_push_bookmark = "
+                    "'\"me/push-\" ++ change_id.short(6) ++ \"-x\"'")
+    with push_pair(pair):
+        pair.op(jj=["git", "push", "-c", "@", "-c", "@"])
+        pair.assert_parity()
+        pair.op(jj=["git", "push", "-c", "@"])
+        pair.assert_parity()
+        pair.op(jj=["git", "push", "-c", "none()"], may_fail=True)
+        for spec in ("mine", "=@", "mine=", "a b=@", "mine=none()", "mine=all()", '"a-b"=@'):
+            pair.op(jj=["git", "push", "--named", spec], any_exit=True)
+        pair.assert_parity()
+        pair.op(jj=["bookmark", "delete", "a-b"])
+        pair.op(jj=["git", "push", "--named", "a-b=@"], may_fail=True)
+        pair.assert_parity()
+
+
+@pytest.mark.covers("git push", "--tracked", "--all")
+def test_git_push_says_what_it_skips(pair: RepoPair) -> None:
+    """In bulk a commit jj will not publish costs its own ref only."""
+    pair.add_config('[git]\nprivate-commits = "description(glob:\\"wip*\\")"')
+    with push_pair(pair):
+        pair.op(jj=["bookmark", "create", "good"])
+        pair.op(jj=["new", "-m", "wip"])
+        pair.op(jj=["bookmark", "create", "private"])
+        pair.op(jj=["tag", "set", "private-tag"])
+        pair.op(jj=["new", "main@origin"])
+        pair.op(files={"x.txt": b"x\n"}, jj=["bookmark", "create", "blank"])
+        pair.op(jj=["bookmark", "untrack", "main", "--remote", "origin"])
+        pair.op(jj=["bookmark", "set", "main", "-r", "good"])
+        pair.op(jj=["git", "push", "--all"])
+        pair.assert_parity()
+        pair.op(jj=["git", "push", "-b", "main"], may_fail=True)
+        pair.op(jj=["bookmark", "delete", "good"])
+        pair.op(jj=["git", "push", "--tracked"])
+        pair.op(jj=["git", "push", "-b", "private", "-t", "private-tag"], may_fail=True)
+        pair.assert_parity()
+
+
+@pytest.mark.covers("git push")
+def test_git_push_signs_first(pair: RepoPair, signing_keys: list[Path]) -> None:
+    pair.add_config('[revsets]\ngit-sign-on-push = "mine()"')
+    with push_pair(pair):
+        pair.op(jj=["new", "-m", "second"])
+        pair.op(jj=["bookmark", "create", "feature"])
+        pair.op(jj=["tag", "set", "v1", "-r", "@-"])
+        pair.op(jj=["new", "-m", "unpublished"])
+        pair.op(jj=["git", "push", "--dry-run", "-b", "feature", "-c", "feature-"])
+        pair.assert_parity()
+        pair.op(jj=["tag", "delete", "v1"])
+        pair.op(jj=["git", "push", "-b", "feature", "-c", "feature-"])
+        pair.assert_parity()
+        pair.op(jj=["new", "-m", "fixed"])
+        pair.op(jj=["bookmark", "create", "fixed"])
+        pair.op(jj=["--config", "revset-aliases.'immutable_heads()'='fixed'",
+                    "git", "push", "-b", "fixed"])
         pair.assert_parity()
 
 

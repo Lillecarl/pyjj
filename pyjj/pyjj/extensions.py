@@ -48,8 +48,7 @@ from . import view_diff
 if TYPE_CHECKING:
     from pyjj_bindings import ReadonlyRepo, Transaction, UserSettings, Workspace
 
-    from . import objects as _objects
-    from .objects import Commit
+    from .objects import Commit, PushUpdate
     from .repo import PendingRepo, Repo
     from .view_diff import BookmarkChange
 
@@ -236,26 +235,12 @@ class WriteContext(_RepoContext):
         return self._written_hidden[1]
 
 
-@dataclass(frozen=True, slots=True)
-class PushUpdate:
-    """One bookmark a push sends: commit ids as hex, `None` for absent
-    on that side. A context's are `CommitId`, which is a `str`."""
-
-    name: str
-    old: str | None
-    new: str | None
-
-
-def _commit_id(hexed: str | None) -> _objects.CommitId | None:
-    return None if hexed is None else _repo.CommitId(hexed)
-
-
 class PushContext(_RepoContext):
     """A push about to be sent (`pre_push`) or just sent (`post_push`).
 
     `repo` is a read-only `pyjj.Repo`, so ``ctx.repo[update.new]`` reads
-    the commit a bookmark is about to point at. `updates` is what goes to
-    `remote`. A bookmark that `--change` or `--named` creates is in
+    the commit a ref is about to point at. `updates` is what goes to
+    `remote`; a push to several remotes runs the hook once for each. A bookmark that `--change` or `--named` creates is in
     `updates` but not yet in `repo`. After the push, `pushed` and
     `rejected` hold the ref names git reported.
     """
@@ -276,8 +261,7 @@ class PushContext(_RepoContext):
         super().__init__(settings, workspace, command)
         self._raw_repo = repo
         self.remote = remote
-        self.updates = [PushUpdate(u.name, _commit_id(u.old), _commit_id(u.new))
-                        for u in updates]
+        self.updates = list(updates)
         self.dry_run = dry_run
         self.pushed = list(pushed)
         self.rejected = list(rejected)
