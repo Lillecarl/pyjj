@@ -331,7 +331,8 @@ class Repo:
                 if not transaction.has_changes():
                     return
                 if not allow_nonff:
-                    fast_forward.check(transaction, self._repo, self._settings)
+                    fast_forward.check(transaction, self._repo, self._settings,
+                                       self._workspace.workspace_name)
                 if extensions.has_hooks(extensions.HookPoint.BEFORE_WRITE, self._settings):
                     extensions.run_hooks(extensions.HookPoint.BEFORE_WRITE, extensions.WriteContext(
                         self._settings, self._workspace, None, description=description,

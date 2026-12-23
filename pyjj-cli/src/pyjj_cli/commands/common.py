@@ -1664,9 +1664,11 @@ def _finish(tx: pyjj.raw.Transaction, description: str, settings: pyjj.raw.UserS
     if fast_forward_only and not _ALLOW_NONFF:
         # Before the trial, so `--dry-run` reports the refusal too.
         try:
-            pyjj.fast_forward.check(tx, base_repo, settings)
+            pyjj.fast_forward.check(tx, base_repo, settings, ws.workspace_name)
         except pyjj.NonFastForwardError as e:
-            raise CommandError(e.message, hints=["Use --allow-nonff to allow it."]) from e
+            raise CommandError(e.message, hints=[
+                *e.hints, "--allow-nonff allows it. Use it only when nobody else has "
+                          "those commits." if e.hints else "Use --allow-nonff to allow it."]) from e
     hooks = _hook_args()
     if pyjj.extensions.has_hooks(pyjj.HookPoint.BEFORE_WRITE, settings):
         context = pyjj.WriteContext(settings, ws, hooks, description=description,

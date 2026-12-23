@@ -23,9 +23,12 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING
 
+from . import neighbours
 from .errors import PyjjError
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     import pyjj_bindings
 
 CONFIG_KEY = "pyjj.fast-forward-bookmarks"
@@ -38,11 +41,11 @@ _REMOTE_SYMBOL = re.compile(
 class NonFastForwardError(PyjjError):
     """A transaction would move a fast-forward-only bookmark otherwise."""
 
-    def __init__(self, refused: list[tuple[str, str]]) -> None:
+    def __init__(self, refused: list[tuple[str, str]], *, hints: Sequence[str] = ()) -> None:
         self.refused = refused
         super().__init__("\n".join(
             f"Refusing to {how} fast-forward-only bookmark {name}"
-            for name, how in refused))
+            for name, how in refused), hints=hints)
 
 
 def trunk_bookmark(settings: pyjj_bindings.UserSettings) -> str | None:
@@ -112,10 +115,35 @@ def _follows_remote(tx: pyjj_bindings.Transaction, base_repo: pyjj_bindings.Read
         tx.revset(settings, f"{remote_id} & ::{target}") for remote_id in remote_ids)
 
 
+def _what_it_loses(tx: pyjj_bindings.Transaction, base_repo: pyjj_bindings.ReadonlyRepo,
+                   settings: pyjj_bindings.UserSettings, name: str,
+                   workspace: str) -> list[str]:
+    """Hints: the commits `name` holds now and not after `tx`, the other
+    workspaces that build on them, and what to do instead."""
+    old, new = base_repo.get_bookmark(name), tx.get_bookmark(name)
+    if old is None:
+        return []
+    held = " | ".join(i.hex() for i in old.target_ids)
+    kept = " | ".join(i.hex() for i in new.target_ids) if new is not None else ""
+    lost = f"::({held})" + (f" ~ ::({kept})" if kept else " ~ ::remote_bookmarks()")
+    count = len(tx.revset(settings, lost))
+    if not count:
+        return []
+    hints = [f"{name} would lose {count} commit{'' if count == 1 else 's'} that it holds now."]
+    roots = " | ".join(i.hex() for i in tx.revset(settings, f"roots({lost})"))
+    others = neighbours.building_on(base_repo, settings, roots, workspace)
+    if others:
+        hints.append(f"Other workspaces build on them: {', '.join(others)}.")
+    hints.append(f"To change what {name} holds, add a new commit on top of it.")
+    return hints
+
+
 def check(tx: pyjj_bindings.Transaction, base_repo: pyjj_bindings.ReadonlyRepo,
-          settings: pyjj_bindings.UserSettings) -> None:
-    """Raise `NonFastForwardError` if `tx` moves a protected bookmark
-    other than forward."""
+          settings: pyjj_bindings.UserSettings, workspace: str) -> None:
+    """Raise `NonFastForwardError` if `tx`, written from `workspace`,
+    moves a protected bookmark other than forward."""
     refused = refusals(tx, base_repo, settings)
     if refused:
-        raise NonFastForwardError(refused)
+        raise NonFastForwardError(refused, hints=[
+            hint for name, _how in refused
+            for hint in _what_it_loses(tx, base_repo, settings, name, workspace)])

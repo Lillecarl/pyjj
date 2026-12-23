@@ -57,7 +57,7 @@ def repo(tmp_path):
 def refused(result, how="move backwards or sideways"):
     assert result.returncode == 1, result.stdout + result.stderr
     assert f"Refusing to {how} fast-forward-only bookmark main" in result.stderr
-    assert "Hint: Use --allow-nonff to allow it." in result.stderr
+    assert "--allow-nonff" in result.stderr.splitlines()[-1]
 
 
 def test_moving_main_forward_is_allowed(repo):
@@ -93,6 +93,22 @@ def test_rewriting_mains_commit_is_refused(repo):
     """A rewrite in place gives `main` a new commit id that does not
     descend from the published one: sideways."""
     refused(repo.run("--ignore-immutable", "describe", "main", "-m", "rewritten"))
+
+
+def test_the_refusal_names_who_builds_on_the_commits(repo):
+    """An unpushed commit on `main` is shared all the same: the refusal
+    says what the rewrite reaches and what to do, before the flag."""
+    repo.ok("bookmark", "set", "main", "-r", "@-")
+    repo.ok("workspace", "add", "--name", "docs", "-r", "main", str(repo.path.parent / "docs"))
+    repo.ok("workspace", "add", "--name", "old", "-r", "main-", str(repo.path.parent / "old"))
+    result = repo.run("describe", "main", "-m", "rewritten")
+    refused(result)
+    assert result.stderr.splitlines()[-4:] == [
+        "Hint: main would lose 1 commit that it holds now.",
+        "Hint: Other workspaces build on them: docs.",
+        "Hint: To change what main holds, add a new commit on top of it.",
+        "Hint: --allow-nonff allows it. Use it only when nobody else has those commits.",
+    ]
 
 
 def test_undoing_a_forward_move_is_refused(repo):

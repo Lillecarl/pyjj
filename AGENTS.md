@@ -771,6 +771,11 @@ Protected = a `pyjj.fast-forward-bookmarks` name with a remote
 bookmark on a remote other than `git` (colocation mirrors every
 bookmark to `@git`; scratch and parity repos have no other remote, so
 they stay unconstrained). `--allow-nonff` is a hoisted global flag.
+The refusal's hints name the commits lost and the other workspaces on
+them. `pyjj/neighbours.py` answers "whose work does this write reach":
+`building_on` here, `check_restore` for `op restore` (refused when it takes
+back another workspace's operations; `--allow-cross-workspace`). A new
+refusal of that kind asks there.
 Remote-driven finishes pass `fast_forward_only=False`: fetch, import,
 pull, track/untrack. A trunk a fetch left conflicted may move to a
 descendant of its remote target (`_follows_remote`): rebasing unpushed
