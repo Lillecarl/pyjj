@@ -132,7 +132,13 @@ pyjj commit -m '<message>'   # @ must be empty
 pyjj wf land                 # --onto <bookmark> for a trunk other than main
 ```
 
-`croshome/home/pyjj/land.py`: rebase every root of `main..@` onto `main`
+**Landed = published.** Any workspace's next push of `main` carries these commits
+to the remote. Before landing, make the content, comments and commit messages
+final, private details included. After landing, change them only with a new commit
+on top, pushed or not.
+
+`croshome/home/pyjj/land.py`: fetch `main` from its remote (offline: a warning, and
+it goes on), rebase every root of `main..@` onto `main`
 (`pyjj rebase -b @ -d main`), then move `main` to `@-`. The move is forward, so
 pyjj's fast-forward guard passes it. Only the local bookmark moves. Landings in
 one repository take turns (a lock in the shared repo directory): a second one
@@ -149,7 +155,7 @@ whether a repository has one.
 Refusals, each writing nothing:
 
 - `@` has changes: commit first.
-- a commit in `main..@-` has no description.
+- a commit in `main..@-` has no description, is conflicted or is divergent.
 - the rebase would rewrite a commit under another workspace's `@` (it would go
   stale). Land the shared base from the workspace that owns it, or ask User.
 - the rebase introduces a conflict (`Your work conflicts with main: <ids>`): the

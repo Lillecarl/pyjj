@@ -41,7 +41,10 @@ jj pushes with `--no-verify`, so a repo's git `pre-push` hook never runs. pyjj-o
 `main`, `master`, `trunk` and the bookmark a `trunk()` alias like `develop@origin` names (config `pyjj.fast-forward-bookmarks`) with a non-`@git` remote counterpart refuse any sideways or backward move, before anything is written:
 ```
 Error: Refusing to move backwards or sideways fast-forward-only bookmark main
-Hint: Use --allow-nonff to allow it.
+Hint: main would lose 2 commits that it holds now.
+Hint: Other workspaces build on them: docs.
+Hint: To change what main holds, add a new commit on top of it.
+Hint: --allow-nonff allows it. Use it only when nobody else has those commits.
 ```
 - Applies to `bookmark set/move`, rewriting the bookmarked commit, even with `--ignore-immutable`.
 - Override: global flag before the subcommand, `pyjj --allow-nonff --ignore-immutable describe -r main -m ...`, then `pyjj --allow-nonff git push --bookmark main`.

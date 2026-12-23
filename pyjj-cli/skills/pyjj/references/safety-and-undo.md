@@ -74,7 +74,7 @@ Refused, before anything is written (exit 1):
 - `bookmark delete main`: `Refusing to delete fast-forward-only bookmark main`
 - a move that leaves it conflicted
 
-Hint printed: `Use --allow-nonff to allow it.` `--allow-nonff` is a global flag, accepted before or after the subcommand. Using it needs an explicit request. Fetch, import, pull and track/untrack are exempt.
+The hints say how many commits the bookmark would lose and which other workspaces build on them. Do what they say: a new commit on top. A landed commit is shared even when it is not pushed: other workspaces rebase onto it, and any workspace's push of `main` publishes it. `--allow-nonff` (global flag) needs an explicit request from User; another agent's consent is not one, and "it is not pushed yet" can stop being true while Agent types. Fetch, import, pull and track/untrack are exempt.
 
 ## `undo`, `redo`, operation log
 
@@ -89,10 +89,9 @@ pyjj op revert <operation-id>                   # undo one past operation, keep 
 ```
 
 - `undo` takes no id: it undoes the last operation
-- `op restore <id>` rewinds everything since (itself a new operation, so recoverable)
+- `op restore <id>` rewinds everything since, for every workspace of the repo (itself a new operation, so recoverable). pyjj refuses when that takes back another workspace's operations (`--allow-cross-workspace` overrides; only when User asks). jj has no such check
 - `op revert <id>` removes one operation's effect and keeps later work
 - `op restore` and `op revert` take short id prefixes (`pyjj op restore 5c15`) and `@`/`@-`. Unknown prefix: `Object ab of type operation not found` or `` `zzzz` is not a valid operation id``, exit 1
-- `op restore` prints nothing on success (jj prints `Restored to operation: ...`; pyjj differs from jj here; bug reported). Check with `op log`
 - Rewritten and abandoned commits become hidden, not deleted: recover one by commit id (find it in `op log`) while it exists. See [revsets.md](revsets.md)
 - `pyjj --at-op <op> log` reads state as of a past operation
 
@@ -108,7 +107,7 @@ Nothing is lost: `pyjj op restore <id of the 'commit step 3' operation>` restore
 pyjj op log --no-graph --limit 1 -T '{{ id_short }}'    # note the id
 ```
 
-Later, `pyjj op restore <id>` returns the whole repo (commits, bookmarks, working copy) to that point in one step. Preferred over counting `undo` calls. It bounds the cost of an autonomous multi-step sequence going wrong. It does not relax the rewrite policy.
+Later, `pyjj op restore <id>` returns the whole repo (commits, bookmarks, working copy) to that point in one step. Preferred over counting `undo` calls, in a repo Agent has to itself. With other workspaces active, take back Agent's own operations one by one, newest first: `pyjj op revert <id>`. It bounds the cost of an autonomous multi-step sequence going wrong. It does not relax the rewrite policy.
 
 ## Verify, and know when to stop
 

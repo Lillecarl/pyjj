@@ -164,8 +164,10 @@ Revsets beat counting offsets: `pyjj log -r 'trunk()..@'` (local work),
   `status`, `blame`) is fine.
 - **Checkpoint** before a multi-step sequence:
   `pyjj op log --no-graph --limit 1 -T '{{ id_short }}'`. On trouble,
-  `pyjj op restore ID` (short ids work). Never chain `pyjj undo`: undo
-  records operations itself, so a second undo can undo the first.
+  `pyjj op restore ID` (short ids work). It rewinds every workspace, so it is
+  refused once another workspace wrote: then `pyjj op revert ID` per own
+  operation, newest first. Never chain `pyjj undo`: undo records operations
+  itself, so a second undo can undo the first.
 - **Trial a rewrite** first: `--dry-run` writes nothing and lists commits that
   would newly conflict; `--abort-on-conflict` writes only if nothing new
   conflicts (exit 1 otherwise). On `rebase`, `squash`, `split`, `absorb`,
@@ -173,7 +175,8 @@ Revsets beat counting offsets: `pyjj log -r 'trunk()..@'` (local work),
   `fix`, `hunk`, `graph apply`; not on `parallelize`.
 - **Published trunk is fast-forward-only**: `main`/`master`/`trunk` with a
   real remote only moves forward (`pyjj.fast-forward-bookmarks`); anything
-  else is refused, nothing written, unless the global `--allow-nonff`.
+  else is refused, nothing written. Unpushed commits on it are shared too:
+  change them with a new commit on top. `--allow-nonff` only when User asks.
 - **Verify** with `pyjj status`/`pyjj log`, never by exit code alone. One
   clear wrong step: `pyjj undo` once and retry. Anything murkier: stop, tell
   User what you see, name the `op restore` id to return to.
