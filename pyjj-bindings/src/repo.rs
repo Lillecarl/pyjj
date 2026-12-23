@@ -591,6 +591,17 @@ impl PyReadonlyRepo {
         py.detach(|| crate::oplog::operation_log(self.inner.as_ref()))
     }
 
+    /// The operations that `self.operation` descends from and `root` does
+    /// not, newest first: what restoring `root` would take back.
+    fn operations_since(
+        &self,
+        py: Python<'_>,
+        root: &crate::operation::PyOperation,
+    ) -> PyResult<Vec<crate::operation::PyOperation>> {
+        let root = root.0.clone();
+        py.detach(|| crate::oplog::operations_since(self.inner.as_ref(), root))
+    }
+
     /// The operation `name` names, as jj's command line reads it: `@` for
     /// the operation this repo is loaded at, an id or a unique prefix of
     /// one, and `-` or `+` behind either to walk to a parent or a child.

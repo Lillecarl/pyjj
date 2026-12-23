@@ -57,6 +57,17 @@ pub fn operation_log(repo: &ReadonlyRepo) -> PyResult<Vec<PyOperation>> {
     Ok(ops.into_iter().map(PyOperation).collect())
 }
 
+/// The part of `operation_log` that `root` does not reach, newest first.
+/// The walk stops at `root`, so it costs the range and not the whole log.
+pub fn operations_since(repo: &ReadonlyRepo, root: Operation) -> PyResult<Vec<PyOperation>> {
+    let ops: Vec<Operation> = pollster::block_on(
+        op_walk::walk_ancestors_range(std::slice::from_ref(repo.operation()), &[root])
+            .try_collect(),
+    )
+    .map_err(map_py_err)?;
+    Ok(ops.into_iter().map(PyOperation).collect())
+}
+
 /// Result of `Workspace.op_abandon()`.
 #[pyclass(name = "OpAbandonStats", frozen, get_all)]
 pub struct PyOpAbandonStats {

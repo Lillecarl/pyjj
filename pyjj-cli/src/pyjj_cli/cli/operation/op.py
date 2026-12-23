@@ -25,6 +25,10 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     p_opr.add_argument("--what", dest="what", action="append", metavar="WHAT",
                        help="What portions of the local state to restore "
                             "(repo, remote-tracking; can be repeated)")
+    p_opr.add_argument("--allow-cross-workspace", dest="allow_cross_workspace",
+                       action="store_true",
+                       help="Allow a restore that takes back operations of "
+                            "other workspaces")
     p_opr.set_defaults(_handler="pyjj_cli.commands.operation.op_restore:op_restore")
     p_op_log = op_sub.add_parser("log", help="Show the operation log")
     p_op_log.add_argument("-n", "--limit", type=int, default=None,

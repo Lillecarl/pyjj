@@ -558,11 +558,12 @@ class AsyncRepo:
             await _own_thread(self._sync.redo)
 
     async def restore_operation(self, operation: Operation | str, *,
-                                what: Iterable[RestoreWhat] = ("repo", "remote-tracking")
-                                ) -> None:
+                                what: Iterable[RestoreWhat] = ("repo", "remote-tracking"),
+                                allow_cross_workspace: bool = False) -> None:
         with self._exclusive("restore_operation"):
             await _own_thread(functools.partial(
-                self._sync.restore_operation, operation, what=what))
+                self._sync.restore_operation, operation, what=what,
+                allow_cross_workspace=allow_cross_workspace))
 
     async def operation_diff(self, operation: Operation | str = "@", *,
                              since: Operation | str | None = None,

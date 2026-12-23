@@ -42,6 +42,7 @@ from . import hunk as _hunk
 from . import lifecycle as _lifecycle
 from . import metaedit as _metaedit
 from . import movement as _movement
+from . import neighbours as _neighbours
 from . import parallelize as _parallelize
 from . import push as _push
 from . import ref_names as _ref_names
@@ -930,7 +931,8 @@ class Repo:
             _, _, atomic.operation_description = step(self.workspace_name)
 
     def restore_operation(self, operation: Operation | str, *,
-                          what: Iterable[RestoreWhat] = ("repo", "remote-tracking")) -> None:
+                          what: Iterable[RestoreWhat] = ("repo", "remote-tracking"),
+                          allow_cross_workspace: bool = False) -> None:
         """`jj op restore OPERATION`: make the repository as `operation`
         left it, as a new operation. Names as for `at`.
 
@@ -938,12 +940,20 @@ class Repo:
         working copies, ``"remote-tracking"`` for what the remotes were
         last seen to hold. Restoring only ``"repo"`` keeps what a fetch
         learned since.
+
+        Workspaces share the operation log. A restore that takes back
+        what another workspace did since `operation` raises
+        `CrossWorkspaceError`, unless `allow_cross_workspace`;
+        `revert_operation` takes back one operation and keeps the rest.
         """
         self._check_writable("restore_operation")
         name = operation.id if isinstance(operation, Operation) else operation
         target = self._operation(operation)
+        parts = _what(what)
         with self._inner.atomic(f"restore operation {name}", allow_conflicts=True) as atomic:
-            atomic.transaction.restore_operation(target, _what(what))
+            if "repo" in parts and not allow_cross_workspace:
+                _neighbours.check_restore(self._raw_repo, target, self.workspace_name)
+            atomic.transaction.restore_operation(target, parts)
 
     def revert_operation(self, operation: Operation | str = "@", *,
                          what: Iterable[RestoreWhat] = ("repo", "remote-tracking")) -> None:

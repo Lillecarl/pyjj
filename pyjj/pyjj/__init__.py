@@ -44,6 +44,7 @@ from . import hunk as hunk
 from . import lifecycle as lifecycle
 from . import metaedit as metaedit
 from . import movement as movement
+from . import neighbours as neighbours
 from . import parallelize as parallelize
 from . import push as push
 from . import raw as raw
@@ -170,8 +171,8 @@ __all__ = [
     "WorkspaceRef", "WriteContext", "after_write", "aio", "before_write", "bisect", "bookmark",
     "bookmark_moves", "clone", "clone_async", "colocation", "config_files", "converge",
     "create", "extensions", "fast_forward", "fix", "hunk", "identity", "init", "init_async",
-    "lifecycle", "metaedit", "movement", "open", "open_async", "parallelize", "post_push",
-    "pre_push", "push", "quote", "raw", "ref_names", "remotes", "run", "session", "signing",
-    "simplify",
-    "symbol", "view_diff", "workspace_added", "workspace_clean", "workspaces", "wscopy",
+    "lifecycle", "metaedit", "movement", "neighbours", "open", "open_async", "parallelize",
+    "post_push", "pre_push", "push", "quote", "raw", "ref_names", "remotes", "run", "session",
+    "signing", "simplify", "symbol", "view_diff", "workspace_added", "workspace_clean",
+    "workspaces", "wscopy",
 ]

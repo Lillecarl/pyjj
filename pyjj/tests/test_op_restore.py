@@ -76,3 +76,61 @@ def test_an_unknown_operation_is_refused(tmp_path):
     # All zeros would be a prefix of the root operation, which jj restores.
     result = _run(root, "op", "restore", "f" * 64, home=home)
     assert result.returncode == 1
+
+
+def _other_workspace_writes(tmp_path):
+    """A repo whose `other` workspace committed after the returned
+    operation."""
+    root, home, other = tmp_path / "repo", tmp_path / "home", tmp_path / "other"
+    root.mkdir()
+    home.mkdir()
+    _init(root, home)
+    assert _run(root, "workspace", "add", str(other), home=home).returncode == 0
+    # The first command in it records its own checkout.
+    assert _run(other, "status", home=home).returncode == 0
+    before = _op_ids(root, home)[0]
+    (other / "b.txt").write_text("b\n")
+    assert _run(other, "commit", "-m", "theirs", home=home).returncode == 0
+    return root, home, before
+
+
+def test_taking_back_another_workspaces_operations_is_refused(tmp_path):
+    root, home, before = _other_workspace_writes(tmp_path)
+    ops = _op_ids(root, home)
+    result = _run(root, "op", "restore", before, home=home)
+    assert result.returncode == 1
+    assert (f"Refusing to restore operation {before[:12]} because it would take back "
+            "2 operations of other workspaces: other (2)") in result.stderr
+    assert "`pyjj op revert`" in result.stderr
+    assert _op_ids(root, home) == ops
+
+    allowed = _run(root, "op", "restore", before, "--allow-cross-workspace", home=home)
+    assert allowed.returncode == 0, allowed.stderr
+    assert "theirs" not in _commits(root, home)
+
+
+def test_the_workspace_that_wrote_them_may_restore(tmp_path):
+    _root, home, before = _other_workspace_writes(tmp_path)
+    result = _run(tmp_path / "other", "op", "restore", before, home=home)
+    assert result.returncode == 0, result.stderr
+
+
+def test_restoring_only_the_remote_side_takes_nothing_back(tmp_path):
+    root, home, before = _other_workspace_writes(tmp_path)
+    result = _run(root, "op", "restore", "--what", "remote-tracking", before, home=home)
+    assert result.returncode == 0, result.stderr
+    assert "theirs" in _commits(root, home)
+
+
+def test_a_script_is_refused_too(tmp_path):
+    root, home, before = _other_workspace_writes(tmp_path)
+    script = f"""
+try:
+    repo.restore_operation({before!r})
+except pyjj.CrossWorkspaceError as e:
+    print("refused")
+repo.restore_operation({before!r}, allow_cross_workspace=True)
+print("restored")
+"""
+    result = _run(root, "python", "-c", script, home=home)
+    assert result.stdout == "refused\nrestored\n", result.stderr
