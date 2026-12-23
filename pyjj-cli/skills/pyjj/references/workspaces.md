@@ -17,7 +17,8 @@ pyjj --no-pager workspace add --name ws1 ../ws1 --revision main
 - `--sparse-patterns copy|full|empty`: default copies the current workspace's patterns.
 - The destination must not exist or must be empty (error otherwise, also for a forgotten workspace's directory).
 - A colocated repo gets a Git worktree for the new workspace (`--colocate` /
-  `--no-colocate`).
+  `--no-colocate`). Config `pyjj.colocate-workspaces` (pyjj only) sets the default:
+  `true` always makes one, also from a non-colocated repo; `false` never does.
 - pyjj-only `.wscopy` (root of the current workspace, `.gitignore` syntax): after
   the checkout, matching paths the new checkout lacks are copied in
   (`CLAUDE.local.md`, local settings). Copy, not symlink; modes kept; symlinks copied

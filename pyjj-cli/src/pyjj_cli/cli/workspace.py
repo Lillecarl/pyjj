@@ -30,7 +30,9 @@ def add_parsers(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> Non
     p_ws_add.add_argument("--colocate", dest="colocate",
                           action="store_true",
                           help="Create a corresponding Git worktree "
-                               "for this workspace")
+                               "for this workspace (default: "
+                               "`pyjj.colocate-workspaces`, else when the "
+                               "current workspace is colocated)")
     p_ws_add.add_argument("--no-colocate", dest="no_colocate",
                           action="store_true",
                           help="Do not create a Git worktree for this "

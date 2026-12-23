@@ -39,6 +39,10 @@ if TYPE_CHECKING:
 #: `revsets.workspace-add`'s default in jj's bundled config.
 DEFAULT_PARENTS: Final = "heads(::@ & immutable())"
 
+#: The config key that decides whether a new workspace gets a Git
+#: worktree, whatever the adding workspace is. pyjj's own.
+COLOCATE_WORKSPACES: Final = "pyjj.colocate-workspaces"
+
 #: What a new workspace's sparse patterns start as: the adding
 #: workspace's own (`copy`), the whole repository (`full`), or nothing
 #: (`empty`). jj's ``--sparse-patterns``.
@@ -82,13 +86,19 @@ def default_parents(repo: ReadonlyRepo, settings: UserSettings) -> list[CommitId
     return [c.id for c in commits]
 
 
-def should_colocate(workspace: Workspace, settings: UserSettings, colocate: bool | None) -> bool:
-    """Whether a new workspace gets a Git worktree, as
-    `cli/src/commands/workspace/add.rs` decides: `colocate` forces the
-    answer, and `None` follows the adding workspace when `git.colocate`
-    (default true) allows it."""
+def should_colocate(workspace: Workspace, repo: ReadonlyRepo, settings: UserSettings,
+                    colocate: bool | None) -> bool:
+    """Whether a new workspace gets a Git worktree. `colocate` forces the
+    answer. `None` asks `pyjj.colocate-workspaces`, and where that is
+    unset, jj's rule (`cli/src/commands/workspace/add.rs`): follow the
+    adding workspace when `git.colocate` (default true) allows it.
+
+    The key never asks for a worktree of a repository Git does not back."""
     if colocate is not None:
         return colocate
+    configured = settings.get_bool(COLOCATE_WORKSPACES)
+    if configured is not None:
+        return configured and repo.backend_name == "git"
     if not workspace.is_colocated():
         return False
     return settings.get_bool("git.colocate") is not False
@@ -136,7 +146,7 @@ def add(workspace: Workspace, repo: ReadonlyRepo, settings: UserSettings,
         if wc_hex is not None:
             wc_parents = repo.get_commit(_bindings.CommitId(wc_hex)).parent_ids
             moved = sorted(i.hex() for i in revision_ids) != sorted(i.hex() for i in wc_parents)
-    colocated = should_colocate(workspace, settings, colocate)
+    colocated = should_colocate(workspace, repo, settings, colocate)
     new_ws, new_repo, checkout = workspace.add_workspace(
         settings, str(destination), name=name, revision_ids=list(revision_ids),
         description=description, sparse_patterns=sparse_patterns(sparse),

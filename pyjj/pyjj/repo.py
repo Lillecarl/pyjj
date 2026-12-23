@@ -454,9 +454,11 @@ class Repo:
         (jj's ``heads(::@ & immutable())``), and `message` describes it.
         `sparse` is ``"copy"`` (this workspace's patterns), ``"full"``,
         ``"empty"`` or the patterns themselves. A Git worktree backs it
-        when `colocate` says so, or by default when this workspace has
-        one and ``git.colocate`` allows. `copy_files` copies what this
-        workspace's ``.wscopy`` names. The ``workspace_added`` hooks run.
+        when `colocate` says so. `None` follows
+        ``pyjj.colocate-workspaces``; where that is unset, the new
+        workspace has one when this one does and ``git.colocate`` allows.
+        `copy_files` copies what this workspace's ``.wscopy`` names. The
+        ``workspace_added`` hooks run.
         """
         self._check_live("add_workspace")
         revision_ids = None

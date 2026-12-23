@@ -1409,7 +1409,10 @@ Current state:
   at all (`workspace_path` still loads the store directly, which is
   fine -- it holds no repo, only a path). Colocation is CLI-side: `Workspace.is_colocated()` (the
   faithful `open_git_repo_at_workdir` check, not `.git`-exists) plus
-  the `git.colocate` setting (default true) decide, and
+  the `git.colocate` setting (default true) decide, unless
+  `pyjj.colocate-workspaces` (pyjj's own) is set: `true` colocates every
+  new workspace of a git-backed repo, `false` none
+  (`workspaces.should_colocate`). Then
   `add_workspace(..., colocate=True)` runs jj_lib's own
   `git::create_worktree` (`git worktree add --orphan`) on the empty
   destination before the workspace exists, then resets HEAD and exports
