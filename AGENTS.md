@@ -1880,6 +1880,12 @@ Current state:
   work that reached trunk as other commits (a squash or rebase merge).
   An empty `base -> tip` answers false, since every tree contains it.
   Both may write unreferenced objects to the store, never to the op log.
+- **`workspace clean`'s rules** live in `pyjj/pyjj/workspace_clean.py`
+  (`policy`, `decide`), for the CLI and `Repo.clean_workspaces` alike.
+  Age is `head_time`: the newer of `@` and its parents. Config:
+  `pyjj.workspace-clean.grace`. `/proc` cannot show an
+  idle agent, whose process stays where its session started; the grace
+  is what protects that one.
 - **Diff stats**: `Commit.diff_stats(other, settings, paths=None)` is what
   `--stat` needs, mirroring `DiffStats::calculate`. Each side is
   materialized first, so a conflict counts its marker lines the way jj

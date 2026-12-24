@@ -187,7 +187,8 @@ def test_partly_merged_work_is_kept(work, tmp_path):
 def test_older_than_removes_idle_unmerged_work(work, tmp_path):
     old, fresh = tmp_path / "old", tmp_path / "fresh"
     for path in (old, fresh):
-        _ok(work, "workspace", "add", str(path))
+        # The clone's own commit is seconds old, and a recent parent counts.
+        _ok(work, "workspace", "add", str(path), "-r", "root()")
         (path / "a.txt").write_text("a\n")
     _ok(old, "describe", "-m", "ancient",
         env={**ENV, "JJ_TIMESTAMP": "2001-02-03T04:05:06+00:00"})
@@ -323,6 +324,48 @@ def test_default_grace_keeps_a_fresh_workspace(work, tmp_path):
     assert action == "keep"
     assert "within --grace" in reason
     assert (tmp_path / "fresh").exists()
+
+
+OLD = {**ENV, "JJ_TIMESTAMP": "2001-02-03T04:05:06+00:00"}
+
+
+def test_a_recent_parent_keeps_a_workspace_with_an_old_working_copy(work, tmp_path):
+    """`@` is often an empty commit made days before the work under it."""
+    (work / "a.txt").write_text("a\n")
+    _ok(work, "commit", "-m", "recent")
+    _ok(work, "bookmark", "set", "main", "-r", "@-")
+    _ok(work, "git", "push", "--bookmark", "main")
+    _ok(work, "workspace", "add", str(tmp_path / "recent"), "-r", "main", env=OLD)
+    _ok(work, "workspace", "add", str(tmp_path / "old"), "-r", "root()", env=OLD)
+    actions = _actions(work, "workspace", "clean")
+    assert "within --grace" in actions["recent"][1]
+    assert actions["old"] == ("remove", "merged")
+
+
+def _config(work, key, value):
+    _ok(work, "config", "set", "--repo", f"pyjj.workspace-clean.{key}", value)
+
+
+def test_config_sets_the_grace_and_the_flag_overrides_it(work, tmp_path):
+    _ok(work, "workspace", "add", str(tmp_path / "idle"))
+    _config(work, "grace", "0s")
+    assert "Would remove workspace idle" in _ok(work, "workspace", "clean").stdout
+    assert "Would remove" not in _ok(work, "workspace", "clean", "--grace", "1h").stdout
+
+
+def test_a_grace_that_is_no_duration_is_a_config_error(work):
+    _config(work, "grace", "3 days")
+    result = _pyjj(work, "workspace", "clean")
+    assert result.returncode == 1
+    assert "Config error: Invalid value for `pyjj.workspace-clean.grace`" in result.stderr
+    assert "invalid duration '3 days'" in result.stderr
+
+
+def test_older_than_shortens_the_default_grace(work, tmp_path):
+    _ok(work, "workspace", "add", str(tmp_path / "wip"))
+    _ok(tmp_path / "wip", "describe", "-m", "wip")
+    assert "Would remove workspace wip" in _ok(
+        work, "workspace", "clean", "--older-than", "0s").stdout
 
 
 @pytest.fixture

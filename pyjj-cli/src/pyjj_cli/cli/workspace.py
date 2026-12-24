@@ -1,23 +1,21 @@
 from __future__ import annotations
 
 import argparse
-import re
-from datetime import timedelta
-from typing import Final
+from typing import TYPE_CHECKING
+
+from pyjj.workspace_clean import parse_duration
 
 from .flags import Flag, add_flags
 
-_UNIT_SECONDS: Final = {"s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800}
-_DURATION_PART: Final = re.compile(r"(\d+)([smhdw])")
+if TYPE_CHECKING:
+    from datetime import timedelta
 
 
 def _parse_duration(text: str) -> timedelta:
-    """`30d`, `2w`, `1w3d12h`: whole numbers, each with one of s m h d w."""
-    parts: list[tuple[str, str]] = _DURATION_PART.findall(text)
-    if not parts or "".join(n + u for n, u in parts) != text:
-        raise argparse.ArgumentTypeError(
-            f"invalid duration {text!r} (expected e.g. 30d, 2w, 1d12h)")
-    return timedelta(seconds=sum(int(n) * _UNIT_SECONDS[u] for n, u in parts))
+    try:
+        return parse_duration(text)
+    except ValueError as e:
+        raise argparse.ArgumentTypeError(str(e)) from e
 
 
 def add_parsers(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
@@ -75,8 +73,8 @@ def add_parsers(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> Non
                     "changes as other commits, as after a squash-merge. "
                     "Workspaces whose directory is gone are forgotten. A "
                     "workspace with files changed on disk is always kept, "
-                    "stale or not. Nothing is written until --force; without "
-                    "it the command only lists, like git clean. A workspace "
+                    "stale or not. Nothing is written until --force; "
+                    "without it the command only lists, like git clean. A workspace "
                     "that a process is using (working directory, executable "
                     "or open file, read from /proc and checked again just "
                     "before deleting) is never removed; without /proc nothing "
@@ -87,18 +85,20 @@ def add_parsers(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> Non
                             help="Remove the workspaces instead of listing them")
     p_ws_clean.add_argument(
         "--grace", dest="grace", metavar="DURATION", type=_parse_duration,
-        default=timedelta(hours=1),
-        help="Keep workspaces whose working-copy commit changed more recently "
-             "than DURATION (default 1h; 0s turns it off). Covers a workspace "
-             "created for work no process has started in yet")
+        default=None,
+        help="Keep workspaces whose working-copy commit, or a parent of it, "
+             "changed more recently than DURATION (default: "
+             "`pyjj.workspace-clean.grace`, else 7d; never longer than "
+             "--older-than; 0s turns it off). Covers an agent that is idle: "
+             "no process shows which workspace it works in")
     p_ws_clean.add_argument("--format", choices=["text", "json"], default="text",
                             help="json prints every workspace with its action "
                                  "and reason as one object on stdout")
     p_ws_clean.add_argument(
         "--older-than", dest="older_than", metavar="DURATION",
         type=_parse_duration, default=None,
-        help="Also remove workspaces whose working-copy commit was last "
-             "rewritten longer ago than DURATION (30d, 2w, 1d12h), merged "
+        help="Also remove workspaces whose working-copy commit and its "
+             "parents were last rewritten longer ago than DURATION (30d, 2w, 1d12h), merged "
              "or not. Only the directory goes: the commits stay, and an "
              "archive/<name> bookmark names work that trunk() lacks")
     p_ws_clean.set_defaults(_handler="pyjj_cli.commands.workspace.clean:workspace_clean")

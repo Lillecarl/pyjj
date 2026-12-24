@@ -1,7 +1,8 @@
 """What `pyjj workspace clean` decides, shared by the CLI and
 `Repo.clean_workspaces`. jj has no such command.
 
-`decide` judges one workspace and writes nothing. `keep_in_use` keeps a
+`policy` reads what to keep from the arguments and the config. `decide`
+judges one workspace by it and writes nothing. `keep_in_use` keeps a
 directory some process uses. `apply` forgets and deletes what the
 decisions chose. Each returns facts: the CLI words them, and `Repo`
 hands them back.
@@ -12,19 +13,78 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import re
+import time
 from dataclasses import dataclass, field, replace
+from datetime import timedelta
 from enum import StrEnum
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 import pyjj_bindings as _bindings
 
 from . import workspaces
+from .errors import PyjjError
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
     from pyjj_bindings import CommitId, ReadonlyRepo, Timestamp, UserSettings, Workspace
+
+
+#: How long `clean` keeps a workspace after its last commit: a duration
+#: such as ``7d``. ``--grace`` overrides it.
+GRACE_KEY: Final = "pyjj.workspace-clean.grace"
+DEFAULT_GRACE: Final = timedelta(days=7)
+
+_UNIT_SECONDS: Final = {"s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800}
+_DURATION_PART: Final = re.compile(r"(\d+)([smhdw])")
+
+
+def parse_duration(text: str) -> timedelta:
+    """`30d`, `2w`, `1w3d12h`: whole numbers, each with one of s m h d w.
+    Raises `ValueError` for anything else."""
+    parts: list[tuple[str, str]] = _DURATION_PART.findall(text)
+    if not parts or "".join(n + u for n, u in parts) != text:
+        raise ValueError(f"invalid duration {text!r} (expected e.g. 30d, 2w, 1d12h)")
+    return timedelta(seconds=sum(int(n) * _UNIT_SECONDS[u] for n, u in parts))
+
+
+class SettingError(PyjjError):
+    """A `pyjj.workspace-clean` key holds something `clean` cannot use."""
+
+
+@dataclass(frozen=True, slots=True)
+class Policy:
+    """What `clean` keeps."""
+
+    #: A workspace whose head is newer stays.
+    grace_millis: int
+    #: One whose head is older goes, merged or not. `None` keeps
+    #: unmerged work whatever its age.
+    cutoff_millis: int | None
+
+
+def policy(settings: UserSettings, *, older_than: timedelta | None = None,
+           grace: timedelta | None = None) -> Policy:
+    """The policy these arguments and `settings` ask for.
+
+    Without `grace` the config decides, but never longer than
+    `older_than`, which would otherwise select nothing until the
+    grace ran out. Raises `SettingError`."""
+    if grace is None:
+        configured = settings.get_string(GRACE_KEY)
+        try:
+            grace = DEFAULT_GRACE if configured is None else parse_duration(configured)
+        except ValueError as e:
+            raise SettingError(f"Invalid value for `{GRACE_KEY}`", causes=[str(e)]) from e
+        if older_than is not None:
+            grace = min(grace, older_than)
+    now = time.time()
+    return Policy(
+        grace_millis=int((now - grace.total_seconds()) * 1000),
+        cutoff_millis=(None if older_than is None
+                       else int((now - older_than.total_seconds()) * 1000)))
 
 
 class Action(StrEnum):
@@ -72,7 +132,7 @@ class Decision:
     path: Path | None
     action: Action
     reason: Reason
-    #: The working-copy commit's committer time, for `ACTIVE` and `IDLE`.
+    #: The head's time, for `ACTIVE` and `IDLE`; see `head_time`.
     since: Timestamp | None = None
     #: jj's refusal, for `REFUSED`.
     message: str | None = None
@@ -137,12 +197,18 @@ def archive(repo: ReadonlyRepo, settings: UserSettings, name: str) -> dict[str, 
     return marks
 
 
-def decide(repo: ReadonlyRepo, settings: UserSettings, workspace: Workspace, name: str,
-           cutoff_millis: int | None, grace_millis: int) -> Decision:
-    """What `clean` does with workspace `name`, seen from `workspace`.
+def head_time(repo: ReadonlyRepo, name: str) -> Timestamp:
+    """The newer committer time of workspace `name`'s `@` and its parents.
+    An empty `@` can be days older than the work committed under it."""
+    head = repo.get_commit(_bindings.CommitId(repo.view()[name]))
+    return max((c.committer.timestamp
+                for c in (head, *(repo.get_commit(i) for i in head.parent_ids))),
+               key=lambda stamp: stamp.millis_since_epoch)
 
-    A working copy changed after `grace_millis` stays. One last changed
-    before `cutoff_millis` goes, merged or not."""
+
+def decide(repo: ReadonlyRepo, settings: UserSettings, workspace: Workspace, name: str,
+           policy: Policy) -> Decision:
+    """What `clean` does with workspace `name`, seen from `workspace`."""
     if name == workspace.workspace_name:
         return Decision(name, Path(workspace.workspace_root), Action.KEEP, Reason.CURRENT)
     recorded = workspace.workspace_path(name)
@@ -163,23 +229,25 @@ def decide(repo: ReadonlyRepo, settings: UserSettings, workspace: Workspace, nam
     except (workspaces.RemoveRefused, _bindings.JjError) as e:
         return Decision(name, path, Action.KEEP, Reason.REFUSED,
                         message=getattr(e, "message", str(e)))
-    stamp = repo.get_commit(_bindings.CommitId(repo.view()[name])).committer.timestamp
-    if stamp.millis_since_epoch > grace_millis:
+    stamp = head_time(repo, name)
+    if stamp.millis_since_epoch > policy.grace_millis:
         return Decision(name, path, Action.KEEP, Reason.ACTIVE, since=stamp)
     if not repo.revset(settings, unmerged_revset(name)):
-        return Decision(name, path, Action.REMOVE, Reason.MERGED)
-    if changes_in_trunk(repo, settings, name):
-        return Decision(name, path, Action.REMOVE, Reason.CHANGES_IN_TRUNK)
-    if cutoff_millis is not None and stamp.millis_since_epoch < cutoff_millis:
-        return Decision(name, path, Action.REMOVE, Reason.IDLE, since=stamp,
-                        archive=archive(repo, settings, name))
-    return Decision(name, path, Action.KEEP, Reason.UNMERGED)
+        chosen = Decision(name, path, Action.REMOVE, Reason.MERGED)
+    elif changes_in_trunk(repo, settings, name):
+        chosen = Decision(name, path, Action.REMOVE, Reason.CHANGES_IN_TRUNK)
+    elif policy.cutoff_millis is not None and stamp.millis_since_epoch < policy.cutoff_millis:
+        chosen = Decision(name, path, Action.REMOVE, Reason.IDLE, since=stamp,
+                          archive=archive(repo, settings, name))
+    else:
+        return Decision(name, path, Action.KEEP, Reason.UNMERGED)
+    return chosen
 
 
 def decide_all(repo: ReadonlyRepo, settings: UserSettings, workspace: Workspace,
-               cutoff_millis: int | None, grace_millis: int) -> list[Decision]:
+               policy: Policy) -> list[Decision]:
     """`decide` for every workspace, by name, then `keep_in_use`."""
-    decisions = [decide(repo, settings, workspace, name, cutoff_millis, grace_millis)
+    decisions = [decide(repo, settings, workspace, name, policy)
                  for name in sorted(repo.view())]
     return keep_in_use(decisions)
 

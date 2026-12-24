@@ -179,6 +179,8 @@ Changing
 
 .. autoexception:: RemoveRefused
 
+.. autoexception:: pyjj.workspace_clean.SettingError
+
 .. autoclass:: pyjj.workspace_clean.Decision
    :members:
 

@@ -104,6 +104,23 @@ pyjj --no-pager workspace remove ws1     # forget + delete the directory
   another workspace. Before forgetting a workspace with unfinished undescribed work,
   check `pyjj status` there.
 
+## Cleaning up finished workspaces (pyjj only)
+
+```bash
+pyjj --no-pager workspace clean            # list what would go, and why
+pyjj --no-pager workspace clean --force    # remove it
+```
+
+- Removes workspaces whose work is in `trunk()`. Prefer it over `workspace remove`, which
+  checks none of the following.
+- Keeps: `@` or its parent newer than `--grace` (default 7d, config
+  `pyjj.workspace-clean.grace`), unrecorded changes, a process using the directory,
+  unmerged work.
+- `--older-than 30d` also removes unmerged workspaces; their commits stay under an
+  `archive/<name>` bookmark.
+- An idle agent in another session is invisible to the process check. Do not lower
+  `--grace` in a repository other agents use.
+
 ## Read-only workspaces (pyjj only)
 
 `pyjj config set --workspace pyjj.read-only true`, run inside a workspace, makes it a

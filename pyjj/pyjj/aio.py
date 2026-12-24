@@ -446,7 +446,7 @@ class AsyncRepo:
             await _own_thread(functools.partial(self._sync.remove_workspaces, names))
 
     async def clean_workspaces(self, *, older_than: timedelta | None = None,
-                               grace: timedelta = timedelta(hours=1),
+                               grace: timedelta | None = None,
                                dry_run: bool = False) -> list[_clean.Decision]:
         with self._exclusive("clean_workspaces"):
             return await _own_thread(functools.partial(

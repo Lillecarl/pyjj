@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import os
 import subprocess
-import time
 import warnings
 from collections.abc import Iterator, Mapping, MutableMapping
 from contextlib import contextmanager
@@ -523,7 +522,7 @@ class Repo:
         self.reload()
 
     def clean_workspaces(self, *, older_than: timedelta | None = None,
-                         grace: timedelta = timedelta(hours=1),
+                         grace: timedelta | None = None,
                          dry_run: bool = False) -> list[_clean.Decision]:
         """`pyjj workspace clean --force`: remove the other workspaces
         whose work reached ``trunk()``, and forget those whose directory
@@ -535,17 +534,18 @@ class Repo:
         idle workspaces too, merged or not; their commits stay, and an
         ``archive/<name>`` bookmark names work ``trunk()`` lacks. Kept
         always: this workspace, the one holding the repository, one
-        with unrecorded changes, one whose working copy changed within
-        `grace`, and one a process uses (read from ``/proc``; without
-        it, nothing is removed). `dry_run` decides and changes nothing.
+        with unrecorded changes, one whose ``@`` or a parent of it is
+        newer than `grace`, and one a process uses (read from ``/proc``;
+        without it, nothing is removed). `grace` defaults to
+        ``pyjj.workspace-clean.grace``, else a week, and to `older_than`
+        where that is shorter. `dry_run` decides and changes nothing.
         A directory that cannot be deleted is a warning.
         """
         self._check_writable("clean_workspaces")
         self.reload()
-        now = time.time()
-        cutoff = None if older_than is None else int((now - older_than.total_seconds()) * 1000)
-        decisions = _clean.decide_all(self.raw, self.settings, self.workspace, cutoff,
-                                      int((now - grace.total_seconds()) * 1000))
+        decisions = _clean.decide_all(
+            self.raw, self.settings, self.workspace,
+            _clean.policy(self.settings, older_than=older_than, grace=grace))
         if dry_run:
             return decisions
         decisions = _clean.keep_in_use(decisions)

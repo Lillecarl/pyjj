@@ -4,14 +4,23 @@ from __future__ import annotations
 
 import json
 import sys
-import time
 from typing import TYPE_CHECKING
 
 import pyjj
 from pyjj.ref_names import symbol
-from pyjj.workspace_clean import Action, Decision, Reason, apply, decide_all, keep_in_use
+from pyjj.workspace_clean import (
+    Action,
+    Decision,
+    Reason,
+    SettingError,
+    apply,
+    decide_all,
+    keep_in_use,
+    policy,
+)
 
 from ..common import (
+    ConfigFailure,
     _format_timestamp,
     _workspace_path,
     check_working_copy_writable,
@@ -22,7 +31,6 @@ from .workspace_forget import report_unlinked
 
 if TYPE_CHECKING:
     import argparse
-    from datetime import timedelta
     from pathlib import Path
 
 
@@ -56,12 +64,11 @@ def workspace_clean(args: argparse.Namespace) -> int:
     # nothing is written until --force.
     ws = pyjj.raw.Workspace.load(settings, _workspace_path(args))
     repo = ws.load_at_head()
-    now = time.time()
-    older_than: timedelta | None = getattr(args, "older_than", None)
-    cutoff = None if older_than is None else int((now - older_than.total_seconds()) * 1000)
-    grace: timedelta = args.grace
-    grace_millis = int((now - grace.total_seconds()) * 1000)
-    decisions = decide_all(repo, settings, ws, cutoff, grace_millis)
+    try:
+        keep = policy(settings, older_than=args.older_than, grace=args.grace)
+    except SettingError as e:
+        raise ConfigFailure(e.message, causes=e.causes) from e
+    decisions = decide_all(repo, settings, ws, keep)
     force = getattr(args, "force", False)
     if force:
         # A process may have entered since the first scan.
