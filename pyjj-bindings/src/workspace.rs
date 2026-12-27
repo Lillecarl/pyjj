@@ -936,6 +936,14 @@ impl PyWorkspace {
         })
     }
 
+    /// The paths this working copy last recorded, inside its sparse
+    /// patterns. Any other file under the workspace root is one jj does
+    /// not have: ignored, too large, or not auto-tracked. Answers for a
+    /// stale working copy too. See `pyjj_bindings.checkout::tracked_files`.
+    fn tracked_files(&self, py: Python<'_>) -> PyResult<Vec<String>> {
+        self.with_ws(py, |inner| crate::checkout::tracked_files(inner))
+    }
+
     /// `jj file untrack <paths>`: drop `paths` from the working-copy
     /// commit's tree, leaving the files on disk. Returns
     /// `(new_repo, added_back, num_rebased)`. When `added_back` is

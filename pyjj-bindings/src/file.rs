@@ -8,6 +8,8 @@ use jj_lib::backend::TreeValue;
 use jj_lib::fileset::{
     FilesetAliasesMap, FilesetDiagnostics, FilesetExpression, FilesetParseContext,
 };
+use jj_lib::matchers::Matcher;
+use jj_lib::merged_tree::MergedTree;
 use jj_lib::ui_path::RepoPathUiConverter;
 
 use crate::commit::PyCommit;
@@ -156,8 +158,12 @@ pub fn is_executable(commit: &PyCommit, path: &str) -> PyResult<Option<bool>> {
 /// know its resolution status.
 pub fn list_files(commit: &PyCommit, paths: Option<crate::rewrite::PathSpec>) -> PyResult<Vec<String>> {
     let matcher = crate::rewrite::paths_matcher(paths)?;
-    let tree = commit.inner.tree();
-    pollster::block_on(tree.entries_matching(matcher.as_ref()).collect::<Vec<_>>())
+    tree_files(&commit.inner.tree(), matcher.as_ref())
+}
+
+/// Every path in `tree` that `matcher` matches; see `list_files`.
+pub fn tree_files(tree: &MergedTree, matcher: &dyn Matcher) -> PyResult<Vec<String>> {
+    pollster::block_on(tree.entries_matching(matcher).collect::<Vec<_>>())
         .into_iter()
         .map(|(path, value)| {
             value.map_err(map_backend_err)?;

@@ -73,7 +73,9 @@ def add_parsers(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> Non
                     "changes as other commits, as after a squash-merge. "
                     "Workspaces whose directory is gone are forgotten. A "
                     "workspace with files changed on disk is always kept, "
-                    "stale or not. Nothing is written until --force; "
+                    "stale or not, and so is one holding files jj does not "
+                    "have (ignored, too large, not auto-tracked) unless "
+                    "--untracked is given. Nothing is written until --force; "
                     "without it the command only lists, like git clean. A workspace "
                     "that a process is using (working directory, executable "
                     "or open file, read from /proc and checked again just "
@@ -91,6 +93,13 @@ def add_parsers(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> Non
              "`pyjj.workspace-clean.grace`, else 7d; never longer than "
              "--older-than; 0s turns it off). Covers an agent that is idle: "
              "no process shows which workspace it works in")
+    p_ws_clean.add_argument(
+        "--untracked", dest="untracked", action="store_true",
+        help="Also remove workspaces holding files jj does not have. Caches, "
+             "links into the Nix store, files identical in the workspace "
+             "holding the repository and files that the "
+             "`pyjj.workspace-clean.rebuildable` patterns match never keep a "
+             "workspace")
     p_ws_clean.add_argument("--format", choices=["text", "json"], default="text",
                             help="json prints every workspace with its action "
                                  "and reason as one object on stdout")

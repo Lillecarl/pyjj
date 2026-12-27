@@ -115,7 +115,11 @@ pyjj --no-pager workspace clean --force    # remove it
   checks none of the following.
 - Keeps: `@` or its parent newer than `--grace` (default 7d, config
   `pyjj.workspace-clean.grace`), unrecorded changes, a process using the directory,
-  unmerged work.
+  unmerged work, and files jj does not have (ignored, too large).
+- `untracked files: ...` names those files. No commit holds them: read them, move out what
+  matters, then `--untracked`. Never add `--untracked` to get past the message unread.
+- Files that are rebuilt: `pyjj config set --repo pyjj.workspace-clean.rebuildable
+  '["gen/"]'` (`.gitignore` syntax), added to the built-in caches.
 - `--older-than 30d` also removes unmerged workspaces; their commits stay under an
   `archive/<name>` bookmark.
 - An idle agent in another session is invisible to the process check. Do not lower

@@ -522,7 +522,7 @@ class Repo:
         self.reload()
 
     def clean_workspaces(self, *, older_than: timedelta | None = None,
-                         grace: timedelta | None = None,
+                         grace: timedelta | None = None, untracked: bool = False,
                          dry_run: bool = False) -> list[_clean.Decision]:
         """`pyjj workspace clean --force`: remove the other workspaces
         whose work reached ``trunk()``, and forget those whose directory
@@ -538,14 +538,21 @@ class Repo:
         newer than `grace`, and one a process uses (read from ``/proc``;
         without it, nothing is removed). `grace` defaults to
         ``pyjj.workspace-clean.grace``, else a week, and to `older_than`
-        where that is shorter. `dry_run` decides and changes nothing.
+        where that is shorter.
+
+        A workspace holding files jj does not have (ignored, too large,
+        not auto-tracked) is kept too, unless `untracked` is set. Caches,
+        files identical in the workspace holding the repository, and what
+        ``pyjj.workspace-clean.rebuildable`` matches do not count.
+        `dry_run` decides and changes nothing.
         A directory that cannot be deleted is a warning.
         """
         self._check_writable("clean_workspaces")
         self.reload()
         decisions = _clean.decide_all(
             self.raw, self.settings, self.workspace,
-            _clean.policy(self.settings, older_than=older_than, grace=grace))
+            _clean.policy(self.settings, older_than=older_than, grace=grace,
+                          untracked=untracked))
         if dry_run:
             return decisions
         decisions = _clean.keep_in_use(decisions)

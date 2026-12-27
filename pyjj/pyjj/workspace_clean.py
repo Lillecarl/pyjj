@@ -11,9 +11,12 @@ hands them back.
 from __future__ import annotations
 
 import contextlib
+import filecmp
+import itertools
 import json
 import os
 import re
+import stat
 import time
 from dataclasses import dataclass, field, replace
 from datetime import timedelta
@@ -21,13 +24,14 @@ from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
+import pathspec
 import pyjj_bindings as _bindings
 
 from . import workspaces
 from .errors import PyjjError
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Iterator, Mapping, Sequence
 
     from pyjj_bindings import CommitId, ReadonlyRepo, Timestamp, UserSettings, Workspace
 
@@ -36,6 +40,25 @@ if TYPE_CHECKING:
 #: such as ``7d``. ``--grace`` overrides it.
 GRACE_KEY: Final = "pyjj.workspace-clean.grace"
 DEFAULT_GRACE: Final = timedelta(days=7)
+
+#: More patterns for untracked files that are rebuilt, in `.gitignore`
+#: syntax, on top of `REBUILDABLE`.
+REBUILDABLE_KEY: Final = "pyjj.workspace-clean.rebuildable"
+
+#: Untracked files tools make again. A directory with a valid
+#: `CACHEDIR.TAG` (cargo, ruff, mypy, pytest) needs no entry, and neither
+#: does a link into the Nix store.
+REBUILDABLE: Final = (
+    "__pycache__/", "*.egg-info/", ".direnv/", ".hypothesis/", ".venv/", "node_modules/",
+    ".coverage", "coverage.xml", "coverage.lcov",
+)
+
+#: https://bford.info/cachedir/
+_CACHEDIR_SIGNATURE: Final = b"Signature: 8a477f597d28d172789f06886806bc55"
+
+#: Untracked files a decision names. The walk stops there, so a large
+#: directory costs nothing.
+_NAMED: Final = 4
 
 _UNIT_SECONDS: Final = {"s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800}
 _DURATION_PART: Final = re.compile(r"(\d+)([smhdw])")
@@ -63,10 +86,14 @@ class Policy:
     #: One whose head is older goes, merged or not. `None` keeps
     #: unmerged work whatever its age.
     cutoff_millis: int | None
+    #: Remove workspaces holding untracked files too.
+    untracked: bool
+    #: The untracked files that keep no workspace.
+    rebuildable: pathspec.GitIgnoreSpec
 
 
 def policy(settings: UserSettings, *, older_than: timedelta | None = None,
-           grace: timedelta | None = None) -> Policy:
+           grace: timedelta | None = None, untracked: bool = False) -> Policy:
     """The policy these arguments and `settings` ask for.
 
     Without `grace` the config decides, but never longer than
@@ -80,11 +107,17 @@ def policy(settings: UserSettings, *, older_than: timedelta | None = None,
             raise SettingError(f"Invalid value for `{GRACE_KEY}`", causes=[str(e)]) from e
         if older_than is not None:
             grace = min(grace, older_than)
+    try:
+        rebuildable = pathspec.GitIgnoreSpec.from_lines(
+            [*REBUILDABLE, *(settings.get_string_list(REBUILDABLE_KEY) or ())])
+    except ValueError as e:
+        raise SettingError(f"Invalid value for `{REBUILDABLE_KEY}`", causes=[str(e)]) from e
     now = time.time()
     return Policy(
         grace_millis=int((now - grace.total_seconds()) * 1000),
         cutoff_millis=(None if older_than is None
-                       else int((now - older_than.total_seconds()) * 1000)))
+                       else int((now - older_than.total_seconds()) * 1000)),
+        untracked=untracked, rebuildable=rebuildable)
 
 
 class Action(StrEnum):
@@ -103,6 +136,7 @@ class Reason(StrEnum):
     DIRECTORY_MISSING = "directory missing"
     HOLDS_REPOSITORY = "holds the repository"
     UNRECORDED_CHANGES = "unrecorded changes"
+    UNTRACKED_FILES = "untracked files"
     REFUSED = "refused"
     ACTIVE = "active"
     MERGED = "merged"
@@ -138,6 +172,8 @@ class Decision:
     message: str | None = None
     #: The process using the directory, for `IN_USE`.
     process: Process | None = None
+    #: Some of the files jj does not have, for `UNTRACKED_FILES`.
+    untracked: tuple[str, ...] = ()
     #: The bookmarks that name the work going away with the workspace:
     #: work `trunk()` lacks and no bookmark points at.
     archive: Mapping[str, CommitId] = field(default_factory=dict)
@@ -206,6 +242,64 @@ def head_time(repo: ReadonlyRepo, name: str) -> Timestamp:
                key=lambda stamp: stamp.millis_since_epoch)
 
 
+def _is_cache(directory: Path) -> bool:
+    try:
+        with (directory / "CACHEDIR.TAG").open("rb") as tag:
+            return tag.read(len(_CACHEDIR_SIGNATURE)) == _CACHEDIR_SIGNATURE
+    except OSError:
+        return False
+
+
+def _loses_nothing(path: Path, twin: Path) -> bool:
+    """Whether deleting `path` loses no content: a link into the Nix
+    store, a socket or a pipe, or the same file as `twin`."""
+    try:
+        mode = path.lstat().st_mode
+        if stat.S_ISLNK(mode):
+            target = os.readlink(path)
+            return target.startswith("/nix/store/") or (
+                twin.is_symlink() and os.readlink(twin) == target)
+        if not stat.S_ISREG(mode):
+            return True
+        return (twin.is_file() and not twin.is_symlink()
+                and filecmp.cmp(path, twin, shallow=False))
+    except OSError:
+        return False
+
+
+def untracked_files(workspace: Workspace, main: Path,
+                    rebuildable: pathspec.GitIgnoreSpec) -> Iterator[str]:
+    """The files under `workspace` that only its directory holds, as
+    paths relative to it: jj does not have them, `main` holds no
+    identical one, and nothing rebuilds them. A directory that cannot be
+    read is listed itself, with a trailing ``/``."""
+    root = Path(workspace.workspace_root)
+    tracked = set(workspace.tracked_files())
+    unreadable: list[str] = []
+
+    def refused(error: OSError) -> None:
+        unreadable.append(f"{Path(error.filename).relative_to(root).as_posix()}/")
+
+    for top, dirs, files in os.walk(root, onerror=refused):
+        here = Path(top).relative_to(root)
+        links = [name for name in dirs if Path(top, name).is_symlink()]
+        kept = []
+        for name in sorted(set(dirs).difference(links)):
+            rel = (here / name).as_posix()
+            if rel in (".jj", ".git") or rebuildable.match_file(f"{rel}/"):
+                continue
+            if not _is_cache(root / rel):
+                kept.append(name)
+        dirs[:] = kept
+        for name in sorted([*files, *links]):
+            rel = (here / name).as_posix()
+            if (rel == ".git" or rel in tracked or rebuildable.match_file(rel)
+                    or _loses_nothing(root / rel, main / rel)):
+                continue
+            yield rel
+    yield from unreadable
+
+
 def decide(repo: ReadonlyRepo, settings: UserSettings, workspace: Workspace, name: str,
            policy: Policy) -> Decision:
     """What `clean` does with workspace `name`, seen from `workspace`."""
@@ -241,6 +335,13 @@ def decide(repo: ReadonlyRepo, settings: UserSettings, workspace: Workspace, nam
                           archive=archive(repo, settings, name))
     else:
         return Decision(name, path, Action.KEEP, Reason.UNMERGED)
+    if not policy.untracked:
+        # `<main>/.jj/repo`
+        main = Path(os.path.realpath(workspace.repo_path)).parents[1]
+        found = tuple(itertools.islice(
+            untracked_files(other, main, policy.rebuildable), _NAMED))
+        if found:
+            return Decision(name, path, Action.KEEP, Reason.UNTRACKED_FILES, untracked=found)
     return chosen
 
 

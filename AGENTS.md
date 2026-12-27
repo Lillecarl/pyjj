@@ -1880,10 +1880,13 @@ Current state:
   work that reached trunk as other commits (a squash or rebase merge).
   An empty `base -> tip` answers false, since every tree contains it.
   Both may write unreferenced objects to the store, never to the op log.
+  `Workspace.tracked_files()` lists the working copy's own recorded tree
+  inside its sparse patterns, right for a stale one too: a file on disk
+  outside it is one jj does not have, and no commit keeps it.
 - **`workspace clean`'s rules** live in `pyjj/pyjj/workspace_clean.py`
   (`policy`, `decide`), for the CLI and `Repo.clean_workspaces` alike.
   Age is `head_time`: the newer of `@` and its parents. Config:
-  `pyjj.workspace-clean.grace`. `/proc` cannot show an
+  `pyjj.workspace-clean.grace` and `.rebuildable`. `/proc` cannot show an
   idle agent, whose process stays where its session started; the grace
   is what protects that one.
 - **Diff stats**: `Commit.diff_stats(other, settings, paths=None)` is what

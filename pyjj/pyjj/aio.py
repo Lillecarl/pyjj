@@ -446,12 +446,12 @@ class AsyncRepo:
             await _own_thread(functools.partial(self._sync.remove_workspaces, names))
 
     async def clean_workspaces(self, *, older_than: timedelta | None = None,
-                               grace: timedelta | None = None,
+                               grace: timedelta | None = None, untracked: bool = False,
                                dry_run: bool = False) -> list[_clean.Decision]:
         with self._exclusive("clean_workspaces"):
             return await _own_thread(functools.partial(
                 self._sync.clean_workspaces, older_than=older_than, grace=grace,
-                dry_run=dry_run))
+                untracked=untracked, dry_run=dry_run))
 
     async def freshness(self) -> Literal["fresh", "stale", "sibling-operation"]:
         return await self._run(self._sync.freshness)

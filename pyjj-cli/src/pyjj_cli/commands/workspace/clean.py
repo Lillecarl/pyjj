@@ -48,6 +48,8 @@ def wording(d: Decision) -> str:
         return f"in use by pid {d.process.pid} ({d.process.command})"
     if d.reason is Reason.NO_PROC:
         return "cannot tell whether it is in use (no /proc)"
+    if d.reason is Reason.UNTRACKED_FILES:
+        return f"{d.reason}: {', '.join(d.untracked)}"
     return str(d.reason)
 
 
@@ -65,7 +67,8 @@ def workspace_clean(args: argparse.Namespace) -> int:
     ws = pyjj.raw.Workspace.load(settings, _workspace_path(args))
     repo = ws.load_at_head()
     try:
-        keep = policy(settings, older_than=args.older_than, grace=args.grace)
+        keep = policy(settings, older_than=args.older_than, grace=args.grace,
+                      untracked=args.untracked)
     except SettingError as e:
         raise ConfigFailure(e.message, causes=e.causes) from e
     decisions = decide_all(repo, settings, ws, keep)
@@ -88,6 +91,11 @@ def workspace_clean(args: argparse.Namespace) -> int:
     for d in decisions:
         if d.failed:
             print(f"Warning: Skipping workspace '{d.name}': {wording(d)}", file=sys.stderr)
+        elif d.reason is Reason.UNTRACKED_FILES:
+            print(f"Kept workspace {d.name} ({wording(d)}).", file=sys.stderr)
+    if any(d.reason is Reason.UNTRACKED_FILES for d in decisions):
+        print("Hint: Removing a workspace deletes the files jj does not have. Pass "
+              "--untracked to remove those workspaces too.", file=sys.stderr)
     if not chosen:
         print("Nothing changed.", file=sys.stderr)
         return 0

@@ -7,7 +7,7 @@ use jj_lib::commit::Commit;
 use jj_lib::config::ConfigGetError;
 use jj_lib::fileset::{FilesetAliasesMap, FilesetDiagnostics, FilesetParseContext};
 use jj_lib::gitignore::GitIgnoreFile;
-use jj_lib::matchers::{Matcher, NothingMatcher};
+use jj_lib::matchers::{Matcher, NothingMatcher, PrefixMatcher};
 use jj_lib::merge::Merge;
 use jj_lib::merged_tree_builder::MergedTreeBuilder;
 use jj_lib::object_id::ObjectId as _;
@@ -651,6 +651,16 @@ pub fn has_unrecorded_changes(
         .map_err(map_working_copy_err)?;
     drop(locked_ws);
     Ok(new_tree.tree_ids_and_labels() != old_tree.tree_ids_and_labels())
+}
+
+/// The paths the working copy itself records, inside its sparse
+/// patterns. Unlike the working-copy commit's tree, right for a stale
+/// working copy too.
+pub fn tracked_files(workspace: &Workspace) -> PyResult<Vec<String>> {
+    let working_copy = workspace.working_copy();
+    let tree = working_copy.tree().map_err(map_working_copy_err)?;
+    let sparse = working_copy.sparse_patterns().map_err(map_working_copy_err)?;
+    crate::file::tree_files(tree, &PrefixMatcher::new(sparse))
 }
 
 /// The merge jj's `load_op_head` runs when it finds several operation

@@ -1,5 +1,5 @@
-"""Workspace.has_unrecorded_changes() and ReadonlyRepo.contains_changes():
-the two read-only probes `pyjj workspace clean` decides with."""
+"""Workspace.has_unrecorded_changes(), Workspace.tracked_files() and
+ReadonlyRepo.contains_changes(): the read-only probes `pyjj workspace clean` decides with."""
 
 from pathlib import Path
 
@@ -20,6 +20,30 @@ def test_unrecorded_changes_follow_the_disk(workspace, settings):
     assert _head_op(workspace) == before
     workspace.snapshot(settings)
     assert workspace.has_unrecorded_changes(settings) is False
+
+
+def test_tracked_files_are_what_the_working_copy_recorded(workspace, settings):
+    _write(workspace, ".gitignore", "*.log\n")
+    _write(workspace, "a.log", "ignored\n")
+    _write(workspace, "a.txt", "a\n")
+    assert workspace.tracked_files() == []
+    repo, _ = workspace.snapshot(settings)
+    assert workspace.tracked_files() == [".gitignore", "a.txt"]
+    # Stale: the view's commit is empty, the files on disk are not.
+    tx = repo.start_transaction(settings)
+    moved = tx.new_commit(settings, [repo.resolve_single(settings, "root()").id]).write(repo)
+    tx.set_wc_commit("default", moved.id)
+    tx.rebase_descendants()
+    tx.commit("move the working copy elsewhere")
+    assert workspace.tracked_files() == [".gitignore", "a.txt"]
+
+
+def test_tracked_files_leave_out_what_sparse_patterns_hide(workspace, settings):
+    for name in ("a.txt", "b.txt"):
+        _write(workspace, name, name)
+    workspace.snapshot(settings)
+    workspace.set_sparse_patterns(["a.txt"])
+    assert workspace.tracked_files() == ["a.txt"]
 
 
 def test_unrecorded_changes_answer_for_a_stale_working_copy(workspace, settings):

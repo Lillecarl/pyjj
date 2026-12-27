@@ -368,6 +368,75 @@ def test_older_than_shortens_the_default_grace(work, tmp_path):
         work, "workspace", "clean", "--older-than", "0s").stdout
 
 
+def _ignoring(work, tmp_path, *patterns):
+    """A workspace on a trunk whose `.gitignore` holds `patterns`."""
+    (work / ".gitignore").write_text("".join(f"{p}\n" for p in patterns))
+    _ok(work, "commit", "-m", "ignore")
+    _ok(work, "bookmark", "set", "main", "-r", "@-")
+    _ok(work, "git", "push", "--bookmark", "main")
+    _ok(work, "workspace", "add", str(tmp_path / "ws"), "-r", "main")
+    return tmp_path / "ws"
+
+
+def test_keeps_ignored_files_and_names_them(work, tmp_path):
+    ws = _ignoring(work, tmp_path, "scratch/", ".env")
+    (ws / "scratch").mkdir()
+    (ws / "scratch" / "notes.md").write_text("notes\n")
+    (ws / ".env").write_text("KEY=1\n")
+    result = _ok(work, *CLEAN, "--force")
+    assert "Kept workspace ws (untracked files: .env, scratch/notes.md)." in result.stderr
+    assert "--untracked" in result.stderr
+    assert (ws / "scratch" / "notes.md").exists()
+    assert _actions(work, *CLEAN)["ws"] == ("keep", "untracked files: .env, scratch/notes.md")
+    _ok(work, *CLEAN, "--untracked", "--force")
+    assert not ws.exists()
+
+
+def test_keeps_a_file_too_large_to_snapshot(work, tmp_path):
+    ws = tmp_path / "ws"
+    _ok(work, "workspace", "add", str(ws))
+    (ws / "big.log").write_bytes(b"x" * (2 << 20))
+    assert _actions(work, *CLEAN)["ws"] == ("keep", "untracked files: big.log")
+    assert (ws / "big.log").exists()
+
+
+def test_older_than_keeps_ignored_files_too(work, tmp_path):
+    ws = _ignoring(work, tmp_path, "*.log")
+    (ws / "run.log").write_text("log\n")
+    _ok(ws, "describe", "-m", "wip")
+    old = ("workspace", "clean", "--older-than", "0s")
+    assert _actions(work, *old)["ws"] == ("keep", "untracked files: run.log")
+
+
+def test_rebuildable_files_keep_nothing(work, tmp_path):
+    ws = _ignoring(work, tmp_path, "__pycache__/", "cache/", "result", "local.json", "gen/")
+    (ws / "src" / "__pycache__").mkdir(parents=True)
+    (ws / "src" / "__pycache__" / "a.pyc").write_bytes(b"\0")
+    (ws / "cache").mkdir()
+    (ws / "cache" / "CACHEDIR.TAG").write_text("Signature: 8a477f597d28d172789f06886806bc55\n")
+    (ws / "cache" / "blob").write_text("x")
+    (ws / "result").symlink_to("/nix/store/some-build")
+    for root in (work, ws):
+        (root / "local.json").write_text("{}\n")
+    assert _ok(work, *CLEAN).stdout.startswith("Would remove workspace ws")
+
+    (ws / "gen").mkdir()
+    (ws / "gen" / "out.txt").write_text("out\n")
+    (ws / "local.json").write_text('{"mine": 1}\n')
+    assert _actions(work, *CLEAN)["ws"] == (
+        "keep", "untracked files: local.json, gen/out.txt")
+    _config(work, "rebuildable", '["gen/", "local.json"]')
+    _ok(work, *CLEAN, "--force")
+    assert not ws.exists()
+
+
+def test_a_directory_that_only_looks_like_a_cache_is_kept(work, tmp_path):
+    ws = _ignoring(work, tmp_path, "cache/")
+    (ws / "cache").mkdir()
+    (ws / "cache" / "CACHEDIR.TAG").write_text("mine\n")
+    assert _actions(work, *CLEAN)["ws"] == ("keep", "untracked files: cache/CACHEDIR.TAG")
+
+
 @pytest.fixture
 def running():
     procs = []
