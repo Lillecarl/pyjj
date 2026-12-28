@@ -190,6 +190,26 @@ def test_squash_from_several(pair: RepoPair, place: list[str]) -> None:
     pair.assert_parity()
 
 
+@pytest.mark.covers("squash", "--from", "--into", "--use-destination-message")
+@pytest.mark.parametrize("sources", [
+    ["--from", 'subject("one") | subject("two") | subject("three")'],
+    ["--from", 'subject("one")', "--from", 'subject("three")'],
+], ids=["one-revset", "repeated-flag"])
+def test_squash_from_several_keeps_the_destination_message(
+        pair: RepoPair, sources: list[str]) -> None:
+    """Every source changes the same file, so the order they apply in shows."""
+    pair.init()
+    pair.op(files={"log.txt": b"base\n"}, jj=["describe", "-m", "base"])
+    text = b"base\n"
+    for name in ("one", "two", "three"):
+        text += name.encode() + b"\n"
+        pair.op(jj=["new", "-m", name])
+        pair.op(files={"log.txt": text}, jj=["status"])
+    pair.op(jj=["squash", *sources, "--into", 'subject("base")',
+                "--use-destination-message"])
+    pair.assert_parity()
+
+
 def test_squash_from_nothing_changes_nothing(pair: RepoPair) -> None:
     _two_files(pair)
     pair.op(jj=["squash", "--from", "none()", "--into", "@"])
