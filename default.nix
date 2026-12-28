@@ -11,18 +11,22 @@ in
   system ? builtins.currentSystem,
   pkgs ? import inputs.nixpkgs { inherit system; },
   # What `pyjj version` names as its source. A fetched tree has no `.git`,
-  # so a consumer locking this repo passes its input's `rev`. A checkout
-  # reads git's HEAD, which jj keeps at `@-` in a colocated repo: the base
-  # of the build, without any working-copy changes on top.
-  rev ?
-    let
-      head = ./.git/HEAD;
-      text = pkgs.lib.removeSuffix "\n" (builtins.readFile head);
-    in
-    if builtins.pathExists head && builtins.match "[0-9a-f]{40}" text != null then text else null,
+  # so a consumer locking this repo passes its input's `rev`. Null means
+  # unknown, which is what `input.rev or null` gives for a local path.
+  rev ? null,
 }:
 let
   inherit (pkgs) lib;
+
+  # A checkout reads git's HEAD, which jj keeps at `@-` in a colocated
+  # repo: the base of the build, without any working-copy changes on top.
+  checkoutRev =
+    let
+      head = ./.git/HEAD;
+      text = lib.removeSuffix "\n" (builtins.readFile head);
+    in
+    if builtins.pathExists head && builtins.match "[0-9a-f]{40}" text != null then text else null;
+  sourceRev = if rev != null then rev else checkoutRev;
 
   # The reference `jj` CLI, pinned to the release matching pyjj-bindings'
   # jj-lib crate pin (flake.nix input `jj-vcs`) -- never the machine's own
@@ -47,7 +51,8 @@ let
   };
   argparse2mcp = pkgs.python3.pkgs.callPackage "${inputs.argparse2mcp}/package.nix" { };
   pyjj-cli = pkgs.callPackage ./pyjj-cli/package.nix {
-    inherit pyjj pyjjui argparse2mcp rev;
+    inherit pyjj pyjjui argparse2mcp;
+    rev = sourceRev;
     inherit (pyprojectLib) renderPyproject;
   };
   pyjjui = pkgs.callPackage ./pyjjui/package.nix {
