@@ -21,6 +21,7 @@ in
 
     cargoDeps = rustPlatform.importCargoLock {
       lockFile = ./Cargo.lock;
+      outputHashes."gix-odb-0.87.0" = "sha256-C6l/Vuu/bLkV0ATUvDGP0IdmxIvzDlDauqT3agQjHEU=";
     };
 
     nativeBuildInputs = [

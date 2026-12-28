@@ -59,3 +59,9 @@ dunce = "1.0.5"
 whoami = "2.1.2"
 sapling-renderdag = "0.4.0"
 unicode-width = "0.2.2"
+
+# gix 0.90's object writer fails when git maintenance removes an object
+# directory under it (#110). The fork's `pyjj` branch is the released crate
+# plus a retry. Drop this once the gix that jj pins has one.
+[patch.crates-io]
+gix-odb = { git = "https://github.com/Lillecarl/gitoxide", rev = "1292882f4bba1d8d5e49d0de179e2b953de46d8f" }

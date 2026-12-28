@@ -2171,6 +2171,13 @@ trio alike. The lists there name which methods get one.
   `gix::hash::Kind` parameter (absent from crates.io's `0.43.0`) is now
   exposed as `--object-hash`. Check for similar API drift whenever
   bumping the pin.
+- `gix-odb` comes from the `pyjj` branch of `Lillecarl/gitoxide`
+  (`[patch.crates-io]` in `pyjj-bindings/Cargo.toml`): the released crate
+  plus a retry in `finalize_object_at`, tested on its branch
+  `loose-object-retry`. A gix bump needs both branches redone on the new
+  release commit (`.cargo_vcs_info.json` in the crate names it), and the
+  hash in `pyjj-bindings/package.nix`. cargo only warns when the patch
+  matches no version: `test_object_writes.py` is what fails.
 - Two live-verified 0.46 behaviors that look like bugs but are jj's
   own: revset `description()` no longer substring-matches a bare word
   (`description(left)` matches nothing; `description(substring:left)`

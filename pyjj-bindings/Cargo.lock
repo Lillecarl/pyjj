@@ -931,8 +931,7 @@ dependencies = [
 [[package]]
 name = "gix-odb"
 version = "0.87.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "941b5b99fed282a5b05b54ea486c36c76b558afe151e6804c3acdd5c8f3c3459"
+source = "git+https://github.com/Lillecarl/gitoxide?rev=1292882f4bba1d8d5e49d0de179e2b953de46d8f#1292882f4bba1d8d5e49d0de179e2b953de46d8f"
 dependencies = [
  "arc-swap",
  "crc32fast",
