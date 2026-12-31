@@ -120,3 +120,15 @@ def test_a_deleted_bookmark_reaches_the_hook_as_a_delete(repo):
     assert result.returncode == 1, result.stderr
     assert repo.hook_log.read_text().splitlines()[1] == f"(delete) {'0' * len(main)} refs/heads/main {main}"
     assert repo.remote_main() == main
+
+
+def test_a_workspace_without_colocation_finds_the_git_directory(repo, tmp_path):
+    """Its own store is the colocated one, so Git is in neither the
+    workspace nor `.jj/repo/store/git`."""
+    repo.hook(repo.path / ".git" / "hooks")
+    repo.ok("config", "set", "--repo", "pyjj.git-push-hooks", "true")
+    side = tmp_path / "side"
+    repo.ok("workspace", "add", "--no-colocate", str(side))
+    assert repo.ok("-R", str(side), "git", "root").stdout.strip() == str(repo.path / ".git")
+    repo.ok("-R", str(side), "git", "push", "--bookmark", "main")
+    assert repo.hook_log.exists()

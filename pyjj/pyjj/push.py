@@ -660,6 +660,20 @@ def describe_update(repo: ReadonlyRepo, settings: UserSettings, update: RefUpdat
     return f"move {direction} from {old[:_ID_LENGTH]} to {new[:_ID_LENGTH]}"
 
 
+def git_dir(workspace: Workspace) -> Path:
+    """The Git directory every workspace of the repository shares. jj
+    writes where it is, relative to the store, in ``git_target``."""
+    store = Path(workspace.repo_path, "store")
+    return (store / (store / "git_target").read_text(encoding="utf-8")).resolve()
+
+
+def git_argv(workspace: Workspace) -> list[str]:
+    """The start of a `git` command line for the repository behind `workspace`."""
+    root = Path(workspace.workspace_root)
+    return (["git", "-C", str(root)] if (root / ".git").exists()
+            else ["git", "--git-dir", str(git_dir(workspace))])
+
+
 def run_git_pre_push(workspace: Workspace, repo: ReadonlyRepo, push: RemotePush) -> None:
     """Run the repository's git `pre-push` hook, as `git push` does.
 
@@ -668,9 +682,7 @@ def run_git_pre_push(workspace: Workspace, repo: ReadonlyRepo, push: RemotePush)
     `PushRefused`.
     """
     root = Path(workspace.workspace_root)
-    git = (["git", "-C", str(root)] if (root / ".git").exists()
-           else ["git", "--git-dir", str(Path(workspace.repo_path, "store", "git"))])
-    found = subprocess.run([*git, "rev-parse", "--git-path", "hooks/pre-push"],
+    found = subprocess.run([*git_argv(workspace), "rev-parse", "--git-path", "hooks/pre-push"],
                            capture_output=True, text=True, check=False)
     if found.returncode != 0:
         raise PushRefused(f"Cannot find the git pre-push hook: {found.stderr.strip()}")
@@ -693,6 +705,6 @@ def run_git_pre_push(workspace: Workspace, repo: ReadonlyRepo, push: RemotePush)
 __all__ = [
     "Level", "Notice", "Plan", "PushRefused", "RefKind", "RefUpdate", "RemotePush", "Request",
     "ToSign", "after_signing", "change_bookmark_name", "configured_remotes",
-    "describe_update", "description", "plan", "remotes_to_push", "run_git_pre_push", "send",
-    "to_sign", "updates_term",
+    "describe_update", "description", "git_argv", "git_dir", "plan", "remotes_to_push",
+    "run_git_pre_push", "send", "to_sign", "updates_term",
 ]
