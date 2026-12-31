@@ -59,7 +59,7 @@ WRITES: Final = frozenset({
     "converge", "describe", "diffedit", "duplicate", "edit", "file chmod", "file delete",
     "file edit", "file track", "file untrack", "fix", "gerrit", "git clone",
     "git colocation disable", "git colocation enable", "git export", "git fetch", "git import",
-    "git init", "git pull", "git push", "git remote add", "git remote remove",
+    "git init", "git mirror", "git pull", "git push", "git remote add", "git remote remove",
     "git remote rename", "git remote set-url", "hunk commit", "hunk split", "hunk squash",
     "metaedit", "new", "next", "operation abandon", "operation integrate", "operation restore",
     "operation revert", "parallelize", "prev", "rebase", "redo", "resolve", "restore", "revert",

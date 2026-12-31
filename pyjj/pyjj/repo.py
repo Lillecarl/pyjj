@@ -23,6 +23,7 @@ import subprocess
 import warnings
 from collections.abc import Iterator, Mapping, MutableMapping
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Generic, Literal, TypeVar, overload
@@ -40,6 +41,7 @@ from . import fix as _fix
 from . import hunk as _hunk
 from . import lifecycle as _lifecycle
 from . import metaedit as _metaedit
+from . import mirror as _mirror
 from . import movement as _movement
 from . import neighbours as _neighbours
 from . import parallelize as _parallelize
@@ -94,6 +96,7 @@ if TYPE_CHECKING:
 
     from pyjj_bindings import ReadonlyRepo, UserSettings, Workspace
 
+    from .mirror import Mirrored
     from .revset import RevsetLike
 
     #: Workspaces named to a verb: names, `WorkspaceRef` values, or an
@@ -844,6 +847,11 @@ class Repo:
         ``pre-push`` hook when ``pyjj.git-push-hooks`` is set. `dry_run`
         plans and runs the `pre_push` hooks, then stops. Nothing to
         send, or every ref rejected, writes no operation.
+
+        A remote with mirrors (config ``pyjj.mirrors``) is mirrored
+        last, as `mirror` does, also when there was nothing to send. A
+        mirror that fails raises nothing: `Pushed.mirrored` says so, and
+        the ``pyjj`` logger warns.
         """
         self._check_writable("push")
         def names(given: str | Iterable[str]) -> tuple[str, ...]:
@@ -866,6 +874,8 @@ class Repo:
         if len(remotes) > 1:
             raise _session.PyjjError(f"{', '.join(remotes)} are several remotes; "
                                      "push to one at a time with remote=")
+        # A mirror set up wrong is refused before anything is sent.
+        _mirror.urls(base, settings, remotes[0])
         planned = _push.plan(base, settings, remotes, request, notices.append)
         if not dry_run:
             signing = _push.to_sign(base, settings, planned)
@@ -882,8 +892,14 @@ class Repo:
         def result(pushed: Sequence[str] = (), rejected: Sequence[str] = ()) -> Pushed:
             return Pushed(remotes[0], updates, tuple(pushed), tuple(rejected), skipped, dry_run)
 
+        def mirrored(pushed: Pushed) -> Pushed:
+            known = {u.before.hex() for push in planned.pushes for u in push.updates if u.before}
+            done = _mirror.sync(fresh.workspace, base, settings, remotes[0], known=known)
+            _mirror.log_failures(done)
+            return replace(pushed, mirrored=done)
+
         if not planned.pushes:
-            return result()
+            return result() if dry_run else mirrored(result())
         (outgoing,) = planned.pushes
         if settings.get_bool("pyjj.git-push-hooks"):
             _push.run_git_pre_push(fresh.workspace, base, outgoing)
@@ -907,7 +923,21 @@ class Repo:
         else:
             self.reload()
         self._push_hooks(_extensions.HookPoint.POST_PUSH, fresh, self.raw, sent)
-        return sent
+        return mirrored(sent)
+
+    def mirror(self, remote: str = "origin", *, force: bool = False,
+               dry_run: bool = False) -> tuple[Mirrored, ...]:
+        """Make every mirror of `remote` hold its branches and tags.
+
+        Mirrors are Git URLs in config ``pyjj.mirrors.<remote>``. `push`
+        does this by itself; call it to fill a new mirror, or to bring
+        over what others pushed. A ref that moved on the mirror on its
+        own is left alone, unless `force`. One `Mirrored` for each
+        mirror says what moved, and a mirror that fails raises nothing.
+        """
+        fresh = self._fresh()
+        return _mirror.sync(fresh.workspace, fresh._repo, self.settings, remote,
+                            force=force, dry_run=dry_run)
 
     def _push_hooks(self, point: _extensions.HookPoint, fresh: _session.Repo,
                     raw: ReadonlyRepo, pushed: Pushed) -> None:

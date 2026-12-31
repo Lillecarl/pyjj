@@ -11,6 +11,7 @@ import sys
 from typing import TYPE_CHECKING
 
 import pyjj
+from pyjj import mirror as _mirror
 from pyjj import push as _push
 
 from ... import report
@@ -29,6 +30,7 @@ from ..common import (
     single_revision_error,
     write_tx,
 )
+from .mirror import mirror
 
 if TYPE_CHECKING:
     import argparse
@@ -80,6 +82,8 @@ def git_push(args: argparse.Namespace) -> int:
         tell = _teller(Status(repo, settings))
         try:
             remotes = _push.remotes_to_push(repo, settings, args.remotes, tell)
+            # A mirror set up wrong is refused before anything is sent.
+            mirrors = {remote: _mirror.urls(repo, settings, remote) for remote in remotes}
             planned = _push.plan(repo, settings, remotes, request, tell)
         except _push.PushRefused as e:
             raise _refused(e, repo, settings) from None
@@ -110,6 +114,10 @@ def git_push(args: argparse.Namespace) -> int:
                         "before": update.old,
                         "after": update.new})
         if args.dry_run:
+            for remote, targets in mirrors.items():
+                for url in targets:
+                    status.line(f"Would then mirror {pyjj.ref_names.symbol(remote)} to "
+                                f"{_mirror.redact(url)}")
             status.line("Dry-run requested, not pushing.")
             return 0
         if _needs_confirm(settings, planned.count) and not prompt_yes_no("Continue?", False):
@@ -130,6 +138,11 @@ def git_push(args: argparse.Namespace) -> int:
         _post_push(settings, ws, repo, planned, sent)
         if not all_ok:
             raise CommandError("Failed to push some bookmarks")
+        # The remote has the push whatever a mirror does, so a mirror
+        # that fails is a warning, and the next push catches up.
+        mirror(settings, ws, repo, remotes,
+               known={update.before.hex() for push in planned.pushes for update in push.updates
+                      if update.before is not None})
         return 0
 
 

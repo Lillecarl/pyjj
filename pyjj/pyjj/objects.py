@@ -34,6 +34,7 @@ if TYPE_CHECKING:
     from pyjj_bindings import ReadonlyRepo, UserSettings
 
     from .fix import ToolRun
+    from .mirror import Mirrored
     from .push import RefUpdate
     from .revset import Revset, RevsetLike
 
@@ -424,7 +425,8 @@ class Pushed:
     `updates` is what it asked for. `pushed` and `rejected` are the git
     ref names Git accepted and refused: a rejected ref moved on the
     remote since the last fetch, or the remote refused it, and the rest
-    of the push still happened. `skipped` holds jj's reason for each
+    of the push still happened. `mirrored` is what became of each mirror
+    of `remote` (config ``pyjj.mirrors``). `skipped` holds jj's reason for each
     ref it left out of a bulk push (`tracked`, `all`, `deleted`, or the
     default) -- a ref named outright raises `PushRefused`
     instead. A dry run, and a push with nothing to send, write nothing
@@ -437,6 +439,7 @@ class Pushed:
     rejected: tuple[str, ...]
     skipped: tuple[str, ...]
     dry_run: bool = False
+    mirrored: tuple[Mirrored, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

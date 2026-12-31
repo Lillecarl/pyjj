@@ -175,6 +175,12 @@ Changing
 .. autoclass:: PushUpdate
    :members:
 
+.. autoclass:: Mirrored
+   :members:
+
+.. autoclass:: MirrorUpdate
+   :members:
+
 .. autoexception:: PushRefused
 
 .. autoexception:: RemoveRefused

@@ -36,6 +36,21 @@
 
 jj pushes with `--no-verify`, so a repo's git `pre-push` hook never runs. pyjj-only `pyjj config set --repo pyjj.git-push-hooks true` runs it on `pyjj git push`, `--dry-run` included: git's arguments (remote, URL) and stdin lines, cwd the workspace root, `core.hooksPath` honoured. Non-zero exit: `Error: The git pre-push hook refused the push (exit N).`, nothing pushed or written.
 
+### Mirrors (pyjj only)
+
+Every push to a remote also reaches its copies, for example a test GitLab:
+```
+pyjj config set --repo pyjj.mirrors.origin git@gitlab.example.com:group/repo.git
+pyjj git mirror --dry-run     # what would move
+pyjj git mirror               # fill the new, empty mirror
+```
+- A list mirrors to several: `'["URL1", "URL2"]'`. A URL that is not a jj remote: one that is gets refused. No `X@mirror` bookmarks appear. `--repo` covers every workspace of the repository; a clone elsewhere needs the config again.
+- Then `pyjj git push` (and `repo.push()`) to that remote ends by mirroring, even when it had nothing to push. `git fetch`, plain `git push` and `jj git push` do not: `pyjj git mirror` brings over what others pushed.
+- State, not replay: the mirror gets all branches and tags the remote holds, deletions and rewrites included. Not merge requests, settings or push options (`-o`).
+- Mirror down or refusing: `Warning: Could not mirror to URL: ...`, exit 0, because the remote has the push. The next push or `pyjj git mirror` catches up. `pyjj git mirror` itself exits 1.
+- Branches made on the mirror stay. One that moved there on its own (its CI pushed to it) is left alone with a warning; `pyjj git mirror --force` overwrites it.
+- ssh and HTTPS credentials must work without a prompt.
+
 ### Fast-forward-only trunk
 
 `main`, `master`, `trunk` and the bookmark a `trunk()` alias like `develop@origin` names (config `pyjj.fast-forward-bookmarks`) with a non-`@git` remote counterpart refuse any sideways or backward move, before anything is written:

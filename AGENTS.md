@@ -784,6 +784,16 @@ Since jj 0.48 `bookmark set`/`move` move backwards with a warning
 (`--allow-backwards` is a hidden no-op), so this check is the only
 refusal left.
 
+### Mirrors
+
+`pyjj/pyjj/mirror.py`: `pyjj.mirrors.<remote>` (URL or list), synced by
+`git push`/`Repo.push` last and by `git mirror`/`Repo.mirror`. Compares
+states, replays nothing. Runs git by URL with explicit refspecs: by
+remote name, git also moves the `refs/remotes` jj imports. Its records
+are `refs/pyjj/mirror-source/<remote>/` and `refs/pyjj/mirror/<id>/`,
+which jj does not import. Only refs this repository put on the mirror
+are deleted or force-moved; `test_git_mirror.py` states each case.
+
 ### Path arguments
 
 jj reads `<FILESETS>` as fileset expressions (`glob:"*.md"`, `a | b`,

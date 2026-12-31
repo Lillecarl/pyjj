@@ -85,6 +85,7 @@ if TYPE_CHECKING:
     from .create import ObjectHash
     from .repo import WorkspaceNames
     from .run import Sparse
+    from .mirror import Mirrored
     from .objects import (
         AbandonedOperations,
         OperationDiff,
@@ -548,6 +549,12 @@ class AsyncRepo:
                 allow_empty_description=allow_empty_description,
                 allow_conflicts=allow_conflicts, allow_private=allow_private,
                 options=options, dry_run=dry_run))
+
+    async def mirror(self, remote: str = "origin", *, force: bool = False,
+                     dry_run: bool = False) -> tuple[Mirrored, ...]:
+        with self._exclusive("mirror"):
+            return await _own_thread(functools.partial(
+                self._sync.mirror, remote, force=force, dry_run=dry_run))
 
     async def undo(self) -> None:
         with self._exclusive("undo"):

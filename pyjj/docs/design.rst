@@ -447,6 +447,15 @@ outright that jj will not push raises `PushRefused`; one a bulk form
 picked is skipped and named in `Pushed.skipped`, where jj warns. A
 push Git rejects in full writes no operation, as in jj.
 
+**A mirror is synced to a state, not sent the same push.**
+`pyjj.mirror` reads what the remote and the mirror hold and moves the
+difference, after every `Repo.push` to a remote that ``pyjj.mirrors``
+names. A replayed push would leave a mirror behind for good once it
+missed one, because the next push has nothing left to send. The remote
+itself is read, not this repository's last fetch, so a stale clone
+cannot move a mirror back. A mirror is a URL and no jj remote: a
+``main@mirror`` would be either immutable or shown as deleted.
+
 **`Repo.add_workspace` returns the new workspace's `Repo`.** It
 shares `pyjj.workspaces` with ``pyjj workspace add``: the default
 parents from ``revsets.workspace-add``, the Git worktree, the sparse

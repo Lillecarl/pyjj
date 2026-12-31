@@ -43,6 +43,7 @@ from . import fix as fix
 from . import hunk as hunk
 from . import lifecycle as lifecycle
 from . import metaedit as metaedit
+from . import mirror as mirror
 from . import movement as movement
 from . import neighbours as neighbours
 from . import parallelize as parallelize
@@ -140,6 +141,8 @@ from .repo import Transaction as Transaction
 from .repo import clone as clone
 from .repo import init as init
 from .repo import open as open
+from .mirror import Mirrored as Mirrored
+from .mirror import MirrorUpdate as MirrorUpdate
 from .push import PushRefused as PushRefused
 from .revset import Revset as Revset
 from .revset import bookmark as bookmark
@@ -159,7 +162,7 @@ __all__ = [
     "Fetched", "FileChange", "FileKind", "FileStat", "Fixed", "GitExportError", "GitFetchError",
     "GitImportError", "GitObjectFormatMismatchError", "GitPushError", "GraphRow", "HookPoint",
     "HookRefusal", "Hunk", "HunkKind", "Identity", "IdentityContext", "ImmutableCommitError",
-    "Imported", "JjError",
+    "Imported", "JjError", "MirrorUpdate", "Mirrored",
     "MutableBookmarks", "MutableTags", "NonFastForwardError", "Operation", "OperationDiff",
     "PendingRepo", "PushContext", "PushRefused", "PushUpdate", "Pushed", "PyjjError", "Ran",
     "RefMove", "RefState", "Remote", "RemoteBookmark", "RemoteBookmarks", "RemoteTag",
@@ -171,8 +174,8 @@ __all__ = [
     "WorkspaceRef", "WriteContext", "after_write", "aio", "before_write", "bisect", "bookmark",
     "bookmark_moves", "clone", "clone_async", "colocation", "config_files", "converge",
     "create", "extensions", "fast_forward", "fix", "hunk", "identity", "init", "init_async",
-    "lifecycle", "metaedit", "movement", "neighbours", "open", "open_async", "parallelize",
-    "post_push", "pre_push", "push", "quote", "raw", "ref_names", "remotes", "run", "session",
-    "signing", "simplify", "symbol", "view_diff", "workspace_added", "workspace_clean",
-    "workspaces", "wscopy",
+    "lifecycle", "metaedit", "mirror", "movement", "neighbours", "open", "open_async",
+    "parallelize", "post_push", "pre_push", "push", "quote", "raw", "ref_names", "remotes",
+    "run", "session", "signing", "simplify", "symbol", "view_diff", "workspace_added",
+    "workspace_clean", "workspaces", "wscopy",
 ]
