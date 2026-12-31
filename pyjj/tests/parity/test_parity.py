@@ -7418,4 +7418,8 @@ def test_a_commit_summary_lists_remote_bookmarks_as_jj_does(pair: RepoPair) -> N
         pair.assert_output(["status"])
         pair.op(jj=["bookmark", "track", "main@origin"])
         pair.assert_output(["status"])
-        pair.assert_output(["workspace", "list"])
+        # jj's row whole, then the note pyjj adds where there is a trunk.
+        theirs, ours = pair.outputs(["workspace", "list"])
+        row, note, _rest = ours.partition(" [changed ")
+        assert note, ours
+        assert f"{row}\n" == theirs

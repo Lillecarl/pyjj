@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Final
 
 import pyjj_bindings as _bindings
 
-from . import extensions
+from . import extensions, workspace_owner
 from .errors import PyjjError
 
 if TYPE_CHECKING:
@@ -253,6 +253,7 @@ def _write_locked(tx: Transaction, description: str, settings: UserSettings,
         events.advanced()
     _export_git_refs(tx, workspace, events)
     new = tx.commit(description, integrate=events.integrate)
+    workspace_owner.record(Path(workspace.workspace_root))
     try:
         _check_out_if_moved(settings, workspace, base, events)
     except _bindings.JjError as e:

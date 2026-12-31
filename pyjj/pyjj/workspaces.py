@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Final, Literal
 
 import pyjj_bindings as _bindings
 
-from . import lifecycle, wscopy
+from . import lifecycle, workspace_owner, wscopy
 from .errors import PyjjError
 from .ref_names import symbol
 
@@ -151,6 +151,7 @@ def add(workspace: Workspace, repo: ReadonlyRepo, settings: UserSettings,
         settings, str(destination), name=name, revision_ids=list(revision_ids),
         description=description, sparse_patterns=sparse_patterns(sparse),
         colocate=colocated)
+    workspace_owner.record(Path(new_ws.workspace_root))
     error = None
     try:
         ignore_jj_dir(new_ws)

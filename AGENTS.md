@@ -1899,6 +1899,12 @@ Current state:
   `pyjj.workspace-clean.grace` and `.rebuildable`. `/proc` cannot show an
   idle agent, whose process stays where its session started; the grace
   is what protects that one.
+- **`workspace list`'s note** (`[N behind main, changed ..., owner ...]`)
+  is pyjj's own: `workspace_status.read`, printed only where `trunk()` is
+  not root, so the row stays jj's in the corpus. The owner is the session
+  that last wrote there: `workspace_owner.record`, called by
+  `lifecycle.write` and `workspaces.add`, in `.jj/pyjj-owner.json`. Not
+  an operation attribute: `op log` prints those.
 - **Diff stats**: `Commit.diff_stats(other, settings, paths=None)` is what
   `--stat` needs, mirroring `DiffStats::calculate`. Each side is
   materialized first, so a conflict counts its marker lines the way jj

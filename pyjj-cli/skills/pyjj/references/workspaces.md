@@ -34,6 +34,14 @@ pyjj --no-pager workspace root                  # current workspace
 pyjj --no-pager workspace root --name ws1
 ```
 
+- Where the repository has a `trunk()`, each row ends in pyjj's own note:
+  `[316 behind develop, changed 4 days ago, owner fp4 (ended)]`. Behind: trunk commits
+  the workspace lacks. Changed: commit time of `@` or its parents. Owner: the agent
+  session that last wrote there (Claude Code session name, or `PYJJ_OWNER`); absent
+  when no recorded session wrote there. `(ended)`: no longer running. JSON and `-T`
+  have `behind`, `changed`, `owner`.
+- Something wrong in another workspace: message its owner. Owner ended or absent:
+  tell User; the workspace still is not yours to change or remove.
 - `pyjj log` default and `builtin_log_compact` mark each `@` as `<name>@` (`default@`);
   `builtin_log_oneline` does not.
 - Revsets reference another workspace's working copy as `<name>@`:
@@ -149,8 +157,8 @@ Landing = a workspace's finished commits enter `main`. Every workspace lands its
 own work, `default` included, with one command:
 
 ```bash
-pyjj commit -m '<message>'   # @ must be empty
-pyjj wf land                 # --onto <bookmark> for a trunk other than main
+pyjj commit -m '<message>'   # only commits land
+pyjj wf land                 # onto the bookmark trunk() names, else main; --onto <bookmark>
 ```
 
 **Landed = published.** Any workspace's next push of `main` carries these commits
@@ -175,7 +183,9 @@ whether a repository has one.
 
 Refusals, each writing nothing:
 
-- `@` has changes: commit first.
+- `@` has changes and no commit is there to land, or the repository generates
+  commits: commit first. Otherwise changes in `@` stay uncommitted, move along, and
+  are named in the output (`Not landed, still uncommitted in @: ...`).
 - a commit in `main..@-` has no description, is conflicted or is divergent.
 - the rebase would rewrite a commit under another workspace's `@` (it would go
   stale). Land the shared base from the workspace that owns it, or ask User.

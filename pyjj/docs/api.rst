@@ -185,6 +185,14 @@ Changing
 
 .. autoexception:: RemoveRefused
 
+.. autofunction:: pyjj.workspace_status.read
+
+.. autoclass:: pyjj.workspace_status.Status
+   :members:
+
+.. autoclass:: pyjj.workspace_owner.Owner
+   :members:
+
 .. autoexception:: pyjj.workspace_clean.SettingError
 
 .. autoclass:: pyjj.workspace_clean.Decision

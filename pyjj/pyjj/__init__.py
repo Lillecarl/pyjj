@@ -56,6 +56,8 @@ from . import session as session
 from . import signing as signing
 from . import simplify as simplify
 from . import workspace_clean as workspace_clean
+from . import workspace_owner as workspace_owner
+from . import workspace_status as workspace_status
 from . import workspaces as workspaces
 from . import wscopy as wscopy
 from . import view_diff as view_diff
@@ -177,5 +179,5 @@ __all__ = [
     "lifecycle", "metaedit", "mirror", "movement", "neighbours", "open", "open_async",
     "parallelize", "post_push", "pre_push", "push", "quote", "raw", "ref_names", "remotes",
     "run", "session", "signing", "simplify", "symbol", "view_diff", "workspace_added",
-    "workspace_clean", "workspaces", "wscopy",
+    "workspace_clean", "workspace_owner", "workspace_status", "workspaces", "wscopy",
 ]
